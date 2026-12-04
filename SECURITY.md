@@ -24,16 +24,12 @@ modes"):
 - `--auto-edit`: edits inside the working directory apply without
   confirmation; commands still ask.
 - `--yolo`: nothing asks. Every edit and every command the model proposes
-  runs as you, with your environment and your permissions.
+  runs as you, with the filtered tool environment and your OS permissions.
 
-The file tools never leave the working directory in any mode and refuse
-hint's own config and session files. `bash` is **not** sandboxed: an
-approved command runs as your user and can read anything you can, hint's
-config file included. Keys live in the OS secret store when `api_key:
-keyring:<profile>` is used, tool subprocesses do not inherit the key
-variables, and every tool result is scrubbed against the configured keys
-— but a shell command you approve can still find them. Treat `--yolo`
-as handing the model your shell.
+File tools operate within the selected, authorized workspace root and deny access to Hint's protected configuration and sessions. [Workspace access rules](docs/workspaces.md)
+An approved shell command runs with the OS permissions of the user who started Hint.
+Hint filters configured key variables from its environment and scrubs known keys from tool results, but an approved process can still read user-accessible files.
+OS isolation for shell commands and Docker workloads is planned in [WP2.14](docs/plan/phase-2-memory-mcp.md#wp214--shell-sandbox).
 
 ## Rules for contributions
 

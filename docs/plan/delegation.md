@@ -65,11 +65,9 @@ already exist:
 - the diff layer already renders a patch for a human decision — which is what
   a delegated change needs.
 
-What is missing is the part that makes it safe: **a sandbox**. `bash` today
-runs with the user's full permissions and outside `tool.Root`'s confinement
-([architecture](architecture.md#implications-noted-for-the-plan), R8 in
-[risks](risks.md)). A child harness is worse: it is less observable than a
-command the user confirmed. Hence the order in Q11 — sandbox first.
+Local delegation depends on the planned [shell sandbox](phase-2-memory-mcp.md#wp214--shell-sandbox).
+An approved `bash` command can access resources available to the user outside the attached roots.
+A child harness inherits that access unless Hint can confine its process tree.
 
 ## What "manage" means
 

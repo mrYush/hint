@@ -4,12 +4,8 @@ Thanks for your interest in `hint`! This document covers how to set up a
 development environment, the project conventions, and how changes get planned,
 reviewed, and released.
 
-`hint` is evolving from a one-shot CLI into a cross-platform personal agent —
-see [PLAN.md](PLAN.md) for the roadmap and [docs/plan/](docs/plan/) for the
-detailed per-phase plans. Please skim these before proposing significant
-changes: a feature that conflicts with the target architecture (for example,
-logic that bypasses the future `pkg/agentapi` contract) will be asked to be
-reworked.
+Hint ships a CLI and TUI backed by the same Go core.
+Read the [roadmap](PLAN.md) and the [Phase 2 and 2R decisions](docs/plan/phase-2r-review.md#phase-2-and-2r-decisions) before proposing a feature.
 
 ## Development setup
 
@@ -44,15 +40,10 @@ but breaks `GOOS=linux GOARCH=arm64 go build ./...`, it will not be merged.
 
 ## Project layout
 
-Today's code is small (`cmd/hint`, `internal/config`, `internal/provider`,
-`internal/agent`, `internal/tool`, `internal/permission`, `internal/diff`,
-`internal/session`, `internal/console`, `internal/project`,
-`internal/debuglog`, `internal/rpc`, `internal/mcp`). `cmd/hint` is a client of
-`internal/rpc`: only the engine wiring (the `rpc*.go` files) may import the
-agent loop, and a test enforces it. The target layout is
-described in
-[docs/plan/architecture.md](docs/plan/architecture.md); new code should move
-toward it, not away from it. Two rules worth calling out now:
+The terminal clients use `internal/rpc` and `internal/shell`; the TUI lives in `internal/tui`.
+Only the engine wiring in `cmd/hint` may reach the agent loop.
+`internal/workspace`, `internal/index` and `internal/repomap` own multi-root navigation and the code catalog.
+The [architecture reference](docs/plan/architecture.md) describes package boundaries and planned clients.
 
 - **`pkg/agentapi` is the public contract.** Everything exported from it is
   future SDK surface: document it, test its JSON round-trips, and treat

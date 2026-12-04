@@ -1,7 +1,9 @@
 # Adaptive tuning effect: making `hint` feel fine-tuned without training on the user
 
-> Status: Design spike · Settles Q12 · No branch until Phase 2R finishes the research and the roadmap assigns a work package
-> Last updated: 2026-11-07
+> Status: Design spike for Q12 · Awaiting Phase 2R review and work-package assignment.
+
+[WP2.3](phase-2-memory-mcp.md#wp23--cross-session-memory) covers explicit cross-session recall.
+Preference inference and its evaluation are separate proposals in this spike.
 
 ## The effect
 

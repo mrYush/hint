@@ -1,18 +1,48 @@
 # Phase 2R — Post-v0.4 global review and roadmap reset
 
-> Status: Planned · Target release: **v0.4.1 (conditional)** · Estimate: 2–3 weeks (part-time)
-> Runs immediately after the `v0.4.0` tag and before Phase 3.
-> Depends on: Phase 2 (`v0.4.0`) and its release gate.
+> Status: In progress · Original review timebox: 2–3 weeks part-time.
+> The review follows the published `v0.4.0` baseline and informs the next feature release.
 
-## Goal
+## Phase 2 and 2R decisions
 
-Stop adding features immediately after `v0.4.0` and look at the whole product: code, architecture, market, user experience and efficiency.
-Fix what is broken, decide what to build next with evidence, and rewrite the roadmap.
-The phase produces a `v0.4.1` patch when the review accepts fixes, or an explicit decision to skip the tag, followed by the next version of `PLAN.md`.
-It is an inserted review, not a renumbered phase: `2R` sits between Phase 2 and Phase 3 (decided 2026-11-07).
+Planning review of 2026-11-24, based on the [Phase 2 release disposition](phase-2-memory-mcp.md#v040-release-disposition), the [published v0.4.3 release](https://github.com/mrYush/hint/releases/tag/v0.4.3) and the [Harbor baseline on develop](https://github.com/mrYush/hint/pull/138).
+This register owns release priorities across the two phases.
+The work packages record implementation scope, acceptance tests and evidence.
+The 2026-11-25 update added a graph database to the cross-session memory backlog in WP2.3.
 
-The review is timeboxed.
-A finding that cannot be fixed inside the box becomes a scored roadmap item, not an open-ended rewrite.
+| Work | Disposition | Next decision or evidence |
+|---|---|---|
+| MCP tools, resources and prompts (WP2.1, WP2.9), fresh sessions (WP2.10), multi-root navigation and manual code maps (WP2.2) | Shipped in the 0.4 line | Use these capabilities as the baseline for regression and task-quality comparisons. |
+| Automatic indexing (WP2.2) | Keep paused under the recorded owner decision | Run paired Pi 4 resource and 8k/32k model evaluations, then review the measured profile with the owner before enabling `auto`. [Measurement record](evidence/v0.4.0-preflight-20261107/README.md#release-disposition-and-remaining-work) |
+| Shared document index and durable notes, then [vector and graph memory across sessions (WP2.3)](phase-2-memory-mcp.md#wp23--cross-session-memory) ([#143](https://github.com/mrYush/hint/issues/143)) | Open, release unassigned | Define and size lexical search and source-linked notes first, including revocation and rebuild behavior. Evaluate vector retrieval against that baseline and test a two-step relationship query with source evidence before selecting a graph backend. |
+| Catalog quotas, cleanup and remaining workspace integration checks | Open follow-up to WP2.2 | Separate measured storage or recovery problems from optional optimizations and formalize the follow-up before implementation. [Integration checks](phase-2-memory-mcp.md#workspaceindex-integration-gates-for-v04) |
+| [Undo file edits (WP2.13)](phase-2-memory-mcp.md#wp213--undo-file-edits) ([#141](https://github.com/mrYush/hint/issues/141)) | Requested for the backlog on 2026-11-24 | Compare and restore the edits of a turn after session resume, preserving subsequent manual changes. |
+| [Shell sandbox (WP2.14)](phase-2-memory-mcp.md#wp214--shell-sandbox) ([#142](https://github.com/mrYush/hint/issues/142)) | Requested for the backlog on 2026-11-24, prerequisite for local delegation | Build and run a Docker fixture with the same filesystem and network restrictions as ordinary commands, verify cleanup on cancellation and record supported platforms. |
+| Git integration (WP2.4), layered compaction (WP2.5), discovery of hidden MCP tools (WP2.8) | Candidates for CLI quality work | Score each against a fixture that needs it: a guarded Git edit, a long multi-tool session, or a tool hidden by the schema budget. |
+| A2A (WP2.6) and integration adapters (WP2.7) | Open, release unassigned | Select a concrete delegation or integration workflow before scheduling. Preserve the sandbox and delegation order for A2A, and the lexical then semantic dependency for document adapters. |
+| Engineering audit (WP2R.1) | Fixes shipped in v0.4.1, full audit open | Finish the findings register, triage outstanding credential handling ([#117](https://github.com/mrYush/hint/issues/117)), and establish efficiency and compatibility baselines. |
+| Harbor (WP2R.3) | Adapter, fake-provider regression and oracle run recorded | Record one GLM attempt on `wal-recovery-ordering` with pinned Hint v0.4.3, including its verifier outcome or failure. Track collection, credential isolation, provenance, CI and lifecycle separately in #110–#114. [Real-route acceptance](https://github.com/mrYush/hint/issues/107) |
+| [Independent verification of task outcomes (WP2R.4)](#wp2r4--independent-verification-of-task-outcomes) | Prioritized follow-up, release chosen after measurement | Check a delivered result against the original requirements, the final artifact and boundary cases. Acceptance needs fewer false success claims on held-out fixtures and a measured comparison with the isolated baseline. |
+| [SWE-bench Verified comparison (WP2R.5)](#wp2r5--compare-four-deepseek-harnesses-on-swe-bench-verified) ([#144](https://github.com/mrYush/hint/issues/144)) | Planned, release unassigned | Compare Hint 0.4.3, Hermes v0.23.3, OpenCode 1.19.6 and DSH on a fixed 12-instance subset before deciding the full suite. |
+| Product review (WP2R.2) | Open | Use the planned 10–20 pinned tasks, market research, user feedback and UX review to score success, corrections, latency and resource cost. Establish the v0.4.0 baseline, set targets for the next selected release and settle the [local adaptation design](adaptive-tuning.md). |
+
+### Do v0.5 and v0.6 need separate releases?
+
+**For v0.5, keep a smaller terminal release as the first candidate.**
+A user can attach a screenshot or a document, ask a question about it and reopen the session with the attachment intact.
+This reuses the existing CLI, TUI and session flow and exercises provider support end to end.
+Test that workflow with a native-vision profile and a text-only profile, then use the WP2R.2 tasks to decide whether it earns a release.
+Estimate voice, offline speech and terminal rendering separately, retaining the [full Phase 3 proposal](phase-3-multimodality.md#acceptance-criteria) for comparison.
+
+**For v0.6, defer scheduling the three desktop widgets** until user research identifies demand for the hotkey and screenshot workflow outside a terminal.
+Evaluate the editors independently of the widgets: WP4.5 uses ACP in Zed, WP4.6 adds a VS Code extension over Hint RPC, and WP4.7 verifies the shared extension in Cursor.
+Each editor candidate must demonstrate a visible edit, a permission decision, cancellation and session resume after restart on that host.
+Assign release versions after reviewing per-editor evidence and estimates. [Phase 4 acceptance](phase-4-desktop-widgets.md#acceptance-criteria)
+
+**Owner decision pending.**
+Use the scorecard, user evidence and revised effort estimates to accept, split or defer each candidate and record the selected scope in its phase file.
+The existing long-term v1 target is the [stable SDK and extension catalog](phase-7-feature-store.md#acceptance-criteria).
+A CLI-first v1 would require a separate decision defining the compatibility commitments for CLI, RPC, sessions and the public Go API.
 
 ## Work packages
 
@@ -24,7 +54,7 @@ Read the tree as a reviewer would, not as its author.
 The audit covers correctness, the package graph, the public contract, tests, performance, security and cross-platform behavior.
 Every finding gets evidence, severity and a disposition; a finding without a test or a dated accept decision is not closed.
 
-- [ ] Package graph and boundaries: the shell does not reach `internal/agent`, `internal/tool/builtin` or `internal/project`; `pkg/agentapi` remains the only public contract; no cycles; the new `attach` and `termimage` packages fit their planned boundary; existing graph tests cover the rule.
+- [ ] Package graph and boundaries: the shell does not reach `internal/agent`, `internal/tool/builtin` or `internal/project`; `pkg/agentapi` remains the only public contract; no cycles; the proposed attachment and rendering packages have a defined boundary; existing graph tests cover the rule.
 - [ ] Architecture: the core/service split, RPC compatibility and optional methods, provider and router seams, tool and permission layers, session format, config, workspace and index boundaries, and the cost of the future ACP and mobile shells.
 - [ ] Go quality: error wrapping and `errors.Is`/`errors.As`, context cancellation, goroutine lifetimes, races, deadlines, resource cleanup, panic paths, UTF-8 and integer boundaries, file and symlink handling, and build tags.
 - [ ] Tests: table-driven coverage of every new branch, `-race`, fuzzing for the JSONL session, config, RPC framing, SSE parsing and MCP decoding, golden wire and session tests, and the six-target cross-compile.
@@ -32,15 +62,19 @@ Every finding gets evidence, severity and a disposition; a finding without a tes
 - [ ] Performance evidence: `go test -bench`, `pprof` and `-race` where they answer a question; record the commands and the machine.
 - [ ] Security: permission bypasses, secret handling, file-tool confinement, `bash`, MCP trust, prompt injection, attachment and URL handling once it lands, debug-log redaction and supply chain.
 - [ ] Documentation truth: README, help, docs and comments that no longer match the code; stale claims and known issues.
-- [ ] Findings register: severity, evidence, affected files, disposition (`fix in v0.4.1`, `roadmap`, `won't fix` with a dated reason), and a test for every fix.
+- [ ] Findings register: severity, evidence, affected files, disposition (`fix in the next patch`, `roadmap`, `won't fix` with a dated reason), and a test for every fix.
 - [ ] Fix high-severity and cheap high-impact findings; keep `gofmt -l`, `go test ./...`, `go test -race`, `go vet`, `golangci-lint` and the cross-build green.
 - [ ] Write the audit report as `docs/plan/review-2026-11-post-v0.4.md` (or an evidence directory) and compare it with the 2026-09-28 Go-practices review.
-- [ ] Decide `v0.4.1`: tag it when the accepted fixes are worth a patch and the release notes say why, or record the decision to skip it and carry the findings to `v0.5`.
-- [ ] Release verification when tagging: all gates above, the Pi 4 smoke where the change touches it, and the release note.
+- ✅ Published [v0.4.1](https://github.com/mrYush/hint/releases/tag/v0.4.1) with fixes for sessions, tools, providers and platform behavior.
+- [ ] Collect outstanding audit verification evidence: all gates above, the Pi 4 smoke where the change touches it, and the release note.
 
 ### WP2R.2 — Product research, quality scorecard and roadmap reset
 
 **Branch:** `dev/wp2r.2-roadmap`
+
+[Issue #140](https://github.com/mrYush/hint/issues/140) tracks this work package.
+
+- ✅ Consolidated the Phase 2 and 2R release decisions and recorded candidate scopes for owner review on 2026-11-24.
 
 Find out what users will want next, how the market is moving and what `hint` should do about it.
 The output is not a market report; it is a scored roadmap and a product definition that the next two releases can execute.
@@ -51,7 +85,7 @@ The output is not a market report; it is a scored roadmap and a product definiti
 - [ ] Product principles and non-goals: quality, convenience, efficiency, local-first, privacy, no lock-in and one core with many shells; use them as the scoring function.
 - [ ] Trend radar with three horizons (now, next, later), a confidence for each bet and a falsifiable signal that would change the decision; include a "stop doing" list.
 - [ ] Quality scorecard: task success, time to first useful answer, correction rate, tool calls and prompt tokens per task, cost per task, latency, peak RSS, crash and error rate, permission prompts and first-run success.
-- [ ] Benchmark suite: 10–20 reproducible fixture tasks on a pinned repository, model and profile; record the `v0.4.0` baseline, set `v0.5` targets and add a deterministic regression gate where CI can carry it.
+- [ ] Benchmark suite: 10–20 reproducible fixture tasks on a pinned repository, model and profile; record the `v0.4.0` baseline, set targets for the next selected feature release and add a deterministic regression gate where CI can carry it.
 - [ ] UX audit: onboarding, provider and key setup, model choice, error messages, help, session resume, attach and paste flows, cancellation, recovery, accessibility and keyboard-only use, install and update; fix high-friction items or schedule them.
 - [ ] Roadmap reset: re-score every phase and work package with reach, impact, confidence and effort plus a trend-fit judgement; drop, defer or split what no longer earns its place.
 - [ ] Rewrite `PLAN.md`, the phase files, this directory's README, `architecture.md` and `risks.md` in one coherent change; keep the phase numbering stable and record `2R` as an insertion.
@@ -191,7 +225,7 @@ The [integration README](../../integrations/harbor/README.md#free-regression) co
 
 #### Review remediation plan (2026-11-11)
 
-The following review fixes remain in `feature/harbor-adapter` under #107.
+The following review fixes landed with the Harbor adapter in [PR #108](https://github.com/mrYush/hint/pull/108).
 They implement the session-validation subset of #110 and the CI timeout subset of #113.
 
 1. ✅ F-04/F-05 — Match journal headers to stdout session IDs, reject ambiguous matches and empty successful trajectories, and retain sanitized partial evidence with explicit collection status.
@@ -203,9 +237,8 @@ They implement the session-validation subset of #110 and the CI timeout subset o
 
 #### Scope exception — repomap test fixture (#116)
 
-At the owner's request, `feature/harbor-adapter` also carries the focused test fix for [#116](https://github.com/mrYush/hint/issues/116), which blocked PR #108.
+At the owner's request, `feature/harbor-adapter` also included the focused test fix for [#116](https://github.com/mrYush/hint/issues/116), which blocked PR #108.
 This follows the existing exception for scope discovered during review and avoids a separate branch for the small test-only correction.
-The PR description should carry this scope note when updated.
 
 - ✅ Isolate the manually driven scheduler and choose the blocked child from the exact first directory page consumed by the fixture.
 - ✅ Preserve the three-step assertion and the requirement that the parent stream remains open.
@@ -217,7 +250,7 @@ Rediscovery increments the queued revision, so rotating the older blocked item i
 The fix controls the fixture's discovery order while retaining production queue behavior.
 
 Validation passed with 100 targeted race/coverage repetitions on macOS arm64, 100 targeted Linux arm64 container repetitions, the full race/coverage suite, ordinary tests, vet, golangci-lint and Linux arm64 compilation.
-Remote CI verification remains pending publication of this correction.
+The correction shipped with the adapter in [PR #108](https://github.com/mrYush/hint/pull/108).
 
 ### WP2R.4 — Independent verification of task outcomes
 
@@ -317,12 +350,11 @@ The first comparison covers a fixed 12-instance subset. The full 500-instance su
 
 ## Outputs
 
-- A code and architecture findings register with dispositions and a `v0.4.1` decision.
+- A code and architecture findings register with dispositions and links to the releases that shipped each fix.
 - A product research note with dated sources, a competitor matrix, a trend radar and a stop-doing list.
-- A reproducible quality and efficiency scorecard with a `v0.4.0` baseline and `v0.5` targets.
+- A reproducible quality and efficiency scorecard with a `v0.4.0` baseline and targets for the next selected feature release.
 - A rewritten roadmap with scored packages, the next two releases in detail and the `2R` insertion recorded.
 - A settled Adaptive Tuning Effect design and a roadmap home for its first stage.
-- A release decision: `v0.4.1` tagged, or explicitly skipped.
 
 ## Non-goals
 
@@ -337,10 +369,10 @@ The first comparison covers a fixed 12-instance subset. The full 500-instance su
 
 1. The audit report names every finding with severity, evidence and a disposition; every high-severity finding is fixed with a test or accepted with a dated reason.
 2. The product research note is dated, cites its sources, names the trend bets and the stop-doing list, and the roadmap reflects them.
-3. The scorecard baseline is reproducible on a pinned fixture, model and profile, and the `v0.5` targets are measurable.
+3. The scorecard baseline is reproducible on a pinned fixture, model and profile, and the targets for the next selected feature release are measurable.
 4. Every package in the rewritten roadmap has a branch line, acceptance criteria and a measurable outcome; the next two releases are specified.
 5. `adaptive-tuning.md` settles the term, the signal and consent model, the guardrails, the metrics and the roadmap home; Q12 is resolved.
-6. `v0.4.1` is tagged only when the accepted fixes warrant it, and the decision is recorded either way.
+6. The register records the shipped patch and the outstanding review evidence.
 
 ## Review method
 
@@ -350,9 +382,8 @@ The first comparison covers a fixed 12-instance subset. The full 500-instance su
 - The owner is the reviewer of the roadmap and the ATE definition; the audit findings can be reviewed in the PR.
 - If the timebox closes with unfinished findings, ship the high-severity fixes, park the rest as scored items and say so in the record.
 
-## Decisions to make when the work starts
+## Open review decisions
 
-- Whether `v0.4.1` ships or the review only feeds `v0.5`.
 - The fixture repository and the model/profile pair for the scorecard.
 - Whether to invite an external reviewer for the architecture audit.
 - The roadmap home for the first ATE stage.

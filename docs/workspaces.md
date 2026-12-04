@@ -69,7 +69,8 @@ Linux and macOS have local resource samplers; unsupported Windows background tel
 Indexing does not emit unsolicited progress messages; `/repos index` reports its effective state and reason.
 
 The experimental resource envelope is a configuration for evaluation, not a measured performance guarantee.
-The user's manual smoke, Pi 4/local-model measurements and 8k/32k usefulness evaluation remain pending in the [v0.4.0 release gate #95](https://github.com/mrYush/hint/issues/95), under the [manual methodology](plan/repo-map-evaluation.md).
+The manual workspace smoke ran on v0.4.0 release candidates. [Acceptance record](plan/evidence/v0.4.0-preflight-20261107/README.md#release-disposition-and-remaining-work)
+Automatic indexing still awaits paired Pi 4 resource and 8k/32k model measurements and owner approval. [Evaluation protocol](plan/repo-map-evaluation.md)
 An automatically paused run is not an indexing-on benchmark.
 
 The catalog is local, outside source roots, under the operating system's user cache directory at `hint/index/code-v2.sqlite`.
@@ -128,6 +129,6 @@ A complete query exhausts the retained generation and releases its reservation, 
 A missing or replaced attached root returns `root_unavailable`; a missing file in an available root returns `scope_not_found`.
 Definitive root loss invalidates retained cursors; transient I/O errors allow retrying the same cursor.
 Integrations configuring tool output below 1024 bytes omit `repo_map` from the catalog and explain the limit in `repo_list` diagnostics/description.
-The [contract](plan/repo-map-contract.md) specifies exact output limits and error/freshness semantics.
+The [contract](../internal/repomap/README.md) specifies exact output limits and error/freshness semantics.
 
-Document full-text search, PDF/DOCX/OCR modules, durable navigation notes, embeddings and reference-graph ranking remain later v0.4 work; this implementation does not claim those capabilities.
+Document search, document extractors, durable notes, embeddings and reference-graph ranking remain in the backlog without an assigned release. [Phase 2 and 2R decisions](plan/phase-2r-review.md#phase-2-and-2r-decisions)
