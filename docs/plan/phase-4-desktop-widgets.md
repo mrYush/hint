@@ -1,7 +1,9 @@
 # Phase 4 — Desktop widgets and editor integration (macOS / Windows / Linux)
 
-> Status: Planned · Target release: **v0.6** · Estimate: 6–10 weeks for WP4.1–WP4.4 (part-time); WP4.5 is re-estimated with the phase
-> Depends on: Phase 1 (RPC core), Phase 3 (camera/mic/screenshot scenarios)
+> Status: Planned · Candidate release: **v0.6** · Estimate: 6–10 weeks for WP4.1–WP4.4 (part-time); WP4.5–WP4.7 require separate estimates
+> Dependencies: all clients use the Phase 1 core, and widget capture scenarios also use Phase 3.
+
+See the [Phase 2R release recommendations](phase-2r-review.md#do-v05-and-v06-need-separate-releases) for the proposed scope and pending owner decision.
 
 ## Goal
 
@@ -12,13 +14,16 @@ resident assistant daemon.
 The second desktop surface is the editor.
 Zed runs `hint` as an ACP agent in its agent panel (WP4.5), with the thread, the diff review and the permission prompts rendered by the editor and no resident service in between.
 
-Scope added 2026-11-06: WP4.5 embeds `hint` in the Zed editor over the Agent Client Protocol.
-It is a client of the core like the widgets, and it needs neither WP4.1's resident service nor Phase 3's capture, so it may be delivered before or beside WP4.1–WP4.4.
-The 6–10-week estimate above covers WP4.1–WP4.4 only; re-estimate the phase with WP4.5 once the adapter's scope is settled.
+VS Code gets a Hint extension that runs the existing core over stdio (WP4.6).
+Cursor uses the same extension once its API compatibility and installation path pass a separate editor test (WP4.7).
+WP4.5 and WP4.6 can proceed independently of each other, the resident service and multimedia capture.
+The 6–10-week estimate covers the widgets alone.
 
 ## Work packages
 
 ### WP4.1 — Core as a system service
+
+**Branch:** `dev/wp4.1-core-service`
 
 - [ ] Install/uninstall commands: `hint service install` → launchd (macOS), systemd user unit (Linux), autostart (Windows)
 - [ ] Single-instance socket discovery for clients
@@ -27,6 +32,8 @@ The 6–10-week estimate above covers WP4.1–WP4.4 only; re-estimate the phase 
 - [ ] If the shell is not Go (Swift, or WinUI if that spike wins): add a gRPC adapter beside JSON-RPC, same `Engine` and same `pkg/agentapi` events. JSON-RPC stays for stdio and for a Wails/Go shell. Decided 2026-10-11; not a `v0.3` deliverable.
 
 ### WP4.2 — macOS menu-bar app
+
+**Branch:** `dev/wp4.2-macos-widget`
 
 - [ ] Swift/SwiftUI menu-bar shell talking to the core over unix socket
 - [ ] Global hotkey → quick-ask window
@@ -37,11 +44,15 @@ The 6–10-week estimate above covers WP4.1–WP4.4 only; re-estimate the phase 
 
 ### WP4.3 — Windows tray app
 
+**Branch:** `dev/wp4.3-windows-widget`
+
 - [ ] Spike: WinUI 3 vs. Wails (decision Q3 in PLAN.md) — pick one, record the decision here
 - [ ] Tray shell with the same features as WP4.2 (hotkey, quick ask, screenshot, mic)
 - [ ] Installer (MSIX or Inno Setup)
 
 ### WP4.4 — Linux tray app
+
+**Branch:** `dev/wp4.4-linux-widget`
 
 - [ ] Tray via Wails/GTK, same feature set
 - [ ] Wayland + X11 screenshot paths
@@ -72,6 +83,35 @@ Decisions to make when the work starts, recorded here: whether to take `github.c
 
 Acceptance: in Zed with `hint` installed from the ACP Registry, a thread answers a question, edits a file with the change shown as a diff after a permission prompt, cancels a running turn, and reopens the same thread after Zed restarts.
 
+### WP4.6 — VS Code extension
+
+**Branch:** `dev/wp4.6-vscode-extension`
+
+Provide a Hint conversation view in desktop VS Code using the public extension API. [VS Code webview guide](https://code.visualstudio.com/api/extension-guides/webview)
+The extension host starts `hint --mode rpc` over stdio in a user-selected local workspace folder and performs the existing `hello` handshake. [Hint RPC contract](../rpc.md#handshake)
+Hint owns profiles, credentials, tools, permission decisions and recorded sessions.
+
+- [ ] Open or attach a session, stream replies and tool events, cancel a turn and reopen a recorded session after the editor restarts.
+- [ ] Show the core's edit preview and route allow or deny to the pending permission request in ask mode.
+- [ ] Check Workspace Trust before launching Hint, use a user-controlled executable path and report a missing binary or incompatible protocol in the view. [Workspace Trust](https://code.visualstudio.com/api/extension-guides/workspace-trust)
+- [ ] Run an extension-host test and a desktop smoke test with an installable VSIX, and document installation, the supported editor version and session recovery.
+
+Acceptance: install the VSIX in a clean VS Code profile, ask Hint a question and inspect its proposed edit.
+Deny the first edit and verify the file contents, approve a second edit and verify its diff, cancel a running turn and reopen the same recorded session after a restart.
+
+### WP4.7 — Cursor extension compatibility
+
+**Branch:** `dev/wp4.7-cursor-extension`
+
+Use the Hint conversation view and RPC client from WP4.6 in desktop Cursor.
+Cursor sources third-party extensions from Open VSX and documents compatibility differences with the Microsoft Marketplace. [Cursor extensions](https://cursor.com/help/customization/extensions)
+
+- [ ] Install the WP4.6 package in a clean Cursor profile, record the Cursor and Hint versions, and verify the view, workspace trust behavior, executable discovery and stdio lifecycle.
+- [ ] Exercise the same permission and session workflow in Cursor itself, record any unsupported APIs and keep compatibility changes in the shared extension.
+- [ ] Verify and document a reproducible installation route for Cursor and evaluate Open VSX distribution.
+
+Acceptance: on the recorded Cursor version, start Hint from the installed extension, receive a streamed reply, inspect and deny an edit, approve a subsequent edit, cancel a turn and resume the same session after restarting Cursor.
+
 ## Acceptance criteria
 
 1. After `hint service install`, the core survives reboot and the widget
@@ -83,3 +123,5 @@ Acceptance: in Zed with `hint` installed from the ACP Registry, a thread answers
 5. In Zed, a `hint` thread answers, shows its edits as a diff after a
    permission prompt, cancels a running turn, and reopens the same thread
    after a restart.
+6. A locally installed Hint extension passes the edit, permission, cancellation and resume checks in VS Code.
+7. The shared extension passes those checks in Cursor on a recorded version with a documented installation route.

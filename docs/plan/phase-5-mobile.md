@@ -1,7 +1,8 @@
 # Phase 5 — Mobile: iPhone / iPad / Android
 
 > Status: Planned · Target release: **v0.7** (TestFlight / closed Google Play beta) · Estimate: 10–16 weeks (part-time)
-> Depends on: Phase 1 (agentapi contract), Phase 3 (VLM/STT/TTS)
+> Mobile embedding uses the Phase 1 core contract.
+> Camera and voice workflows depend on the corresponding Phase 3 providers, whose release scope remains under review.
 > Can run in parallel with: Phase 6
 
 ## Goal
@@ -15,6 +16,8 @@ A gRPC adapter is the Phase 4 trigger (a non-Go client of `hint serve`), not thi
 
 ### WP5.1 — gomobile embedding
 
+**Branch:** `dev/wp5.1-gomobile`
+
 - [ ] `pkg/agentapi` surface adapted to gomobile constraints (exported types must be bind-compatible; wrap channels into callback interfaces)
 - [ ] Build pipeline: Go core → xcframework (iOS) and AAR (Android) in CI
 - [ ] Verify the mobile core builds and runs with the cgo-free parser adapters selected by WP2.2 and the backend selected by the shared-index foundation; desktop cross-builds do not establish gomobile compatibility.
@@ -24,6 +27,8 @@ A gRPC adapter is the Phase 4 trigger (a non-Go client of `hint serve`), not thi
 
 ### WP5.2 — iOS/iPadOS shell (SwiftUI)
 
+**Branch:** `dev/wp5.2-ios-shell`
+
 - [ ] One target for iPhone/iPad; iPad gets split-view chat + artifacts
 - [ ] Chat UI over the event stream (delta/tool_call/permission_request)
 - [ ] Camera/mic capture in the native layer, frames/audio handed to the core → VLM/STT
@@ -31,10 +36,14 @@ A gRPC adapter is the Phase 4 trigger (a non-Go client of `hint serve`), not thi
 
 ### WP5.3 — Android shell (Kotlin/Compose)
 
+**Branch:** `dev/wp5.3-android-shell`
+
 - [ ] Same feature set as WP5.2
 - [ ] Foreground-service strategy for long turns
 
 ### WP5.4 — On-device models
+
+**Branch:** `dev/wp5.4-on-device-models`
 
 The same `ChatProvider` interface — the core never knows the model is local.
 
@@ -45,6 +54,8 @@ The same `ChatProvider` interface — the core never knows the model is local.
 - [ ] Model weights downloaded post-install (never bundled) with resumable downloads and integrity checks
 
 ### WP5.5 — Store compliance
+
+**Branch:** `dev/wp5.5-store-compliance`
 
 - [ ] Early guideline review: weight downloads, background work, sensor access
 - [ ] Mobile tool set: `bash` replaced by a safe set (app files, shortcuts/intents)

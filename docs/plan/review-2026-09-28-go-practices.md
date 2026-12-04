@@ -1,21 +1,14 @@
 # Code review: Go practices audit (2026-09-28)
 
-> Status: findings to file · Scope: the whole tree at `release/v0.2`
-> (commit `4895d9a`, WP0.1–WP0.12 landed) · Method: five package-group
-> reviews against a checklist of modern Go idioms, then every must-level
-> finding re-verified by reading the code; items marked *reproduced* were
-> confirmed with a throwaway test that was deleted afterwards.
+> Historical audit of `release/v0.2` at `4895d9a` after WP0.1–WP0.12.
+> Source locations, reproductions and proposed fixes below describe the code reviewed on 2026-09-28.
 
-`golangci-lint` (standard + exhaustive, errorlint, revive, godot, misspell,
-unconvert, nilerr) reports 0 issues and `go test -race ./...` is green, so
-nothing below is something the existing gate catches.
+Five package-group reviews identified the findings below.
+Each must-level item was rechecked against the code, and items marked *reproduced* were confirmed with a temporary test.
+The race suite and the configured linter passed on the audited tree.
 
-How to use this file: each finding has an ID, a severity, the work package
-it belongs to, exact locations, and a suggested fix plus the test that
-should pin it. File the blockers and the must items as GitHub issues titled
-`[Phase 0][WPx.y] <title>` (see [README.md](README.md), "Source of truth and
-issue tracking"); the should and nit items can be batched one issue per
-package.
+The [Phase 0 record](phase-0-mvp-cli.md) and [release notes](../../README.md#known-issues) track the subsequent fixes.
+The [Phase 2R review](phase-2r-review.md) carries the remaining audit work, including [#43](https://github.com/mrYush/hint/issues/43) and [#44](https://github.com/mrYush/hint/issues/44).
 
 Severity:
 

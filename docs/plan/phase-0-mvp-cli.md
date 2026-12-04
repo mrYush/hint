@@ -3,6 +3,9 @@
 > Status: Released v0.2.0 · WP0.14 shipped with v0.3.1 · B1/B2 and S20 fixed in v0.3.2 · Estimate: 6–10 weeks (part-time)
 > Platforms: macOS (arm64/amd64), Linux (arm64/amd64 incl. Raspberry Pi), Windows (amd64)
 
+Read the [CLI guide](../../README.md) for current behavior.
+The work packages below retain the original implementation decisions and dated verification results.
+
 ## Goal
 
 A Go CLI agent, the evolution of `hint`: multi-turn dialogue with
@@ -45,6 +48,8 @@ Resource-sensitive initialization fixtures retain serial execution.
 ## Work packages
 
 ### WP0.1 — Public contract: `pkg/agentapi` — **done**
+
+**Branch:** `dev/wp0.1-agentapi`
 
 Types before code: `Message`, `ToolCall`, `ToolResult`, `Event`, `ToolSchema`,
 plus the modality interfaces (`ChatProvider`, `Embedder`, `Transcriber`,
@@ -122,6 +127,8 @@ around it:
 
 ### WP0.2 — Config: profiles and sources — **done**
 
+**Branch:** `dev/wp0.2-config`
+
 Extends `internal/config`. Priority: CLI flags → env (`HINT_*`) → project
 `./.hint/config.yaml` → global `~/.config/hint/config.yaml`.
 
@@ -132,7 +139,7 @@ Extends `internal/config`. Priority: CLI flags → env (`HINT_*`) → project
 - ✅ Migration: map today's flat `api_url`/`api_key`/`model` config onto a single implicit profile (warn once)
 - ✅ Table-driven tests for source priority and env expansion
 
-Follow-up from the Go-practices audit: [#37](https://github.com/mrYush/hint/issues/37), branch `fix/issue-37-config-diagnostics` (pending merge).
+Follow-up from the Go-practices audit: [#37](https://github.com/mrYush/hint/issues/37), branch `fix/issue-37-config-diagnostics` (shipped in v0.4.1).
 
 - ✅ S7: warn with the field and variable name for missing or empty `$VAR` / `${VAR}` references; preserve these diagnostics on load failure and display warnings on stderr in `hint config`.
 - ✅ S8: expose `ErrNoProvider`, `ErrUnknownProfile`, and `ValidationError.Key`; retain `NoKeyError` / `NoModelError` through wrapping and test with `errors.Is` / `errors.As`.
@@ -216,7 +223,9 @@ depend on them:
 
 ### WP0.3 — Provider layer — **done**
 
-Follow-up [#39](https://github.com/mrYush/hint/issues/39), branch `fix/issue-39-provider-hardening` (pending merge).
+**Branch:** `dev/wp0.3-provider-layer`
+
+Follow-up [#39](https://github.com/mrYush/hint/issues/39), branch `fix/issue-39-provider-hardening` (shipped in v0.4.1).
 
 - ✅ S13: synchronize stream timeout state with `atomic.Bool`.
 - ✅ S10: classify inline stream errors using HTTP-like numeric codes, symbolic codes and context-overflow messages; preserve the provider name.
@@ -298,6 +307,8 @@ depend on them:
 
 ### WP0.4 — Agent loop — **done**
 
+**Branch:** `dev/wp0.4-agent-loop`
+
 - ✅ One flat loop: `while` — model responds; tool calls → execute all, append results, repeat; pure text → finish the turn
 - ✅ Limits: max iterations per turn (default 25), max context tokens
 - ✅ Compaction at 80% of the window: summarize old turns into one system block
@@ -368,6 +379,8 @@ depend on them:
 
 ### WP0.5 — Built-in tools — **done**
 
+**Branch:** `dev/wp0.5-builtin-tools`
+
 Each tool: JSON Schema input, text output, timeout, large-output truncation
 (head+tail with a marker).
 
@@ -416,12 +429,12 @@ Implementation plan and acceptance criteria:
   Exercise already-canceled contexts and process-start failures.
 - ✅ Add a dedicated Windows CI job that runs the shell and shared process-tree tests with the race detector; retain the existing Linux suite and build matrix.
   The first Windows run on the published merge with `develop` reached the runtime assertions but failed during temporary-directory cleanup because the shared `newRoot` test helper left its `os.Root` handle open.
-  Register `root.Close` with `t.Cleanup` after `t.TempDir` so the directory handle closes before removal; a successful Windows rerun remains required.
+  Register `root.Close` with `t.Cleanup` after `t.TempDir` so the directory handle closes before removal; the subsequent Windows run passed before integration.
 - ✅ Run local formatting, unit tests, vet, pinned lint and cross-compilation checks; the verification record below distinguishes passing checks from outstanding gates.
 - ✅ Obtain a green full `go test -race ./...` run after the Unix scope correction; no index code or test changed, and the earlier intermittent SQLite failures remain recorded below.
-- [ ] Publish through the repository's normal flow, pass the Windows runtime CI job and integrate into `develop` before closing #35.
-  `origin/fix/windows-bash` is published at `938194f` (implementation `4b786ff`, Unix correction `b1c753e`, then merge with `develop`), and [PR #121](https://github.com/mrYush/hint/pull/121) is open against `develop`.
-  The [Windows runtime job](https://github.com/mrYush/hint/actions/runs/42975444728/job/130373352063) ran and failed on test-root cleanup; the local helper correction and documentation updates await publication and a green rerun before integration.
+- ✅ [PR #121](https://github.com/mrYush/hint/pull/121) passed Windows CI and merged into `develop`.
+  The fix for [#35](https://github.com/mrYush/hint/issues/35) shipped in v0.4.1.
+  The [first Windows run](https://github.com/mrYush/hint/actions/runs/42975444728/job/130373352063) reproduced the test-root cleanup failure recorded below.
 
 Local verification on 2026-11-11 (macOS/arm64, Go 1.26.10):
 
@@ -435,7 +448,7 @@ Local verification on 2026-11-11 (macOS/arm64, Go 1.26.10):
 | Windows shell and process-tree test binaries, amd64 and arm64 | Compiled; execution requires Windows |
 | `go test -race ./cmd/hint ./internal/tool/builtin ./internal/processtree` | Passed on macOS |
 | Full `go test -race ./...` | Passed after the Unix scope correction; earlier runs failed twice in unchanged `internal/index.TestPeerOpenRetriesAfterAttemptDeadline`, also reproduced on clean `develop` at `b7dbe35` |
-| Windows runtime CI at `938194f` | Failed on temporary-directory cleanup with open test-root handles; local `newRoot` cleanup correction awaits publication and a green rerun |
+| Windows runtime CI at `938194f` | Failed on temporary-directory cleanup with open test-root handles; subsequently fixed and verified in PR #121 |
 
 The published merge with `develop` at `938194f` passed the Linux race suite, lint, Harbor checks and all six build/vet targets in [CI run 42975444728](https://github.com/mrYush/hint/actions/runs/42975444728).
 The Windows process-tree package passed; the built-in shell tests reported only temporary-directory cleanup failures, including tests that never start a shell.
@@ -596,6 +609,8 @@ depend on them:
 
 ### WP0.6 — Permission system — **done**
 
+**Branch:** `dev/wp0.6-permissions`
+
 - ✅ Action classes: `read` (no confirmation), `write` (confirm with diff), `execute` (confirm with command shown)
 - ✅ Run modes: `--ask` (default), `--auto-edit` (writes silent, execute asks), `--yolo` (nothing asks, loud warning)
 - ✅ Session allow-list of remembered grants ("always allow `go test`")
@@ -637,8 +652,7 @@ Implementation plan and acceptance criteria:
 - ✅ Stop a client-side prompt failure from crossing the RPC boundary as silence: `shell.RunTurn` cancels the turn and returns the wrapped cause at once, instead of letting the core deny after `DefaultPermissionWait`.
   The end-to-end regression runs the CLI's `ReaderPrompter` through the real in-process RPC server and asserts that the turn is cancelled, no tool runs and the session takes the next turn.
 - ✅ Measure allocation bytes before and after using the same high-distance and fallback benchmarks; run formatting, ordinary and race tests, vet, pinned lint and CGO-free Linux/arm64 build checks.
-- [ ] Integrate through the normal review flow before closing #36.
-  Commit, push, PR creation and issue closure require separate owner instructions.
+- ✅ [PR #124](https://github.com/mrYush/hint/pull/124) integrated the fix for [#36](https://github.com/mrYush/hint/issues/36), released in v0.4.1.
 
 Local verification on 2026-11-11 (macOS/arm64, Go 1.26.10): `gofmt -l .`, `git diff --check`, `go test ./...`, `go test -race ./...`, `go vet ./...`, `golangci-lint run ./...` v2.13.2 and `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./...` passed.
 The full test suites required execution outside the sandbox for their local HTTP servers and subprocesses; Go and lint used caches under `/private/tmp`.
@@ -749,6 +763,8 @@ depend on them:
 
 ### WP0.7 — Sessions — **done**
 
+**Branch:** `dev/wp0.7-sessions`
+
 - ✅ Append-only JSONL, one file per session:
       `~/.local/share/hint/sessions/<project-hash>/<created>_<id>.jsonl`
       (`$XDG_DATA_HOME` respected; the creation timestamp in the name makes
@@ -857,17 +873,17 @@ depend on them:
   than silently starting a new session — when nobody answers, while
   `-c` or `-r` in a directory with no sessions starts one with a
   notice.
-- Known limits, deliberately not addressed: two concurrent `hint -c` in
-  one directory both append to the same file (a single-user CLI; a lock
-  is a Phase 1 concern with the core as a service); the `todo` list is
-  not restored on resume (the model resends the full list); `--session
-  <id>` and `hint sessions` listing are WP0.9's CLI surface.
+- The initial session store allowed concurrent appends.
+  The v0.4.1 session lock now prevents a second writer.
+  On resume the model resends the todo list, and WP0.9 added explicit session selection and listing.
 - Incidental: `cmd/hint` printed a run-time error twice (cobra and
   main); `SilenceErrors` is now set alongside `SilenceUsage` inside
   `RunE`, so flag errors keep cobra's usage text and everything else is
   printed once.
 
 ### WP0.8 — Project context — **done**
+
+**Branch:** `dev/wp0.8-project-context`
 
 - ✅ Read `HINT.md` (plus `AGENTS.md`/`CLAUDE.md` as compatible names) from the project root into the system prompt
 - ✅ Auto-context of the current directory — as today, but with a size limit and `.gitignore` filtering
@@ -972,6 +988,8 @@ Tracks [#40](https://github.com/mrYush/hint/issues/40).
 - ✅ Reuse compiled rule globs and report every rule warning (S21).
 
 ### WP0.9 — Run modes and CLI surface — **done**
+
+**Branch:** `dev/wp0.9-cli-surface`
 
 Breaking change accepted (see PLAN.md): bare `hint` = interactive REPL.
 
@@ -1098,6 +1116,8 @@ depend on them:
 
 ### WP0.10 — CI, release, distribution — **done**
 
+**Branch:** `dev/wp0.10-ci-release`
+
 - ✅ GitHub Actions: build matrix {darwin,linux,windows} × {amd64,arm64}, test + lint (golangci-lint) gates
 - ✅ goreleaser config; binaries attached to GitHub Releases
 - ✅ Homebrew tap
@@ -1165,6 +1185,8 @@ Decision (2026-11-02):
   backlog.
 
 ### WP0.11 — Tool schedule: groups and chains — **done**
+
+**Branch:** `dev/wp0.11-tool-schedule`
 
 The Agent — not the user, not a second planner round-trip — decides the
 order of a turn's tool-call batch. Two composable nodes cover arbitrary
@@ -1280,6 +1302,8 @@ and the `ToolCall` wire type:
 
 ### WP0.12 — Instructions beyond the budget — **done**
 
+**Branch:** `dev/wp0.12-split-rules`
+
 WP0.8 reads `HINT.md` / `AGENTS.md` / `CLAUDE.md` under one 32 KiB budget
 and cuts blindly when it runs out. That is the right floor — the preamble
 is the one part of a request compaction never touches, so it must be
@@ -1355,7 +1379,8 @@ Interplay with the rest of the plan: rung 3 is the only "compaction" the preambl
 The rung-4 hook (react to the paths a turn touched) is the same hook the agent-chosen overview from WP0.8 needs, so they land together.
 WP2.2 returns its code map as an on-demand tool result rather than adding it to the instruction preamble.
 Its tool schema and bounded results still consume model context outside the rung-0 instruction allocation.
-The current cold-request estimate omits tool schemas; the [WP2.2 integration contract](repo-map-contract.md#schema-and-context-budget-integration) requires catalog accounting for cold requests and catalog changes without double-counting later provider usage, plus paired 8k/32k cost and false-call measurements before default enablement.
+The agent accounts for the tool catalog on cold requests and adjusts for catalog changes after provider usage is available.
+The paired 8k/32k measurements remain open. [Schema and context budget](../../internal/repomap/README.md#schema-and-context-budget-integration)
 
 - ✅ Rung 0: budget scaled to the profile's context window
       (`WithInstructionBudget` stays the override) —
@@ -1483,6 +1508,10 @@ Decisions recorded when the package was planned:
   of files and add a parser that can loop.
 
 ### WP0.14 — Install indexes for Debian and Windows
+
+**Branch:** `dev/wp0.14-apt`
+
+The Scoop follow-up landed separately in [PR #76](https://github.com/mrYush/hint/pull/76) from `dev/wp0.14-scoop`.
 
 `v0.2.0` published GitHub Release archives and the Homebrew cask; `v0.3.0` added the apt repository.
 This package adds the indexes still missing so the same final version is what `apt` and a Windows package manager install.

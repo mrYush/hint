@@ -12,9 +12,9 @@ back to a local [Ollama](https://github.com/ollama/ollama).
 
 - A full-screen interactive session by default (a line REPL with
   `--plain`); a one-shot answer with `-p`, plain text or JSON, for scripts
-- Tools the agent uses itself: read, list, glob, grep, edit and write files,
-  run shell commands — every edit shown as a diff and every command
-  confirmed before it runs
+- File reads, searches, edits and shell commands with diff previews and configurable permissions. [Run modes](#run-modes)
+- Multiple workspace roots in one session, with explicit indexing controls and an on-demand code map. [Workspace guide](docs/workspaces.md)
+- MCP tools, resources and prompts from configured servers. [MCP configuration](#mcp-servers)
 - Automatic context: an overview of the directory (respecting `.gitignore`)
   and your own instructions from a `HINT.md`, global or per project
 - Conversations recorded as sessions you can continue, list, pick up by id
@@ -414,28 +414,15 @@ hint config show-key vllm            # the one way to see a key again: asks, pri
 hint config show-key vllm --reveal   # in full; terminal only, no RPC method, no tool
 ```
 
-**What the agent cannot do.** The `bash` tool and ripgrep behind `glob`
-and `grep` start without the key variables: every `${VAR}` a profile
-refers to, the well-known ones (`APIBAR_KEY`, `APIBAR_TOKEN`,
-`OPENAI_API_KEY`, `HINT_API_KEY`) and any variable whose value equals a
-configured key, so `env` shows none of them. The file tools refuse
-`~/.config/hint`, the session directory and the project's own
-`.hint/config.yaml` even when the working directory contains them (a run
-from your home directory); `.hint/rules` stays readable. Every tool
-result is scrubbed against the configured keys before the model, the
-transcript or the session file sees it, so a key that leaks some other
-way arrives as `***`. The file tools open everything through `os.Root`,
-so a symlink swapped in between the check and the open cannot lead
-outside the working directory either.
+**Tool access to keys.** Shell and search subprocesses receive a filtered environment.
+Hint removes variables referenced by profiles, known key variables and variables whose values match a configured key.
+File tools open paths through `os.Root` within the authorized workspace and deny access to Hint's protected config and session files.
+Project rules under `.hint/rules` remain readable.
+Hint masks known key strings in tool results before they reach the model, transcript or session file.
 
-**What stays open, and why.** `bash` is not sandboxed: a command that
-reads a 0600 file you own, or asks the secret store itself
-(`secret-tool lookup`, `security find-generic-password`), works, because
-it runs as you. With the key in the secret store the config file has
-nothing to read; with the file fallback it does, which is what the
-warning says. A model can also transform a value before printing it,
-which defeats scrubbing. Closing those needs a sandbox for `bash`, which
-is its own work package.
+An approved shell command runs with your OS permissions and can read files or query a secret store available to your account.
+Masking only covers recognized key values.
+OS-level confinement for shell and Docker processes is planned in [WP2.14](docs/plan/phase-2-memory-mcp.md#wp214--shell-sandbox).
 
 ### Models
 
@@ -757,41 +744,43 @@ your convenience.
 The confirmed bugs this list tracked are fixed; the notes below say when.
 Details and the full audit: [`docs/plan/review-2026-09-28-go-practices.md`](docs/plan/review-2026-09-28-go-practices.md).
 
-**Fixed in `fix/config-show-keyring`, pending merge.**
+**Fixed in `v0.4.1`.**
 With `api_key: keyring:<account>`, configuration display could fail before producing output.
 It now displays unresolved references as `keyring:<account> (no key came back)` and masks resolved keys.
 The failure was present since `v0.3.0`; see [#94](https://github.com/mrYush/hint/issues/94).
 
-**Fixed in `fix/issue-39-provider-hardening`, pending merge.** Errors such as `context_length_exceeded` or numeric `401` inside an HTTP 200 stream now retain their error kind instead of always triggering transient retries.
+**Fixed in `v0.4.1`.**
+Errors such as `context_length_exceeded` or numeric `401` inside an HTTP 200 stream now retain their error kind instead of always triggering transient retries.
 Context overflow before output can trigger compaction; after partial output it ends the turn without repeating the answer.
 The stream-stall watchdog also synchronizes timeout state.
 These issues were present since `v0.2.0-alpha`; see [#39](https://github.com/mrYush/hint/issues/39).
 
-**Fixed in `fix/issue-37-config-diagnostics`, pending merge.** An unset or empty reference such as `api_key: ${API_BAR_KE}` now produces a warning naming the variable and field, including when loading fails or `hint config` displays a valid configuration.
+**Fixed in `v0.4.1`.**
+An unset or empty reference such as `api_key: ${API_BAR_KE}` now produces a warning naming the variable and field, including when loading fails or `hint config` displays a valid configuration.
 Errors no longer repeat `loading configuration: config:`.
 Silent expansion and repeated error context were present since `v0.2.0-alpha`.
 See [#37](https://github.com/mrYush/hint/issues/37).
 
-**Fixed in `fix/issue-38-runtime-hardening`, pending merge.** CLI usage errors now exit with status 2, and one-shot, RPC, and serve invocations exit quietly with status 130 for SIGINT or 143 for SIGTERM.
+**Fixed in `v0.4.1`.**
+CLI usage errors now exit with status 2, and one-shot, RPC, and serve invocations exit quietly with status 130 for SIGINT or 143 for SIGTERM.
 `--help` and `--version` work without a home directory.
 Debug traces older than seven days are pruned when they have also gone seven days without modification.
 Duplicate flag errors, undifferentiated exit codes, and unbounded debug trace retention were present since `v0.2.0-alpha`.
 See [#38](https://github.com/mrYush/hint/issues/38).
 
-**Fixed on `develop`, not in a release yet.** Windows shell quoting and cancellation were broken in `v0.4.0`: a command with quotes, such as `go test -run "TestX"`, could be misquoted, and canceling a command could leave its child processes running.
+**Fixed in `v0.4.1`.**
+Windows shell quoting and cancellation were broken in `v0.4.0`: a command with quotes, such as `go test -run "TestX"`, could be misquoted, and canceling a command could leave its child processes running.
 `bash` now passes the command line to `cmd.exe /D /S /C` itself and supervises the process tree with a Job Object, and CI runs the Windows shell and process-tree tests.
 Present since `v0.2.0-alpha`.
 
-**Fixed on `develop`, not in a release yet.** A session file could become
-unreadable when `hint` was interrupted at the exact end of a write: a
-complete record without its newline was accepted, and the next append glued
-a record onto the same line, so the following `hint -c` failed to open the
-file. A record now counts only when its newline is there, and opening the
-file drops an unterminated tail. The open session is also locked, so a
-second run on it fails with a message instead of appending to it. Present
-since `v0.2.0-alpha`.
+**Fixed in `v0.4.1`.**
+A session file could become unreadable when `hint` was interrupted at the exact end of a write.
+The reader accepted a complete record without its newline, and the next append glued two records together so the following `hint -c` failed.
+Opening a session now drops an unterminated tail and locks the file so a second run cannot append to it.
+Present since `v0.2.0-alpha`.
 
-**Fixed on `develop`, not in a release yet.** `write_file` on a file `hint` cannot read showed the overwrite prompt as "too large to diff" instead of the read error.
+**Fixed in `v0.4.1`.**
+`write_file` on a file `hint` cannot read showed the overwrite prompt as "too large to diff" instead of the read error.
 Present since `v0.2.0-alpha`.
 
 **Fixed in `v0.4.0`.** `grep` on a single file with more than 200 matches returned the walk's internal stop sentinel (`hay.txt: skip everything and stop the walk`) as a tool error instead of the first 200 matches.
@@ -822,22 +811,13 @@ short `error` and a longer `message` — the NestJS shape
 the `error` field alone. Present since `v0.3.0`. The message now comes
 first, with the error as a suffix when the two differ.
 
-**Limits of this release.** Three things are known and accepted for
-`v0.3.2` (unchanged from `v0.3.1`), not bugs to be fixed in a patch:
+**Current limitations**
 
-- `bash` is not sandboxed. The file tools refuse hint's own config and
-  session files, and every tool result is scrubbed against the configured
-  keys, but an approved shell command runs as you and can read those
-  files. A sandbox for `bash` is a later work package (see [API
-  keys](#api-keys-and-what-the-agent-can-see)).
-- Input completion stays off by default (`completion.mode: off`). Every
-  request sends the text typed so far and the last question of the
-  conversation to the provider. Whether any other mode may become the
-  default waits on the quality evaluation, which did not gate this release.
-- The OS secret store behind `api_key: keyring:<profile>` is exercised on
-  Linux. On macOS and Windows the same call goes to the Keychain and the
-  Credential Manager, and those two paths are unverified for this release.
-  `secrets.store: file` does not need a store.
+- Shell commands run with the current user's permissions. [Shell and key access](#api-keys-and-what-the-agent-can-see)
+- Automatic background code indexing stays paused pending Pi 4 resource and model measurements. [Workspace indexing](docs/workspaces.md)
+- You can resume a saved session today. Per-turn file restoration and opt-in recall across separate sessions are tracked in [#141](https://github.com/mrYush/hint/issues/141) and [#143](https://github.com/mrYush/hint/issues/143).
+- Input completion defaults to off because each request sends the current draft and the previous question to the provider, and the [quality and cost evaluation](docs/plan/phase-1-core-service-tui.md#completion-quality-and-cost-evaluation) remains open.
+- The WP1.7 secret-store verification covered Linux. Manual verification of macOS Keychain and Windows Credential Manager was outstanding at the v0.3.2 release. [Key storage and file fallback](#api-keys-and-what-the-agent-can-see)
 
 ### Debug mode
 

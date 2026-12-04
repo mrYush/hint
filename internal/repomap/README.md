@@ -1,9 +1,9 @@
-# WP2.2 code-map contract
+# Code-map contract
 
-Implementation contract, 2026-11-06; subordinate to [WP2.2](phase-2-memory-mcp.md#wp22--repo-map) and tracked in [#93](https://github.com/mrYush/hint/issues/93).
-This specifies the interfaces WP2.2 consumes and exposes; the phase checklist records their implementation and acceptance status.
-The owner authorized the necessary workspace, catalog and scheduler foundations in the existing WP2.2 branch on 2026-11-06.
-The broader document-search and durable-notes platform remains separate work for v0.4.
+The `repo_map` tool queries declarations across explicitly attached workspace roots.
+This reference covers its wire format, coverage, continuation and resource limits.
+For commands and examples, see [Working with multiple roots](../../docs/workspaces.md).
+The [Phase 2 plan](../../docs/plan/phase-2-memory-mcp.md#wp22--repo-map) tracks pending document search, durable notes and automatic-indexing acceptance.
 
 ## Request and result
 
@@ -185,7 +185,7 @@ The absence of a graph is not incomplete declaration coverage.
 
 A future graph experiment requires its own reviewed input contract: file versus declaration nodes, syntactic reference roles, repeated-name weighting, unresolved/shadowed names, ranking formula and a small exact oracle.
 `go/ast` and Tree-sitter declaration queries alone do not establish semantic reference resolution.
-Graph work must demonstrate task benefit over this baseline, including construction cost, and cannot block v0.4 or scoped lookup.
+The Phase 2 backlog requires task-level evidence before adopting graph ranking.
 Do not reuse the old spike's source-declaration rank as destination-rank or Aider-parity evidence.
 
 ## Consumed workspace and scheduling contracts
@@ -258,15 +258,9 @@ Do not claim that a Go memory limit or database-cache setting is a process-famil
 
 ## Schema and context-budget integration
 
-Measure the exact serialized tool schema and request framing separately from map-result bytes.
-Compare the same baseline tool catalog with and without `repo_map` on pinned models/templates at 8k and 32k context sizes, with cold/warm prompt caches and an explicit output reserve.
-Use provider usage deltas or a matching tokenizer for token measurements; a bytes/4 estimate is labeled as an approximation.
-Test positive tasks and preclassified negative tasks where a map is unnecessary, with paired repetitions and a fixed rubric for ambiguous cases.
-Report negative tasks with an unnecessary map call divided by all negative tasks, unnecessary calls divided by all calls, invalid arguments, useless repeats after partial/paused results, missed useful calls and final task correctness.
-Measure schema cost for every provider request carrying tools, including repeated tool roundtrips and retries, and aggregate it by turn even when the map is never called.
-Also measure map-result costs, prompt-processing latency, overflow and additional compaction.
+Cold requests include the current tool catalog in the context estimate.
+After a provider reports usage, the agent adjusts that baseline by the change in catalog cost and the messages added since the last request. [Occupancy calculation](../agent/loop.go) · [Regression tests](../agent/schema_accounting_test.go)
+Map results enter the conversation as ordinary tool messages.
+The instruction-preamble budget is separate.
 
-The current cold-request occupancy estimate counts messages but not tool schemas; later provider usage does not repair that first-request gap.
-WP2.2's integration must account for the actual tool catalog in cold requests and after catalog changes without double-counting schemas already represented in provider usage.
-Map results remain ordinary tool messages handled by existing history/compaction; they do not consume the separate instruction-preamble allocation.
-Define acceptable overhead and false-call thresholds from the paired evaluation before enabling the tool by default; do not substitute an automatic model-window cutoff for that evaluation.
+The remaining 8k/32k experiment measures schema cost, unnecessary calls and task correctness before automatic disclosure can be enabled. [Evaluation protocol](../../docs/plan/repo-map-evaluation.md)
