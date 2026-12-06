@@ -2,7 +2,7 @@
 
 > Status: Planned · Target release: **v0.7** (TestFlight / closed Google Play beta) · Estimate: 10–16 weeks (part-time)
 > Mobile embedding uses the Phase 1 core contract.
-> Camera and voice workflows depend on the corresponding Phase 3 providers, whose release scope remains under review.
+> Camera and voice workflows depend on the [Phase 3 providers](phase-3-multimodality.md) planned for v0.7.0.
 > Can run in parallel with: Phase 6
 
 ## Goal

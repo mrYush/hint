@@ -1,9 +1,9 @@
 # Phase 4 — Desktop widgets and editor integration (macOS / Windows / Linux)
 
-> Status: Planned · Candidate release: **v0.6** · Estimate: 6–10 weeks for WP4.1–WP4.4 (part-time); WP4.5–WP4.7 require separate estimates
+> Status: Planned · Target release: **v0.7.0** · Estimate: 6–10 weeks for WP4.1–WP4.4 (part-time); WP4.5–WP4.7 require separate estimates
 > Dependencies: all clients use the Phase 1 core, and widget capture scenarios also use Phase 3.
 
-See the [Phase 2R release recommendations](phase-2r-review.md#do-v05-and-v06-need-separate-releases) for the proposed scope and pending owner decision.
+[Release decision for v0.7.0](phase-2r-review.md#v070-release-scope)
 
 ## Goal
 
