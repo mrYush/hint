@@ -36,7 +36,7 @@ Keep separate documents for active contracts, user workflows and unresolved desi
 
 A question that is answered on paper before any code — a design spike — gets a file here once its row in `PLAN.md` is no longer enough.
 The file carries `Status: Design spike`, the Q number it settles, the alternatives considered and what each costs; it has no branch and no checkboxes, because there is no work package yet.
-`subscription-access.md` (Q9, WP7.6), `delegation.md` (Q11) and `adaptive-tuning.md` (Q12, pending Phase 2R review) are the existing examples.
+`subscription-access.md` (Q9, WP7.6), `delegation.md` (Q11) and `adaptive-tuning.md` (Q12, accepted 2026-12-06 with implementation deferred beyond v0.6) are the existing examples.
 When work starts, the spike becomes a work package with a branch and the status moves to that branch; until then the Q row in `PLAN.md` is the only status, and a spike with no file remains a Q row.
 
 ## Source of truth and issue tracking
