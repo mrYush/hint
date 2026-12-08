@@ -3,6 +3,11 @@
 This directory holds the detailed development plan for `hint`.
 The top-level roadmap lives in [`../../PLAN.md`](../../PLAN.md).
 
+For shipped behavior, use the [CLI guide](../../README.md), [RPC reference](../rpc.md), [workspace guide](../workspaces.md) and [Harbor guide](../../integrations/harbor/README.md).
+The [code-map contract](../../internal/repomap/README.md) lives with its implementation.
+The [Phase 2 and 2R register](phase-2r-review.md#phase-2-and-2r-decisions) tracks remaining work and release candidates.
+The Phase 0 and 1 files retain dated delivery decisions and follow-ups, including the open completion evaluation in Phase 1.
+
 ## Structure
 
 | File | Contents |
@@ -10,9 +15,8 @@ The top-level roadmap lives in [`../../PLAN.md`](../../PLAN.md).
 | `why-hint.md` | Why the project is worth building: the claims it rests on, what they cost, and the conditions that would end it |
 | `architecture.md` | Core architecture, package layout, key interfaces, platform/provider matrices |
 | `subscription-access.md` | Design spike: how a subscription-gated model credential can be made useless outside the product (Q9, WP7.6) |
-| `repo-map-contract.md` | Supporting contract for WP2.2: requests, bounded output, freshness, consumed workspace/scheduler interfaces and context-cost evaluation; phase-2 owns scope and status |
 | `repo-map-evaluation.md` | WP2.2 manual device/model evaluation: reproducible Pi 4 and 8k/32k runs, paired baselines, process-family resource accounting and explicit unmeasured gates |
-| `phase-2r-review.md` | Inserted review phase after `v0.4.0` (target `v0.4.1`, conditional): code, architecture and efficiency audit, product research, scorecard, roadmap reset and the ATE design |
+| `phase-2r-review.md` | [Phase 2 and 2R decision register](phase-2r-review.md#phase-2-and-2r-decisions), post-release audit, product research, scorecard and release recommendations |
 | `phase-0-mvp-cli.md` … `phase-7-feature-store.md` | One file per roadmap phase: goal, work packages, task checklists, acceptance criteria |
 | `adaptive-tuning.md` | Design spike: the Adaptive Tuning Effect (Q12) — terminology, signals, preference model, guardrails, metrics and evaluation for local in-context adaptation |
 | `risks.md` | Cross-cutting risks and mitigations |
@@ -32,7 +36,7 @@ Keep separate documents for active contracts, user workflows and unresolved desi
 
 A question that is answered on paper before any code — a design spike — gets a file here once its row in `PLAN.md` is no longer enough.
 The file carries `Status: Design spike`, the Q number it settles, the alternatives considered and what each costs; it has no branch and no checkboxes, because there is no work package yet.
-`subscription-access.md` (Q9, WP7.6), `delegation.md` (Q11) and `adaptive-tuning.md` (Q12, settled in Phase 2R) are the existing examples.
+`subscription-access.md` (Q9, WP7.6), `delegation.md` (Q11) and `adaptive-tuning.md` (Q12, pending Phase 2R review) are the existing examples.
 When work starts, the spike becomes a work package with a branch and the status moves to that branch; until then the Q row in `PLAN.md` is the only status, and a spike with no file remains a Q row.
 
 ## Source of truth and issue tracking

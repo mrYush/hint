@@ -5,7 +5,7 @@ Branch: `dev/wp2.2-repo-map`; issue: [#93](https://github.com/mrYush/hint/issues
 Scope: the supplied WP2.2 correctness/recovery findings, not other Phase 2 work packages.
 The owner authorized implementation → self-review → local commit; no push, PR or issue closure was performed.
 This is the implementing agent's self-review and regression evidence, not independent human approval.
-The [phase checklist](../../phase-2-memory-mcp.md#review-consolidation) remains the source of truth.
+The [WP2.2 phase record](../../phase-2-memory-mcp.md#wp22--repo-map) tracks the subsequent release and outstanding acceptance work.
 
 ## Review boundary
 
@@ -17,7 +17,8 @@ The [phase checklist](../../phase-2-memory-mcp.md#review-consolidation) remains 
 - ✅ Owner's Pi 4/local-model 8k/32k evaluation moved to the [v0.4.0 release gate](https://github.com/mrYush/hint/issues/95) by the owner on 2026-11-07; not measured here.
 
 The owner accepted the rest of the branch, requested the final FIFO-test/documentation correction, dismissed the lost P0 and moved manual/model acceptance to #95.
-Those unperformed release checks remain open in #95; #93 covers the implemented manually enabled capability and stays open until the branch is merged.
+At the time of this handoff, #95 held the release checks and #93 tracked integration of the manually enabled capability.
+The subsequent [release disposition](../v0.4.0-preflight-20261107/README.md#release-disposition-and-remaining-work) records which checks passed and which were deferred.
 Unvalidated `auto` remains paused; these fixes do not expand its acceptance boundary.
 
 ## Findings and dispositions

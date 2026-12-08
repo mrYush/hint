@@ -23,5 +23,6 @@ committing.
 - `OPENAI_API_KEY` — api.openai.com
 - Ollama listening on `localhost:11434` with a small model pulled
 
-The default `go test ./...` never touches the network; the CI job for the
-live matrix waits for WP0.10.
+The ordinary CI suite replays fixtures against local HTTP test servers.
+The separate live suite skips unavailable endpoints and skips the matrix if none is configured.
+Set `HINT_LIVE_OLLAMA_MODEL` to override the default Ollama model, `qwen2.5:7b`.

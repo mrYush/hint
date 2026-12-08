@@ -1,6 +1,6 @@
 # Why `hint` exists
 
-> Status: living document · Last updated: 2026-10-31
+> Status: living document · Last updated: 2026-11-24
 > Companion to [`architecture.md`](architecture.md): that file says *how* the
 > system is built, this one says *why it is worth building at all*.
 
@@ -124,11 +124,9 @@ choice looks like drift:
    tool scheduling, permissions, compaction checkpoints, instruction
    budgets — before a second shell exists.
 
-The risk this creates is honest and recorded as R6 (scope drag): a project
-can die in phase 0 by being a slightly worse coding agent forever. The
-mitigation is that every phase ships something usable, and that phase 0's
-*exit* criterion is an acceptance run on a Raspberry Pi — hardware no
-competitor targets — rather than feature parity with a coding agent.
+R6 tracks the risk of spending the project's development time on CLI parity.
+Phase 0 tested the CLI on a Raspberry Pi 4.
+The [Phase 2 and 2R review](phase-2r-review.md#phase-2-and-2r-decisions) now weighs each candidate release against a concrete user workflow and its cost.
 
 ## What the position costs
 
@@ -146,8 +144,7 @@ Stated plainly, because a rationale that lists only benefits is marketing:
   like friction in phases 4–6.
 - **Six platforms, one part-time developer**, against funded teams shipping
   one platform well (R6).
-- **No sandbox layer yet**, where several mature agents have one — a real
-  gap, not a design choice.
+- **Shell isolation remains open.** [WP2.14](phase-2-memory-mcp.md#wp214--shell-sandbox) includes OS confinement for shell commands and Docker workloads.
 
 ## Falsification: what would end this project
 

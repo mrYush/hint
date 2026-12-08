@@ -213,4 +213,4 @@ Targeted race tests, vet and pinned lint passed; the [focused transcript](integr
 The [original integration review](https://github.com/mrYush/hint/blob/1c45765d1126898cb467c9c847ba1f1b9b63cdb8/docs/plan/evidence/wp2.2-mac-20261106/integration-review.md) and [workspace review](https://github.com/mrYush/hint/blob/1c45765d1126898cb467c9c847ba1f1b9b63cdb8/docs/plan/evidence/wp2.2-mac-20261106/workspace-review.md) preserve reviewer attribution, source snapshot hashes, detailed inspection and limits in repository history.
 The [remediation record](../wp2.2-remediation-20261107/README.md) supersedes the working-tree handoff and records final checks.
 These component reviews did not measure Pi hardware, local-model usefulness, 8k/32k context acceptance or inference interference.
-The [code-map contract](../../repo-map-contract.md) remains the runtime contract; the [manual evaluation](../../repo-map-evaluation.md) owns unperformed model/device measurements.
+The [code-map contract](../../../../internal/repomap/README.md) remains the runtime contract; the [manual evaluation](../../repo-map-evaluation.md) owns unperformed model/device measurements.

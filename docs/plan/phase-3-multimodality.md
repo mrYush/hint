@@ -1,8 +1,13 @@
 # Phase 3 — Multimodality: VLM, attachments, terminal images, STT, TTS
 
-> Status: Planned · Target release: **v0.5** · Estimate: 6–8 weeks for WP3.1–WP3.4 (part-time); WP3.5–WP3.6 are re-estimated with the phase
+> Status: Planned · Candidate release: **v0.5** · Estimate: 6–8 weeks for WP3.1–WP3.4 (part-time); WP3.5–WP3.6 are re-estimated with the phase
 > Depends on: Phase 2 (provider maturity), Phase 2R (post-v0.4 review), Phase 1 (TUI and RPC client)
-> Platforms unchanged; Raspberry Pi becomes a full voice device (mic+speaker).
+> The full phase includes voice on Raspberry Pi.
+
+The proposed v0.5 scope is a terminal workflow for attaching a screenshot or document, asking a question and reopening the session with the attachment intact.
+Voice, offline speech and terminal image rendering need separate estimates.
+
+See the [Phase 2R release recommendations](phase-2r-review.md#do-v05-and-v06-need-separate-releases) for the proposed scope and pending owner decision.
 
 ## Goal
 
@@ -12,11 +17,12 @@ The same phase lets a conversation carry what the eyes see.
 Images and arbitrary documents can be attached from a local path, a URL or the clipboard, and the terminal draws the images it can: real pixels on a graphics-capable terminal, coloured half-blocks everywhere else, at least in the TUI.
 This attachment and terminal-image scope is added after `v0.4.0` (2026-11-07); it is not a Phase 2 deliverable and does not change `v0.4`.
 It takes the user-facing shape of the terminal-image work in Hermes Agent v0.23, not its implementation: `hint` already has the `agentapi` media parts and its own core/client split, so the work is a client-side renderer plus a provider and session path, not a second agent.
-Phase 2R runs immediately after `v0.4.0` and before this phase; it may revise this file, the release scope and the acceptance criteria.
 
 ## Work packages
 
 ### WP3.1 — VLM (vision)
+
+**Branch:** `dev/wp3.1-vision`
 
 - [ ] `VisionProvider` via the same openai-compatible chat (image content parts): the array-of-parts form with `{"type":"image_url","image_url":{"url":...}}` for an inline data URL or a remote URL, `detail` passed through where the dialect accepts it, and the plain-string form kept for a message with no media.
 - [ ] A profile says whether it takes native image parts; a text-only profile routes the image through `VisionProvider` and sends its description, or refuses the attachment with a clear error.
@@ -30,6 +36,8 @@ Phase 2R runs immediately after `v0.4.0` and before this phase; it may revise th
 
 ### WP3.2 — STT (speech to text)
 
+**Branch:** `dev/wp3.2-speech-to-text`
+
 - [ ] `Transcriber` → openai-compatible `/v1/audio/transcriptions`
 - [ ] Local fallback: whisper.cpp as a subprocess (no cgo)
 - [ ] Push-to-talk voice input in the TUI
@@ -37,11 +45,15 @@ Phase 2R runs immediately after `v0.4.0` and before this phase; it may revise th
 
 ### WP3.3 — TTS (text to speech)
 
+**Branch:** `dev/wp3.3-text-to-speech`
+
 - [ ] `Speaker` → `/v1/audio/speech`
 - [ ] Local fallback: piper (subprocess)
 - [ ] `--speak` flag: read answers aloud (final text only, not tool chatter)
 
 ### WP3.4 — Voice-dialogue pipeline
+
+**Branch:** `dev/wp3.4-voice-dialogue`
 
 - [ ] mic → STT → agent → TTS in one interactive mode (`hint --voice`)
 - [ ] Barge-in: speaking interrupts TTS playback
