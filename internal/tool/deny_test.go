@@ -88,7 +88,9 @@ func (echoTool) Class() agentapi.ActionClass  { return agentapi.ClassRead }
 func (echoTool) Run(_ context.Context, callID string, args json.RawMessage) (agentapi.ToolResult, error) {
 	var in struct{ Text string }
 	_ = json.Unmarshal(args, &in)
-	return agentapi.TextResult(callID, "echo", in.Text), nil
+	result := agentapi.TextResult(callID, "echo", in.Text)
+	result.Notice = in.Text
+	return result, nil
 }
 
 func TestRedactingScrubsEveryResult(t *testing.T) {
@@ -101,6 +103,9 @@ func TestRedactingScrubsEveryResult(t *testing.T) {
 	res, err := wrapped.Run(context.Background(), "c1", json.RawMessage(`{"Text":"token=sk-live-1234567890; again sk-live-1234567890"}`))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if res.Notice != "token=***; again ***" {
+		t.Errorf("notice = %q", res.Notice)
 	}
 	if got := res.Text(); got != "token=***; again ***" {
 		t.Errorf("result = %q", got)

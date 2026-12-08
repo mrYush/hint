@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"sync/atomic"
 
 	"github.com/mrYush/hint/internal/console"
 	"github.com/mrYush/hint/internal/rpc"
@@ -19,6 +18,7 @@ import (
 const replHelp = `Commands:
   /help                    show this help
   /repos                   list roots; add/remove/tree/clone/next; index controls process-wide indexing
+  /undo [turn]             preview file edits to undo; confirm with the displayed command
   /new                     start a fresh session; the current one stays
   /profile                 list the provider profiles; the one in use is marked
   /profile <name> [model]  answer with that profile (and model) from now on
@@ -85,6 +85,21 @@ func (a *app) repl(ctx context.Context, sigs <-chan os.Signal) error {
 				}
 				a.newSession(ctx)
 				continue
+			case "/undo":
+				opCtx, stop := interruptibleOperation(ctx, sigs)
+				confirming := len(fields) == 2 && fields[1] == "confirm" && a.undoToken != ""
+				report, err := shell.Undo(opCtx, a.client, a.sessionID, fields[1:], a.undoToken)
+				stop()
+				a.undoToken = report.Confirmation
+				if err != nil {
+					fmt.Fprintln(a.io.err, "hint:", err)
+					if confirming {
+						fmt.Fprintln(a.io.err, "Preview the same turn again to see which files still need attention.")
+					}
+				} else {
+					fmt.Fprintln(a.io.err, report.Text)
+				}
+				continue
 			case "/repos":
 				a.reposCommand(ctx, sigs, fields[1:])
 				continue
@@ -116,16 +131,10 @@ func (a *app) repl(ctx context.Context, sigs <-chan os.Signal) error {
 			}
 		}
 
-		turnCtx, cancel := context.WithCancel(ctx)
-		go func() {
-			select {
-			case <-sigs:
-				cancel()
-			case <-turnCtx.Done():
-			}
-		}()
+		a.undoToken = ""
+		turnCtx, stop := interruptibleOperation(ctx, sigs)
 		res, err := a.turn(turnCtx, line, a.io.out)
-		cancel()
+		stop()
 		if res.Answer != "" {
 			fmt.Fprintln(a.io.out)
 		} else if errors.Is(err, shell.ErrInterrupted) {
@@ -151,6 +160,7 @@ func (a *app) newSession(ctx context.Context) {
 		return
 	}
 	a.sessionID = view.ID
+	a.undoToken = ""
 	a.history = nil
 	a.profile = rpc.ProfileRef{Profile: view.Profile, Model: view.Model}
 	fmt.Fprintf(a.io.err, "hint: left session %s; this is session %s\n", left, view.ID)
@@ -236,20 +246,21 @@ var errPromptInterrupted = errors.New("interrupted at the prompt")
 // the terminal, which flushes its input on Ctrl-C.
 func readLine(ctx context.Context, lines *console.LineReader, sigs <-chan os.Signal) (string, error) {
 	readCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var interrupted atomic.Bool
-	done := make(chan struct{})
-	defer close(done)
+	// Relinquish the signal channel before the operation on the next line starts.
+	stopped := make(chan bool, 1)
 	go func() {
 		select {
 		case <-sigs:
-			interrupted.Store(true)
 			cancel()
-		case <-done:
+			stopped <- true
+		case <-readCtx.Done():
+			stopped <- false
 		}
 	}()
 	line, err := lines.ReadLine(readCtx)
-	if err != nil && interrupted.Load() {
+	cancel()
+	interrupted := <-stopped
+	if err != nil && interrupted {
 		return "", errPromptInterrupted
 	}
 	return line, err
@@ -269,17 +280,8 @@ func drain(sigs <-chan os.Signal) {
 }
 
 func (a *app) reposCommand(ctx context.Context, sigs <-chan os.Signal, args []string) {
-	ctx, cancel := context.WithCancel(ctx)
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		select {
-		case <-sigs:
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
-	defer func() { cancel(); <-stopped; drain(sigs) }()
+	ctx, stop := interruptibleOperation(ctx, sigs)
+	defer stop()
 	req, err := shell.ParseRepos(a.sessionID, args)
 	if err != nil {
 		fmt.Fprintln(a.io.err, "hint:", err)
@@ -291,4 +293,18 @@ func (a *app) reposCommand(ctx context.Context, sigs <-chan os.Signal, args []st
 		return
 	}
 	fmt.Fprintln(a.io.err, result.Text)
+}
+
+func interruptibleOperation(ctx context.Context, sigs <-chan os.Signal) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		select {
+		case <-sigs:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() { cancel(); <-stopped; drain(sigs) }
 }

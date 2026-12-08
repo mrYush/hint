@@ -200,6 +200,11 @@ func (t *repoRoutedTool) route(ctx context.Context, args json.RawMessage) (route
 		return routedCall{}, err
 	}
 	options := []builtin.Option{builtin.WithEnviron(t.session.eng.environ), builtin.WithRipgrep("")}
+	if s := t.session; s.undo != nil && (t.Name() == "edit_file" || t.Name() == "write_file") {
+		options = append(options, builtin.WithFileWriter(func(root tool.Root, abs string, data []byte, before *string, create bool) error {
+			return s.undo.Write(s.file.UserTurns(), info.ID, root, abs, data, before, create)
+		}))
+	}
 	if !info.Primary {
 		if _, err := root.Stat(filepath.Join(root.Dir(), ".git")); errors.Is(err, os.ErrNotExist) {
 			// An explicitly attached ordinary folder has its own policy scope,
@@ -228,6 +233,16 @@ func (t *repoRoutedTool) Run(ctx context.Context, id string, args json.RawMessag
 		return result, err
 	}
 	if err = call.lease.Publish(func() error { return nil }); err != nil {
+		if !result.IsError && (t.Name() == "write_file" || t.Name() == "edit_file") {
+			// A revoked lease suppresses the path and content, even after a successful write.
+			notice := "File edit applied. Workspace access changed. Do not repeat this edit."
+			if result.Notice != "" {
+				notice += " Checkpoint finalization needs attention."
+			}
+			result = agentapi.TextResult(id, t.Name(), notice)
+			result.Notice = notice
+			return result, nil
+		}
 		return agentapi.ErrorResult(id, t.Name(), err.Error()), nil
 	}
 	return result, nil

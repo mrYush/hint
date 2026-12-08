@@ -78,10 +78,11 @@ func run(ctx context.Context, opts options, inv invocation, sio stdio) error {
 // and the streams it talks through. One app serves one one-shot answer
 // or one whole interactive session.
 type app struct {
-	io     stdio
-	opts   options
-	lines  *console.LineReader
-	client *rpc.Client
+	undoToken string
+	io        stdio
+	opts      options
+	lines     *console.LineReader
+	client    *rpc.Client
 	// srv is the in-process core, nil when --connect reached a server in
 	// another process. cleanup releases the debug log, when there is one.
 	srv     *rpc.Server
@@ -93,7 +94,9 @@ type app struct {
 	sessionID string
 	recorded  bool
 	// history is the conversation so far, for a shell that redraws it.
-	history []agentapi.Message
+	history    []agentapi.Message
+	totalTurns int
+	parent     *rpc.Parent
 	// profile is what the session answers with, for the TUI's header.
 	profile rpc.ProfileRef
 	// prompter answers permission events on the terminal. It is the only
@@ -197,6 +200,7 @@ func newApp(ctx context.Context, cl *rpc.Client, opts options, sio stdio) (*app,
 		if err != nil {
 			return nil, err
 		}
+		a.totalTurns, a.parent = view.TotalTurns, view.Parent
 		a.sessionID, a.recorded, a.history = view.ID, recorded, view.Messages
 		a.profile = rpc.ProfileRef{Profile: view.Profile, Model: view.Model}
 	}

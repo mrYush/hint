@@ -42,8 +42,7 @@ type Sink interface {
 	ToolStart(call agentapi.ToolCall)
 	// ToolEnd carries a tool's result, error or not.
 	ToolEnd(result agentapi.ToolResult)
-	// Notice is a one-line remark about the turn itself: a compaction, a
-	// truncated answer.
+	// Notice reports tool warnings and turn status to the user.
 	Notice(line string)
 	// Permission puts a question to the user and returns the decision.
 	// ctx ends when the turn is cancelled; a Sink then returns whatever it
@@ -53,6 +52,7 @@ type Sink interface {
 
 // Result is what one turn produced, in the shape the outputs print.
 type Result struct {
+	RecordedTurn int
 	// Answer is every text fragment the model wrote this turn, joined:
 	// what a streaming output already showed, what a JSON output reports.
 	Answer string
@@ -100,7 +100,7 @@ func RunTurn(ctx context.Context, cl *rpc.Client, sessionID, text string, sink S
 		}
 	}()
 
-	var res Result
+	res := Result{RecordedTurn: t.RecordedTurn}
 	var answer strings.Builder
 	// lastErr remembers the most recent EventError. Per the contract,
 	// EventError does not necessarily end the turn — a non-terminal
@@ -138,6 +138,9 @@ func RunTurn(ctx context.Context, cl *rpc.Client, sessionID, text string, sink S
 			sink.ToolStart(*ev.Call)
 		case agentapi.EventToolEnd:
 			sink.ToolEnd(*ev.Result)
+			if ev.Result.Notice != "" {
+				sink.Notice(ev.Result.Notice)
+			}
 		case agentapi.EventCompaction:
 			sink.Notice(fmt.Sprintf("compacted %d messages into a summary", ev.Compaction.MessagesReplaced))
 		case agentapi.EventUsage:

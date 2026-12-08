@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 )
 
 // lockPath is the file whose lock guards path for writing. The lock sits
@@ -29,4 +30,10 @@ func lockSession(path string) (*os.File, error) {
 		return nil, err
 	}
 	return f, nil
+}
+
+// LockFileEdits serializes recorded file writes and undo operations across sessions.
+// A concurrent operation receives ErrLocked and can retry without changing any file.
+func (s *Store) LockFileEdits() (*os.File, error) {
+	return lockSession(filepath.Join(s.dir, "file-edits"))
 }

@@ -35,6 +35,8 @@ const help = "enter sends · shift+enter newline · ↑↓ pgup/pgdn scroll · e
 // widgets. It is a value, as Bubble Tea wants; the pointers inside
 // (dialog, picker, renderer) are the state that outlives one Update.
 type model struct {
+	undoToken string
+	restore   *restorePicker
 	ctx       context.Context
 	cl        *rpc.Client
 	send      sender
@@ -63,7 +65,7 @@ type model struct {
 	turns int
 	sel   int
 
-	// busy is a turn or prompt expansion in flight; cancelTurn ends it.
+	// busy marks an operation using the current session; cancelTurn requests cancellation.
 	busy       bool
 	cancelTurn context.CancelFunc
 
@@ -146,7 +148,7 @@ func newModel(ctx context.Context, opts Options, dark bool, send sender) model {
 		vp:            vp,
 		ta:            ta,
 		spin:          spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(sty.status)),
-		entries:       fromHistory(opts.History),
+		entries:       fromHistory(opts.History, opts.TotalTurns, opts.Parent),
 		sel:           noSelection,
 		cmpl:          newCompleter(),
 	}
@@ -177,6 +179,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		return m.key(msg)
 	case tea.MouseWheelMsg:
+		if m.restore != nil {
+			var cmd tea.Cmd
+			m.restore.vp, cmd = m.restore.vp.Update(msg)
+			return m, cmd
+		}
 		var cmd tea.Cmd
 		m.vp, cmd = m.vp.Update(msg)
 		return m, cmd
@@ -225,6 +232,21 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m.sessionsLoaded(msg), nil
 	case attachedMsg:
 		return m.attached(msg), nil
+	case restorePreviewMsg:
+		return m.restorePreview(msg), nil
+	case undoMsg:
+		if msg.sessionID == m.sessionID {
+			m.cancelTurn = nil
+			m.undoToken = msg.result.Confirmation
+			m.busy = false
+			m.status = ""
+			if msg.err != nil {
+				m.undoFailure(msg)
+			} else {
+				m.add(entry{kind: entryNotice, text: msg.result.Text, done: true})
+			}
+		}
+		return m, nil
 	case reposMsg:
 		return m.reposResult(msg)
 	case profilesMsg:
@@ -260,7 +282,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			fl.in, cmd = fl.in.Update(msg)
 			return m, cmd
 		}
-		if m.picker != nil || m.ppicker != nil || m.dialog != nil {
+		if m.restore != nil || m.picker != nil || m.ppicker != nil || m.dialog != nil {
 			return m, nil
 		}
 		var cmd tea.Cmd
@@ -282,6 +304,9 @@ func (m model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	m.status = ""
 	k = usChord(k)
 	// A second ctrl+c quits only if it is the very next key.
+	if m.restore != nil {
+		return m.restoreKey(k)
+	}
 	armed := m.quitArmed
 	m.quitArmed = false
 	if m.setupForm != nil {
@@ -321,8 +346,10 @@ func (m model) key(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.busy {
 			if m.cancelTurn != nil {
 				m.cancelTurn()
+				m.status = "stopping the current operation…"
+			} else {
+				m.status = "Waiting for the current operation to finish…"
 			}
-			m.status = "stopping the current operation…"
 			return m, nil
 		}
 		// A line being typed is cleared first; on an empty input the
@@ -395,6 +422,7 @@ func (m model) submitText(text string) (model, tea.Cmd) {
 	}
 	m.ta.Reset()
 	stop := m.cancelOnSubmit()
+	m.undoToken = ""
 	m.add(entry{kind: entryUser, text: text, done: true})
 	m.add(entry{kind: entryAssistant})
 	m.busy = true
@@ -407,6 +435,12 @@ func (m model) submitText(text string) (model, tea.Cmd) {
 // finishTurn closes the streaming entry and renders it as markdown; a
 // turn that produced nothing leaves no empty block behind.
 func (m *model) finishTurn(msg turnDoneMsg) {
+	for i := len(m.entries) - 1; i >= 0; i-- {
+		if m.entries[i].kind == entryUser && m.entries[i].turn == m.turns {
+			m.entries[i].recordedTurn = msg.res.RecordedTurn
+			break
+		}
+	}
 	m.busy = false
 	if m.cancelTurn != nil {
 		m.cancelTurn()
@@ -498,6 +532,9 @@ func (m *model) resize(w, h int) {
 	m.ta.SetWidth(w)
 	m.vp.SetWidth(w)
 	m.vp.SetHeight(m.bodyHeight())
+	if m.restore != nil {
+		m.restore.layout(w, m.bodyHeight(), m.sty)
+	}
 	m.md = nil // every renderer was for the old width
 	m.rerender()
 	if m.dialog != nil {
@@ -519,6 +556,8 @@ func (m model) View() tea.View {
 	}
 	var body string
 	switch {
+	case m.restore != nil:
+		body = m.restore.view(m.width, m.bodyHeight(), m.sty)
 	case m.setupForm != nil:
 		body = m.setupForm.view(m.setup.Describe, m.width, m.bodyHeight(), m.sty)
 	case m.picker != nil:
@@ -539,7 +578,7 @@ func (m model) View() tea.View {
 	if m.mouse {
 		v.MouseMode = tea.MouseModeCellMotion
 	}
-	if m.picker == nil && m.ppicker == nil && m.dialog == nil && m.setupForm == nil && m.sel == noSelection {
+	if m.picker == nil && m.ppicker == nil && m.dialog == nil && m.setupForm == nil && m.restore == nil && m.sel == noSelection {
 		if c := m.ta.Cursor(); c != nil {
 			c.Y += headerLines + m.bodyHeight() + statusLines
 			v.Cursor = c
@@ -564,7 +603,7 @@ func (m model) header() string {
 		meta += " · core " + m.serverVersion
 	}
 	// Scrolled away from the end, the header says how far.
-	if n := m.below(); n > 0 && m.picker == nil && m.ppicker == nil && m.dialog == nil && m.setupForm == nil {
+	if n := m.below(); n > 0 && m.picker == nil && m.ppicker == nil && m.dialog == nil && m.setupForm == nil && m.restore == nil {
 		meta += fmt.Sprintf(" · ↓ %d more lines, ctrl+end", n)
 	}
 	return rule(m.sty.header.Render("hint")+m.sty.hint.Render(meta), m.width, m.sty)
@@ -577,6 +616,10 @@ func (m model) statusLine() string {
 	switch {
 	case m.status != "":
 		text = m.sty.status.Render(m.status)
+	case m.restore != nil:
+		text = m.sty.hint.Render("↑↓ file · space select · pgup/pgdn diff · y restore selected · esc cancel")
+	case m.canRestore():
+		text = m.sty.hint.Render(fmt.Sprintf("turn %d · r restore files to before this message · ↑↓ move · y copy · f fork", m.entries[m.sel].recordedTurn))
 	case m.sel != noSelection:
 		text = m.sty.hint.Render(fmt.Sprintf("turn %d · ↑↓ move · y copy · f fork · g/G first/last · esc back to the input", m.entries[m.sel].turn))
 	case m.busy:
@@ -647,6 +690,8 @@ func (m model) runCommand(line string) (model, tea.Cmd) {
 		return m.loadPrompts(true, "")
 	case "/completion":
 		return m.completionCommand(arg)
+	case "/undo":
+		return m.undoCommand(fields[1:])
 	case "/repos":
 		return m.reposCommand(fields[1:])
 	case "/profile":
@@ -700,7 +745,7 @@ func (m model) copyLast() (model, tea.Cmd) {
 // click copies the transcript block under the pointer; it only arrives
 // while mouse mode is on.
 func (m model) click(mouse tea.Mouse) (model, tea.Cmd) {
-	if mouse.Button != tea.MouseLeft || m.picker != nil || m.ppicker != nil || m.dialog != nil {
+	if m.restore != nil || mouse.Button != tea.MouseLeft || m.picker != nil || m.ppicker != nil || m.dialog != nil {
 		return m, nil
 	}
 	i := m.entryAt(mouse.Y)

@@ -44,6 +44,7 @@ type Client struct {
 // chose before it reads the next line, so the first event cannot arrive
 // for a turn the client does not know yet.
 type call struct {
+	id   int64
 	ch   chan incoming
 	turn *Turn
 }
@@ -183,6 +184,7 @@ func (c *Client) StartTurn(ctx context.Context, sessionID, text string) (*Turn, 
 	if err := c.callTurn(ctx, "turn.start", turnParams{SessionID: sessionID, Text: text}, &res, t); err != nil {
 		return nil, err
 	}
+	t.RecordedTurn = res.RecordedTurn
 	return t, nil
 }
 
@@ -194,14 +196,27 @@ func (c *Client) call(ctx context.Context, method string, params, out any) error
 }
 
 func (c *Client) callTurn(ctx context.Context, method string, params, out any, t *Turn) error {
+	cl, err := c.send(method, params, t)
+	if err != nil {
+		return err
+	}
+	err = c.wait(ctx, cl, method, out)
+	if ctx.Err() != nil {
+		c.forget(cl)
+	}
+	return err
+}
+
+// send registers the response channel before writing the request.
+func (c *Client) send(method string, params any, t *Turn) (*call, error) {
 	c.mu.Lock()
 	if c.err != nil {
 		c.mu.Unlock()
-		return c.err
+		return nil, c.err
 	}
 	c.nextID++
 	id := c.nextID
-	cl := &call{ch: make(chan incoming, 1), turn: t}
+	cl := &call{id: id, ch: make(chan incoming, 1), turn: t}
 	c.pending[id] = cl
 	c.mu.Unlock()
 
@@ -212,12 +227,19 @@ func (c *Client) callTurn(ctx context.Context, method string, params, out any, t
 		Params  any    `json:"params,omitempty"`
 	}{jsonRPC, id, method, params}
 	if err := c.write(req); err != nil {
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
-		return fmt.Errorf("rpc: %s: %w", method, err)
+		c.forget(cl)
+		return nil, fmt.Errorf("rpc: %s: %w", method, err)
 	}
+	return cl, nil
+}
 
+func (c *Client) forget(cl *call) {
+	c.mu.Lock()
+	delete(c.pending, cl.id)
+	c.mu.Unlock()
+}
+
+func (c *Client) wait(ctx context.Context, cl *call, method string, out any) error {
 	select {
 	case msg := <-cl.ch:
 		if msg.Error != nil {
@@ -233,9 +255,6 @@ func (c *Client) callTurn(ctx context.Context, method string, params, out any, t
 	case <-c.done:
 		return c.readErr()
 	case <-ctx.Done():
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
 		return ctx.Err()
 	}
 }
@@ -352,12 +371,13 @@ func (c *Client) readErr() error {
 // events in order and is closed after turn.done — or when the connection
 // breaks, which Err then reports.
 type Turn struct {
-	ID        string
-	SessionID string
-	client    *Client
-	events    *queue[agentapi.Event]
-	finish    agentapi.FinishReason
-	err       error
+	RecordedTurn int
+	ID           string
+	SessionID    string
+	client       *Client
+	events       *queue[agentapi.Event]
+	finish       agentapi.FinishReason
+	err          error
 }
 
 // Events is the turn's event stream. Reading it to the end is how a

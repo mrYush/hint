@@ -59,6 +59,7 @@ func commands() []command {
 		{name: "/config", help: "show | keys | set [--project] <key> <value> | unset [--project] <key>: any config key, checked before it is written",
 			next: configArgs, enabled: func(m model) bool { return m.setup != nil && m.setup.Set != nil }},
 		{name: "/sessions", help: "list this directory's sessions as a tree and resume one; f forks the row", enabled: func(m model) bool { return !m.busy }},
+		{name: "/undo", help: "[turn] preview file restoration, then confirm", enabled: func(m model) bool { return m.sessionID != "" && !m.busy }},
 		{name: "/repos", help: "list | add <path> [alias] | remove <repo> | clone <URL> <new-path> [alias] | tree [repo] [path] | next <cursor> | index [off|auto|on]", next: fixed("list", "add", "remove", "clone", "tree", "next", "index"), enabled: func(m model) bool { return m.sessionID != "" && !m.busy }},
 		{name: "/new", help: "start a fresh session on the default profile; the current one stays", enabled: func(m model) bool { return !m.busy }},
 		{name: "/prompts", help: "list MCP prompts; /<server>:<prompt> expands one with positional arguments; quote values containing spaces", enabled: func(m model) bool { return !m.busy }},
@@ -155,7 +156,7 @@ func (m model) available() []command {
 func helpText() string {
 	var b strings.Builder
 	b.WriteString("enter sends · newline: shift+enter (where the terminal reports it), alt+enter, ctrl+j, or \\ at the end of the line then enter · tab completes commands · ctrl+y copies the last answer · ctrl+c clears the input, stops an answer, or twice on an empty input quits · ctrl+d quits\n" +
-		"scroll: ↑ on the input's first line, ↓ on its last, shift+↑↓ a line, pgup/pgdn a page, ctrl+home/end the ends · esc in an empty input (or ctrl+↑) picks a message: ↑↓ move, y copy, f fork, esc back\n")
+		"scroll: ↑ on the input's first line, ↓ on its last, shift+↑↓ a line, pgup/pgdn a page, ctrl+home/end the ends · esc in an empty input (or ctrl+↑) picks a message: ↑↓ move, y copy, f fork, r restore files to before a user message, esc back\n")
 	for _, c := range commands() {
 		fmt.Fprintf(&b, "%-10s %s\n", c.name, c.help)
 	}

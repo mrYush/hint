@@ -28,11 +28,12 @@ type writeFileArgs struct {
 var writeFileSchema = tool.MustSchema(writeFileArgs{})
 
 type writeFile struct {
-	root tool.Root
+	root   tool.Root
+	writer FileWriter
 }
 
 func newWriteFile(root tool.Root, o options) agentapi.Tool {
-	return tool.WithLimits(&writeFile{root: root}, o.limits)
+	return tool.WithLimits(&writeFile{root: root, writer: o.writer}, o.limits)
 }
 
 func (*writeFile) Name() string                 { return writeFileName }
@@ -69,8 +70,8 @@ func (t *writeFile) Run(_ context.Context, callID string, args json.RawMessage) 
 	if err := t.root.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 		return agentapi.ErrorResult(callID, writeFileName, pathError(t.root, filepath.Dir(abs), err)), nil
 	}
-	if err := writeAtomic(t.root, abs, []byte(in.Content), 0o644); err != nil {
-		return agentapi.ErrorResult(callID, writeFileName, pathError(t.root, abs, err)), nil
+	if err := t.writer.write(t.root, abs, []byte(in.Content), nil, false); err != nil {
+		return writeFailure(callID, writeFileName, t.root, abs, err), nil
 	}
 
 	if previous < 0 {

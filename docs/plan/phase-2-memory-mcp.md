@@ -591,6 +591,37 @@ Decisions (2026-11-04):
 - **Fork stays `f`.**
   `/new` does not take an id or a turn, and the session list does not grow a "new" row.
 
+### WP2.13 — Undo file edits
+
+**Branch:** `dev/wp2.13-file-undo`
+
+Implementation issue: [#141](https://github.com/mrYush/hint/issues/141).
+
+A user can inspect and undo the file edits from a selected turn while keeping the conversation and their pre-existing working-tree changes.
+Claude Code groups file-edit checkpoints by turn and keeps them across session resume. [Claude Code checkpointing](https://code.claude.com/docs/en/checkpointing)
+Cline offers a diff before restore and a files-only option backed by a separate Git store, with a documented storage cost for large workspaces. [Cline checkpoints](https://docs.cline.bot/core-workflows/checkpoints)
+For Hint, start with snapshots of just the files its two built-in editing tools touch, so the same workflow works in an ordinary folder and a dirty Git worktree.
+Shell commands, external tools and remote side effects are outside this first package.
+
+- ✅ Capture the original bytes, file mode or prior absence at the first approved `write_file` or `edit_file` mutation of each path in a turn, and record the expected result after each successful edit.
+- ✅ Offer a user-initiated restore in the TUI and plain REPL through the shared RPC core, with a per-file diff or binary summary and explicit confirmation.
+- ✅ Add a separate TUI action to restore files to before a selected user message, including that turn and all later turns, with an aggregate diff per file and explicit confirmation of the chosen subset.
+- ✅ Recheck workspace authorization, file identity and expected content before restoring each file, including before removing an agent-created file.
+- ✅ Report conflicts for later edits by the user, a shell command or another session, and preserve the conflicting version.
+- ✅ Store copies privately outside the worktree with a byte budget and expiry, and define behavior for capture failure, expired copies and ephemeral sessions before enabling the feature.
+- ✅ Record restore progress so an interruption or retry reports which files were restored and which still need attention.
+
+Acceptance: in both a dirty worktree and a plain folder, edit an already modified file twice, create a second file, then close and reopen the session.
+Preview and undo the turn, verify the first file matches its pre-turn contents and mode, the created file is removed, and the conversation and Git index are preserved.
+In each environment, repeat after a manual edit to the created file and after an interrupted restore, and verify conflict reporting and safe retry.
+For a message restore, verify the selected subset across multiple turns after resume, preserve manual edits between turns, and reject ranges with expired checkpoints.
+Verify that each selected path goes directly to its final version and that undoing successive turns still works after reopening the session.
+Exercise a nearly full checkpoint store, including earlier journal formats, and distinguish a refused edit from an applied edit whose checkpoint still needs finalization.
+Exercise restore, cancel, fork and session switching in the TUI and run the file-undo suite on Windows.
+
+The [CLI guide](../../README.md#undo-file-edits) describes capture limits and expiry, and the [RPC reference](../rpc.md#file-undo) specifies preview and confirmation.
+The restart and Git-index acceptance test lives in [rpcundo_test.go](../../cmd/hint/rpcundo_test.go).
+
 ## Workspace/index integration gates for v0.4
 
 These gates cover the phase's complete workspace/index scope.

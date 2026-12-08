@@ -76,6 +76,15 @@ Storage-driver, parser and extractor selection remains gated by target builds, r
 The [WP2.2 contract](repo-map-contract.md) records consumed authority, freshness and scheduling invariants.
 User commands such as `/repos` remain RPC clients of the core; these private packages do not become shell imports or additional public SDK surface.
 
+### File checkpoints and restore
+
+The core routes approved `write_file` and `edit_file` mutations in recorded sessions through `internal/fileundo`.
+It stores the first preimage for each edited path beside the session journal and obtains current access to the path through `internal/workspace`.
+The TUI and plain REPL preview and confirm restores through `session.undo`.
+For a selected message, the core follows the recorded edits across turns and publishes the selected endpoint once per file.
+A private restore record lets a reopened session reconcile the file with its checkpoint before offering another restore.
+The transport reports partial progress, and each client displays the same recovery instructions. [RPC contract](../rpc.md#file-undo)
+
 ## Key interfaces (contract)
 
 All modality interfaces are declared in the MVP even though only Chat is

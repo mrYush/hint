@@ -283,6 +283,46 @@ commands. The provider profile a session was switched to is recorded, so
 context window it is summarized, and the summary is what a later run
 continues from.
 
+### Undo file edits
+
+In the TUI or `hint --plain`, enter `/undo` to preview the latest turn with a retained file checkpoint.
+Use `/undo 3` to select the third user turn of this session.
+Review the per-file changes, then enter `/undo confirm` to apply that preview.
+A new conversation turn invalidates the confirmation.
+
+To restore files to before a message in the TUI, press `Esc` in an empty input, select your message with the arrows, and press `r`.
+The preview combines edits from that turn and every later turn into one diff per file.
+Use ↑/↓ to review files, Space to include or exclude the current file, and PgUp/PgDn to scroll its diff.
+Press `y` to restore the selected files or `Esc` to cancel.
+A manual edit between two recorded edits makes that file a conflict even if the latest edit came from Hint.
+Hint restores each selected file directly to its version before the message, even if several turns edited it.
+You can also undo successive turns on the same file, including after reopening the session.
+A range containing a known expired checkpoint cannot be restored.
+
+Undo covers approved `write_file` and `edit_file` calls in recorded sessions, including explicitly attached roots.
+It restores the contents and permissions from before the first edit in that turn and removes files the turn created.
+It preserves the conversation, Git staging area and changes made before the turn.
+Shell commands, external tools, directory creation and earlier turns inherited by a fork have no file checkpoint.
+A session created with `--no-session` keeps file editing available without saving checkpoints.
+
+After `hint -c` or `hint --session <id>`, the same preview and confirmation work again.
+If a file was replaced, modified or became inaccessible, the report identifies it and skips it.
+After an interruption, preview the same turn or message again to see which files were restored and which still need attention.
+Confirm that new preview to continue with the remaining files.
+In the TUI, wait for the restore report before forking or switching sessions.
+Hint serializes its recorded edits and rechecks file identity, contents and mode immediately before each replacement.
+Recovery uses the journal when a Hint process stops between a file replacement and recording its outcome.
+An unrelated process can still write between the final filesystem check and the rename or removal.
+
+Each session keeps private checkpoints in a sibling `<session>.jsonl.undo` directory under the session store.
+To forget the saved file contents as well as the conversation, delete that directory with its session file.
+Checkpoints expire after seven days without a checkpoint update and are cleaned up on the next capture or undo in that session.
+Limits are 10 MiB per regular file, 128 files per turn and 32 MiB of checkpoint records per session.
+The session budget includes space for recording a restore in progress.
+If Hint reports that an edit was applied but checkpoint finalization needs attention, leave the edit in place and preview its turn to check the recorded state.
+If Hint cannot record the checkpoint before editing, it refuses the file write and reports the reason.
+This includes session storage inside the edited root and special permission bits that Hint cannot safely reproduce.
+
 ### Profiles
 
 A session answers with the default profile until told otherwise; the

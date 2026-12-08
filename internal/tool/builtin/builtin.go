@@ -1,6 +1,7 @@
 package builtin
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 
@@ -12,6 +13,7 @@ import (
 // options holds the knobs shared by every constructor in this package.
 type options struct {
 	limits tool.Limits
+	writer FileWriter
 	// rg is the ripgrep executable, or "" to use the pure-Go search.
 	rg    string
 	rgSet bool
@@ -39,6 +41,33 @@ func (o options) rules() project.Rules { return project.NewRules(o.git).WithEnvi
 
 // Option configures a tool constructor.
 type Option func(*options)
+
+// FileWriter commits an approved mutation with its optional expected edit preimage.
+type FileWriter func(root tool.Root, abs string, data []byte, before *string, create bool) error
+
+// WithFileWriter supplies the recorded session's checkpointing write path.
+func WithFileWriter(writer FileWriter) Option {
+	return func(o *options) { o.writer = writer }
+}
+
+func (w FileWriter) write(root tool.Root, abs string, data []byte, before *string, create bool) error {
+	if w != nil {
+		return w(root, abs, data, before, create)
+	}
+	return writeAtomic(root, abs, data, 0o644)
+}
+
+// writeFailure preserves a committed outcome if only checkpoint bookkeeping failed.
+func writeFailure(callID, name string, root tool.Root, abs string, err error) agentapi.ToolResult {
+	var applied *tool.AppliedError
+	if errors.As(err, &applied) {
+		const notice = "File edit applied. Checkpoint finalization needs attention. Do not repeat this edit."
+		res := agentapi.TextResult(callID, name, notice)
+		res.Notice = notice
+		return res
+	}
+	return agentapi.ErrorResult(callID, name, pathError(root, abs, err))
+}
 
 // WithLimits overrides [tool.DefaultLimits] for the tools being built.
 func WithLimits(l tool.Limits) Option {

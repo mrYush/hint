@@ -165,7 +165,9 @@ func (e *rpcEngine) Fork(_ context.Context, opts rpc.ForkOptions) (rpc.Session, 
 		return nil, err
 	}
 	live := e.adopt(nil, id)
+	live.historyMu.Lock()
 	live.rec.Seed(cut)
+	live.historyMu.Unlock()
 	live.parent = &rpc.Parent{ID: parent.ID, Turn: parent.Turn}
 	live.repoHistory = workspaceHistory
 	live.reserveWorkspaceHistory(workspaceHistory)
@@ -187,7 +189,7 @@ func (e *rpcEngine) Fork(_ context.Context, opts rpc.ForkOptions) (rpc.Session, 
 func (e *rpcEngine) source(id string) ([]agentapi.Message, session.ProfileRef, error) {
 	if live := e.liveSession(id); live != nil {
 		ref := live.Asked()
-		return live.rec.Messages(), session.ProfileRef{Name: ref.Profile, Model: ref.Model}, nil
+		return live.Messages(), session.ProfileRef{Name: ref.Profile, Model: ref.Model}, nil
 	}
 	sess, err := e.store.Peek(e.cwd, id)
 	if err != nil {

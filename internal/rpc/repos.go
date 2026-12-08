@@ -3,7 +3,6 @@ package rpc
 import (
 	"context"
 	"crypto/rand"
-	"time"
 )
 
 // RepoRequest describes a user workspace operation; roots are never added from model output.
@@ -46,15 +45,7 @@ type ReposEngine interface {
 func (c *Client) Repos(ctx context.Context, req RepoRequest) (RepoResult, error) {
 	req.OperationID = rand.Text()
 	var result RepoResult
-	err := c.call(ctx, "session.repos", req, &result)
-	if ctx.Err() != nil {
-		cancelCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-		defer stop()
-		var ignored any
-		_ = c.call(cancelCtx, "session.repos.cancel", struct {
-			OperationID string `json:"operation_id"`
-		}{req.OperationID}, &ignored)
-	}
+	err := c.callOperation(ctx, "session.repos", req.OperationID, req, &result)
 	return result, err
 }
 
@@ -78,44 +69,5 @@ func (c *conn) sessionRepos(req request) {
 		_ = c.writeError(req.ID, errCode(CodeMethodNotFound, "workspace administration is unavailable"))
 		return
 	}
-	ctx, cancel := context.WithCancel(c.ctx)
-	c.reposMu.Lock()
-	if c.repos == nil {
-		c.repos = make(map[string]context.CancelFunc)
-	}
-	if len(c.repos) >= 16 || c.repos[p.OperationID] != nil {
-		c.reposMu.Unlock()
-		cancel()
-		_ = c.writeError(req.ID, errCode(CodeBusy, "too many workspace operations"))
-		return
-	}
-	c.repos[p.OperationID] = cancel
-	c.reposMu.Unlock()
-	go func() {
-		defer cancel()
-		defer func() { c.reposMu.Lock(); delete(c.repos, p.OperationID); c.reposMu.Unlock() }()
-		result, err := engine.Repos(ctx, p)
-		if err != nil {
-			_ = c.writeError(req.ID, engineError(err))
-			return
-		}
-		_ = c.writeResult(req.ID, result)
-	}()
-}
-
-func (c *conn) cancelRepos(req request) {
-	var p struct {
-		OperationID string `json:"operation_id"`
-	}
-	if err := unmarshalParams(req.Params, &p); err != nil || p.OperationID == "" {
-		_ = c.writeError(req.ID, errCode(CodeInvalidParams, "operation_id is required"))
-		return
-	}
-	c.reposMu.Lock()
-	cancel := c.repos[p.OperationID]
-	c.reposMu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	_ = c.writeResult(req.ID, struct{}{})
+	c.runOperation(req, p.OperationID, func(ctx context.Context) (any, error) { return engine.Repos(ctx, p) })
 }

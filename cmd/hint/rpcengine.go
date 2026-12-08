@@ -16,6 +16,7 @@ import (
 	"github.com/mrYush/hint/internal/agent"
 	"github.com/mrYush/hint/internal/config"
 	"github.com/mrYush/hint/internal/debuglog"
+	"github.com/mrYush/hint/internal/fileundo"
 	"github.com/mrYush/hint/internal/index"
 	"github.com/mrYush/hint/internal/mcp"
 	"github.com/mrYush/hint/internal/permission"
@@ -579,6 +580,9 @@ func (e *rpcEngine) newSession(sess *session.Session, id string) *rpcSession {
 		notices:   e.notices,
 		trace:     e.trace,
 	}
+	if sess != nil {
+		live.undo = fileundo.New(e.store, sess.Path(), live.workspace)
+	}
 	live.restoreWorkspace()
 	pre.lookup = live.lookupSessionTool
 	// The default profile as the configuration stands now; the engine's
@@ -606,6 +610,11 @@ func (e *rpcEngine) newSession(sess *session.Session, id string) *rpcSession {
 // rpcSession is one open conversation. The server does not call RunTurn
 // twice at once.
 type rpcSession struct {
+	undo             *fileundo.Store
+	undoPlan         fileundo.Plan
+	rangePlan        fileundo.RangePlan
+	historyMu        sync.RWMutex
+	undoToken        string
 	workspace        *workspace.Session
 	repoInstructions repoInstructions
 	reposMu          sync.Mutex
@@ -651,9 +660,33 @@ type rpcSession struct {
 	closeErr   error
 }
 
-func (s *rpcSession) ID() string                   { return s.id }
-func (s *rpcSession) Created() time.Time           { return s.created }
-func (s *rpcSession) Messages() []agentapi.Message { return s.rec.Messages() }
+func (s *rpcSession) ID() string         { return s.id }
+func (s *rpcSession) Created() time.Time { return s.created }
+func (s *rpcSession) Messages() []agentapi.Message {
+	messages, _ := s.RecordedHistory()
+	return messages
+}
+
+// RecordedHistory snapshots visible messages and their absolute turn count together.
+func (s *rpcSession) RecordedHistory() ([]agentapi.Message, int) {
+	s.historyMu.RLock()
+	defer s.historyMu.RUnlock()
+	return s.rec.Messages(), s.recordedTurn()
+}
+
+// RecordedTurn identifies the latest user prompt in the on-disk session.
+func (s *rpcSession) RecordedTurn() int {
+	s.historyMu.RLock()
+	defer s.historyMu.RUnlock()
+	return s.recordedTurn()
+}
+
+func (s *rpcSession) recordedTurn() int {
+	if s.file == nil || s.rec.Err() != nil {
+		return 0
+	}
+	return s.file.UserTurns()
+}
 
 func (s *rpcSession) Warnings() []string {
 	var out []string
@@ -691,6 +724,7 @@ func (s *rpcSession) RunTurn(ctx context.Context, text string, ask permission.Pr
 		s.eng.indexModeMu.RUnlock()
 		return nil, fmt.Errorf("begin workspace turn: %w", err)
 	}
+	s.undoToken = ""
 	releaseWorkspace := release
 	release = func() {
 		releaseWorkspace()
@@ -706,13 +740,16 @@ func (s *rpcSession) RunTurn(ctx context.Context, text string, ask permission.Pr
 	}
 	s.applyMCP(ctx)
 	user := agentapi.UserMessage(text)
-	if err := s.rec.Append(user); err != nil {
+	s.historyMu.Lock()
+	err = s.rec.Append(user)
+	s.historyMu.Unlock()
+	if err != nil {
 		release()
 		s.slot.set(nil)
 		return nil, err
 	}
 	s.repoTurns++
-	history := append(append([]agentapi.Message{}, s.pre.initial()...), s.rec.Messages()...)
+	history := append(append([]agentapi.Message{}, s.pre.initial()...), s.Messages()...)
 	s.agMu.Lock()
 	ag := s.ag
 	s.agMu.Unlock()
@@ -726,7 +763,9 @@ func (s *rpcSession) RunTurn(ctx context.Context, text string, ask permission.Pr
 		defer release()
 		defer s.slot.set(nil)
 		for ev := range out {
+			s.historyMu.Lock()
 			s.rec.Observe(ev)
+			s.historyMu.Unlock()
 			s.traceEvent(ev)
 			ch <- ev
 		}
