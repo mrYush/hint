@@ -45,6 +45,7 @@ type fakeEngine struct {
 	mu       sync.Mutex
 	sessions map[string]*fakeSession
 	script   script
+	undo     func(context.Context, rpc.UndoRequest) (rpc.UndoResult, error)
 	infos    []rpc.Info
 	// profiles is what profile.list answers; every name in it is one
 	// SetProfile accepts, unless the row says it is not usable.

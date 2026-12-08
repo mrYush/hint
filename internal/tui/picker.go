@@ -106,51 +106,57 @@ func (m model) pickerKey(k tea.KeyPressMsg) (model, tea.Cmd) {
 	return m, nil
 }
 
+// switchSession keeps a session change and a file operation from crossing in flight.
+func (m model) switchSession(load tea.Cmd) (model, tea.Cmd) {
+	if m.busy {
+		m.status = "Wait for the current operation to finish before switching sessions."
+		return m, nil
+	}
+	if m.sel != noSelection {
+		m.endBrowse()
+	}
+	if m.picker != nil {
+		m.picker.loading = true
+	}
+	// Open and fork create a session on the core, so wait for its id once sent.
+	m.busy, m.cancelTurn, m.status = true, nil, "Switching session…"
+	return m, load
+}
+
 // attach asks the server for an existing session.
 func (m model) attach(id string) (model, tea.Cmd) {
-	m.picker.loading = true
-	cl, ctx := m.cl, m.ctx
-	return m, func() tea.Msg {
-		view, err := cl.AttachSession(ctx, id)
+	return m.switchSession(func() tea.Msg {
+		view, err := m.cl.AttachSession(m.ctx, id)
 		return attachedMsg{view: view, err: err}
-	}
+	})
 }
 
 // fork asks the core for a new session cut from id after turn (0 for the
 // whole conversation) and attaches the shell to it.
 func (m model) fork(id string, turn int) (model, tea.Cmd) {
-	if m.picker != nil {
-		m.picker.loading = true
-	}
-	cl, ctx := m.cl, m.ctx
-	return m, func() tea.Msg {
-		view, err := cl.ForkSession(ctx, rpc.ForkOptions{ID: id, Turn: turn})
+	return m.switchSession(func() tea.Msg {
+		view, err := m.cl.ForkSession(m.ctx, rpc.ForkOptions{ID: id, Turn: turn})
 		return attachedMsg{view: view, err: err, forked: true}
-	}
+	})
 }
 
 // openFresh is /new: session.open, then the shell moves onto it. A run
 // started with --no-session repeats ephemeral, so the new session stays
 // off disk. The one just left stays open on the server.
 func (m model) openFresh() (model, tea.Cmd) {
-	cl, ctx, left, ephemeral := m.cl, m.ctx, m.sessionID, m.ephemeral
-	return m, func() tea.Msg {
-		view, err := cl.OpenSession(ctx, rpc.OpenOptions{Ephemeral: ephemeral})
-		return attachedMsg{view: view, err: err, fresh: true, left: left, ephemeral: ephemeral}
-	}
+	return m.switchSession(func() tea.Msg {
+		view, err := m.cl.OpenSession(m.ctx, rpc.OpenOptions{Ephemeral: m.ephemeral})
+		return attachedMsg{view: view, err: err, fresh: true, left: m.sessionID, ephemeral: m.ephemeral}
+	})
 }
 
 // openNew starts a fresh recorded session, the fallback of a picker with
 // nothing to pick.
 func (m model) openNew() (model, tea.Cmd) {
-	if m.picker != nil {
-		m.picker.loading = true
-	}
-	cl, ctx := m.cl, m.ctx
-	return m, func() tea.Msg {
-		view, err := cl.OpenSession(ctx, rpc.OpenOptions{})
+	return m.switchSession(func() tea.Msg {
+		view, err := m.cl.OpenSession(m.ctx, rpc.OpenOptions{})
 		return attachedMsg{view: view, err: err}
-	}
+	})
 }
 
 // sessionsLoaded fills the list from the server's answer.
@@ -171,6 +177,7 @@ func (m model) sessionsLoaded(msg sessionsMsg) model {
 // attached switches the shell to the session the server returned and
 // shows its history.
 func (m model) attached(msg attachedMsg) model {
+	m.busy, m.cancelTurn, m.status = false, nil, ""
 	if msg.err != nil {
 		if m.picker != nil {
 			m.picker.loading = false
@@ -181,10 +188,14 @@ func (m model) attached(msg attachedMsg) model {
 		return m
 	}
 	m.picker = nil
+	if m.sessionID != msg.view.ID {
+		m.undoToken = ""
+		m.restore = nil
+	}
 	m.sessionID = msg.view.ID
 	m.recorded = !msg.ephemeral
 	m.profile = rpc.ProfileRef{Profile: msg.view.Profile, Model: msg.view.Model}
-	m.entries = fromHistory(msg.view.Messages)
+	m.entries = fromHistory(msg.view.Messages, msg.view.TotalTurns, msg.view.Parent)
 	m.turns, m.sel = turnsOf(m.entries), noSelection
 	if msg.fresh && msg.left != "" {
 		m.entries = append(m.entries, entry{kind: entryNotice, turn: m.turns,

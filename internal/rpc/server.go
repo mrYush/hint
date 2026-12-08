@@ -202,10 +202,10 @@ type conn struct {
 	// completes are the complete requests in flight on this connection,
 	// by the client's id, so complete.cancel and a newer complete can
 	// end them. cmu guards it.
-	cmu       sync.Mutex
-	completes map[string]context.CancelFunc
-	reposMu   sync.Mutex
-	repos     map[string]context.CancelFunc
+	cmu          sync.Mutex
+	completes    map[string]context.CancelFunc
+	operationsMu sync.Mutex
+	operations   map[string]context.CancelFunc
 }
 
 func (c *conn) loop() error {
@@ -247,8 +247,10 @@ func (c *conn) dispatch(req request) {
 		c.sessionOpen(req)
 	case "session.attach":
 		c.sessionAttach(req)
-	case "session.repos.cancel":
-		c.cancelRepos(req)
+	case "session.undo":
+		c.sessionUndo(req)
+	case "session.repos.cancel", "session.undo.cancel":
+		c.cancelOperation(req)
 	case "session.repos":
 		c.sessionRepos(req)
 	case "session.profile":
@@ -351,12 +353,20 @@ func (c *conn) sessionAttach(req request) {
 }
 
 func sessionView(sess Session) SessionView {
-	messages := sess.Messages()
+	var messages []agentapi.Message
+	var total int
+	if s, ok := sess.(interface {
+		RecordedHistory() ([]agentapi.Message, int)
+	}); ok {
+		messages, total = s.RecordedHistory()
+	} else {
+		messages = sess.Messages()
+	}
 	if messages == nil {
 		messages = []agentapi.Message{}
 	}
 	ref := sess.Profile()
-	view := SessionView{ID: sess.ID(), Created: sess.Created(), Messages: messages, Warnings: sess.Warnings(), Profile: ref.Profile, Model: ref.Model}
+	view := SessionView{TotalTurns: total, ID: sess.ID(), Created: sess.Created(), Messages: messages, Warnings: sess.Warnings(), Profile: ref.Profile, Model: ref.Model}
 	if parent, ok := sess.Parent(); ok {
 		view.Parent = &parent
 	}
@@ -566,7 +576,11 @@ func (c *conn) turnStart(req request) {
 	// permissions and cancel while events are still arriving. RunTurn
 	// must return before it needs a receiver; the pump is that receiver
 	// and it starts only after this response is written.
-	if err := c.writeResult(req.ID, turnResult{TurnID: turnID}); err != nil {
+	result := turnResult{TurnID: turnID}
+	if s, ok := sess.(interface{ RecordedTurn() int }); ok {
+		result.RecordedTurn = s.RecordedTurn()
+	}
+	if err := c.writeResult(req.ID, result); err != nil {
 		cancel()
 		go func() {
 			for range events {

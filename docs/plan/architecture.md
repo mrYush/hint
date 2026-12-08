@@ -73,6 +73,15 @@ The document-search backend and optional document extractors still need selectio
 The [WP2.2 contract](../../internal/repomap/README.md) records consumed authority, freshness and scheduling invariants.
 User commands such as `/repos` remain RPC clients of the core; these private packages do not become shell imports or additional public SDK surface.
 
+### File checkpoints and restore
+
+The core routes approved `write_file` and `edit_file` mutations in recorded sessions through `internal/fileundo`.
+It stores the first preimage for each edited path beside the session journal and obtains current access to the path through `internal/workspace`.
+The TUI and plain REPL preview and confirm restores through `session.undo`.
+For a selected message, the core follows the recorded edits across turns and publishes the selected endpoint once per file.
+A private restore record lets a reopened session reconcile the file with its checkpoint before offering another restore.
+The transport reports partial progress, and each client displays the same recovery instructions. [RPC contract](../rpc.md#file-undo)
+
 ## Key interfaces (contract)
 
 The [package documentation](../../pkg/agentapi/doc.go) defines the JSON conventions and links the types shared by providers, sessions and tools.
@@ -96,7 +105,8 @@ The release target for a stable public SDK is [Phase 7](phase-7-feature-store.md
    guarantee instead of a positioning claim.
 3. Shell commands currently run with the user's OS permissions and a filtered environment. WP2.14 extends isolation to subprocesses and Docker workloads. [Shell sandbox](phase-2-memory-mcp.md#wp214--shell-sandbox)
 4. Harbor exercises the production headless loop and records verifier outcomes. The real GLM run and the broader task-quality scorecard remain open. [Harbor acceptance](phase-2r-review.md#wp2r3--harbor-benchmark-integration)
-5. WP2.13 plans per-turn file restoration through the core, with conflict detection and explicit confirmation. WP2.3 plans opt-in vector search and a local graph database for source-backed relationships across sessions. [Phase 2 and 2R register](phase-2r-review.md#phase-2-and-2r-decisions)
+5. WP2.13 restores files by turn or message through the core, with conflict detection and explicit confirmation.
+   WP2.3 plans opt-in vector search and a local graph database for source-backed relationships across sessions. [Phase 2 and 2R register](phase-2r-review.md#phase-2-and-2r-decisions)
 
 ## Platform matrix
 

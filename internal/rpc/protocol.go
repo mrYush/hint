@@ -118,10 +118,11 @@ type sessionParams struct {
 // for a client to announce what it continues and to render the history.
 // Messages is never null on the wire.
 type SessionView struct {
-	ID       string             `json:"id"`
-	Created  time.Time          `json:"created"`
-	Messages []agentapi.Message `json:"messages"`
-	Warnings []string           `json:"warnings,omitempty"`
+	TotalTurns int                `json:"total_turns,omitempty"`
+	ID         string             `json:"id"`
+	Created    time.Time          `json:"created"`
+	Messages   []agentapi.Message `json:"messages"`
+	Warnings   []string           `json:"warnings,omitempty"`
 	// Profile and Model are the provider the session answers with.
 	Profile string `json:"profile,omitempty"`
 	Model   string `json:"model,omitempty"`
@@ -182,7 +183,8 @@ type turnParams struct {
 }
 
 type turnResult struct {
-	TurnID string `json:"turn_id"`
+	RecordedTurn int    `json:"recorded_turn,omitempty"`
+	TurnID       string `json:"turn_id"`
 }
 
 type permissionParams struct {

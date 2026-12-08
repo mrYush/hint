@@ -426,7 +426,7 @@ func (r Root) checkReal(abs string, depth int) error {
 // it is not inside the root.
 func (r Root) Rel(abs string) string {
 	rel, err := filepath.Rel(r.dir, abs)
-	if err != nil || strings.HasPrefix(rel, "..") {
+	if err != nil || !filepath.IsLocal(rel) {
 		return abs
 	}
 	return rel

@@ -29,11 +29,12 @@ type editFileArgs struct {
 var editFileSchema = tool.MustSchema(editFileArgs{})
 
 type editFile struct {
-	root tool.Root
+	root   tool.Root
+	writer FileWriter
 }
 
 func newEditFile(root tool.Root, o options) agentapi.Tool {
-	return tool.WithLimits(&editFile{root: root}, o.limits)
+	return tool.WithLimits(&editFile{root: root, writer: o.writer}, o.limits)
 }
 
 func (*editFile) Name() string                 { return editFileName }
@@ -148,8 +149,8 @@ func (t *editFile) Run(_ context.Context, callID string, args json.RawMessage) (
 			return agentapi.ErrorResult(callID, editFileName, pathError(t.root, p.abs, err)), nil
 		}
 	}
-	if err := writeAtomic(t.root, p.abs, []byte(p.after), 0o644); err != nil {
-		return agentapi.ErrorResult(callID, editFileName, pathError(t.root, p.abs, err)), nil
+	if err := t.writer.write(t.root, p.abs, []byte(p.after), &p.before, p.kind == editCreate); err != nil {
+		return writeFailure(callID, editFileName, t.root, p.abs, err), nil
 	}
 
 	switch p.kind {

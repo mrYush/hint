@@ -23,7 +23,7 @@ func TestNewSessionLeavesTheCurrentOne(t *testing.T) {
 	h := newHarness(t, eng, Options{Profile: rpc.ProfileRef{Profile: "cloud", Model: "gpt"}})
 	old := h.m.sessionID
 	eng.sessions[old].profile = rpc.ProfileRef{Profile: "cloud", Model: "gpt"}
-	h.m.entries = fromHistory([]agentapi.Message{agentapi.UserMessage("from before")})
+	h.m.entries = fromHistory([]agentapi.Message{agentapi.UserMessage("from before")}, 0, nil)
 
 	h.run(h.submit("/new extra"))
 	if h.m.sessionID != old || !strings.Contains(h.m.status, "takes no argument") {

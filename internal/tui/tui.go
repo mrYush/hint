@@ -32,7 +32,9 @@ type Options struct {
 	// session stays off disk for the whole run.
 	Ephemeral bool
 	// History is the conversation so far, shown before the first prompt.
-	History []agentapi.Message
+	History    []agentapi.Message
+	TotalTurns int
+	Parent     *rpc.Parent
 	// Profile is what the session answers with, for the header.
 	Profile rpc.ProfileRef
 	// PickSession starts in the session list (hint -r).

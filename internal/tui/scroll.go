@@ -7,6 +7,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/mrYush/hint/internal/console"
+	"github.com/mrYush/hint/internal/rpc"
 )
 
 // noSelection is the value of model.sel outside the message browser.
@@ -81,12 +82,16 @@ func (m model) browseKey(k tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.status = copied("block", e.text)
 		return m, copyCmd(e.text)
+	case "r":
+		if m.canRestore() {
+			from := m.entries[m.sel].recordedTurn
+			m.endBrowse()
+			return m.requestRestore(rpc.UndoRequest{BeforeTurn: from})
+		}
 	case "f":
 		// A new session holding the turns up to and including this one;
 		// the shell moves to it.
-		turn := m.entries[m.sel].turn
-		m.endBrowse()
-		return m.fork(m.sessionID, turn)
+		return m.fork(m.sessionID, m.entries[m.sel].turn)
 	case "esc", "q", "ctrl+c", "i":
 		m.endBrowse()
 	case "ctrl+d":

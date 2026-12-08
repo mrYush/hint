@@ -79,6 +79,46 @@ Operations execute independently so cancellation and turn permissions remain res
 Cancellation is scoped to that connection's operation ID.
 The [workspace guide](workspaces.md) describes the corresponding `/repos` commands, instruction preparation, experimental indexing and resource limits.
 
+### File undo
+
+`session.undo` operates on a held, idle, recorded session.
+Pass `session_id` and optionally a positive user-turn number in `turn` to preview the restore.
+Omitting `turn` selects the most recent retained checkpoint.
+The result contains a per-file report in `text` and a one-time `confirmation` token when at least one file can be restored.
+After the user confirms the preview, pass the token as `confirm` with the same session ID.
+
+```json
+{"jsonrpc":"2.0","id":24,"method":"session.undo","params":{"session_id":"<id>","turn":3}}
+{"jsonrpc":"2.0","id":25,"method":"session.undo","params":{"session_id":"<id>","confirm":"<token from preview>"}}
+```
+
+For the message action, send `before_turn` with the absolute recorded turn of the selected user message.
+The range includes that turn and all later turns in the same session.
+The response lists selectable paths in `files`, each with a preview-local integer `id`, a display `label`, and an aggregate diff or size summary in `detail`.
+The `text` field reports excluded conflicts or missing checkpoints.
+To apply, send the token and a nonempty list of selected file IDs.
+
+```json
+{"jsonrpc":"2.0","id":26,"method":"session.undo","params":{"session_id":"<id>","before_turn":3}}
+{"jsonrpc":"2.0","id":27,"method":"session.undo","params":{"session_id":"<id>","confirm":"<token from preview>","files":[1,3]}}
+```
+
+Recorded sessions expose the absolute turn as `recorded_turn` on `turn.start` and `total_turns` on session views.
+After compaction, the last visible user message corresponds to `total_turns` and earlier visible user messages count back from it.
+Clients should offer the action only on messages with a known recorded turn belonging to this session.
+
+Another preview, a new turn or a restarted core requires fresh confirmation.
+The core rechecks current workspace access and file identity for each selected path and restores that path directly to its previewed version.
+Conflicts and completed files appear in `text`.
+If confirmation stops partway through and the server can return a report, the response also sets `incomplete` to `true`.
+Display the report and request a new preview before offering another confirmation.
+Clients can supply an opaque `operation_id` and send `session.undo.cancel` with that ID to interrupt between files.
+After sending cancellation for a confirmation, keep the original request open briefly to receive its final report.
+If the connection closes first, offer a fresh preview of the same turn or message.
+A `tool_end` event may carry a `notice` string in its tool result when a file write succeeded with a warning.
+Display the notice even when `is_error` is false.
+The preview is local client output and never enters the model conversation. [CLI examples and retention](../README.md#undo-file-edits)
+
 ### Profiles
 
 A session answers with one provider profile at a time: the configured default until it is switched.

@@ -113,9 +113,47 @@ func TestToolTypesRoundTrip(t *testing.T) {
 	t.Run("result", func(t *testing.T) {
 		roundTrip(t, agentapi.TextResult("call_1", "bash", "ok\n"))
 	})
+	t.Run("result with notice", func(t *testing.T) {
+		res := agentapi.TextResult("call_1", "edit_file", "Edit applied.")
+		res.Notice = "Checkpoint finalization pending."
+		roundTrip(t, res)
+	})
 	t.Run("error result", func(t *testing.T) {
 		roundTrip(t, agentapi.ErrorResult("call_1", "bash", "exit status 1"))
 	})
+}
+
+// Old clients receive the same successful tool result when a warning is attached.
+func TestToolResultNoticeCompatibility(t *testing.T) {
+	const old = `{"call_id":"c","name":"edit_file","content":[{"kind":"text","text":"applied"}]}`
+	var result agentapi.ToolResult
+	if err := json.Unmarshal([]byte(old), &result); err != nil || result.Notice != "" || result.Text() != "applied" {
+		t.Fatal(result, err)
+	}
+	data, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fields["notice"]; ok {
+		t.Fatalf("unexpected notice in %s", data)
+	}
+	result.Notice = "Checkpoint finalization pending."
+	data, err = json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy struct {
+		CallID  string                 `json:"call_id"`
+		Content []agentapi.ContentPart `json:"content"`
+		IsError bool                   `json:"is_error"`
+	}
+	if err := json.Unmarshal(data, &legacy); err != nil || legacy.CallID != "c" || legacy.IsError || !reflect.DeepEqual(legacy.Content, result.Content) {
+		t.Fatal(legacy, err)
+	}
 }
 
 func TestChatEventRoundTrip(t *testing.T) {

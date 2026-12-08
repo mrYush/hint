@@ -1,11 +1,14 @@
 package builtin_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
+	"github.com/mrYush/hint/internal/tool"
 	"github.com/mrYush/hint/internal/tool/builtin"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
@@ -85,6 +88,33 @@ func TestWriteFile_WritesThroughSymlinkInsideRoot(t *testing.T) {
 	}
 	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
 		t.Fatalf("symlink replaced by a regular file: %v %v", info, err)
+	}
+}
+
+func TestAppliedEditReportsCheckpointFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, args, want string
+		makeTool         func(tool.Root, ...builtin.Option) agentapi.Tool
+	}{
+		{"write", `{"path":"file","content":"new"}`, "new", builtin.NewWriteFile},
+		{"append", `{"path":"file","old_str":"","new_str":"once"}`, "old\nonce", builtin.NewEditFile},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := newRoot(t, map[string]string{"file": "old"})
+			writer := builtin.WithFileWriter(func(_ tool.Root, abs string, data []byte, _ *string, _ bool) error {
+				if err := os.WriteFile(abs, data, 0600); err != nil {
+					return err
+				}
+				return &tool.AppliedError{Err: errors.New("private journal path")}
+			})
+			res := run(t, tc.makeTool(root, writer), tc.args)
+			if got := ok(t, res); got != res.Notice || !strings.Contains(got, "Do not repeat") || strings.Contains(got, "private") {
+				t.Fatalf("result = %+v", res)
+			}
+			if got := readBack(t, root, "file"); got != tc.want {
+				t.Fatalf("file = %q", got)
+			}
+		})
 	}
 }
 

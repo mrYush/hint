@@ -77,7 +77,8 @@ The patches brought [core and CLI fixes in v0.4.1](https://github.com/mrYush/hin
 Harbor on `develop` pins the published v0.4.3 build.
 
 The [Phase 2 and 2R decision register](docs/plan/phase-2r-review.md#phase-2-and-2r-decisions) lists shipped work, outstanding measurements and unassigned capabilities.
-The CLI backlog includes [undoing file edits](docs/plan/phase-2-memory-mcp.md#wp213--undo-file-edits), [sandboxing shell commands](docs/plan/phase-2-memory-mcp.md#wp214--shell-sandbox) and [recalling facts and their relationships across sessions](docs/plan/phase-2-memory-mcp.md#wp23--cross-session-memory).
+Recorded sessions support [restoring file edits by turn or message](README.md#undo-file-edits).
+The CLI backlog includes [sandboxing shell commands](docs/plan/phase-2-memory-mcp.md#wp214--shell-sandbox) and [recalling facts and their relationships across sessions](docs/plan/phase-2-memory-mcp.md#wp23--cross-session-memory).
 The prioritized [WP2R.4 follow-up](docs/plan/phase-2r-review.md#wp2r4--independent-verification-of-task-outcomes) plans independent checks against original requirements, final artifacts and boundary cases.
 Its acceptance requires fewer false success claims on held-out fixtures and a measured quality/cost comparison against the isolated baseline.
 [WP2R.5](docs/plan/phase-2r-review.md#wp2r5--compare-four-deepseek-harnesses-on-swe-bench-verified) compares four DeepSeek harnesses on a fixed SWE-bench Verified subset ([#144](https://github.com/mrYush/hint/issues/144)).

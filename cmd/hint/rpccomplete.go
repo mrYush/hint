@@ -110,7 +110,7 @@ func (e *rpcEngine) completionSource(sessionID string, settings config.Completio
 	}
 	question := ""
 	if live != nil {
-		for _, m := range live.rec.Messages() {
+		for _, m := range live.Messages() {
 			if m.Role == agentapi.RoleUser {
 				question = m.Text()
 			}
