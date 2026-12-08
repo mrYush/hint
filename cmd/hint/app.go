@@ -53,12 +53,7 @@ func run(ctx context.Context, opts options, inv invocation, sio stdio) error {
 		if err != nil {
 			return err
 		}
-		a, err = serveInProcess(ctx, eng, opts, sio)
-		if err != nil {
-			cleanup()
-			return err
-		}
-		a.cleanup = cleanup
+		a, err = serveInProcess(ctx, eng, opts, sio, cleanup)
 	}
 	if err != nil {
 		return err
@@ -84,7 +79,7 @@ type app struct {
 	lines     *console.LineReader
 	client    *rpc.Client
 	// srv is the in-process core, nil when --connect reached a server in
-	// another process. cleanup releases the debug log, when there is one.
+	// another process. cleanup releases the engine resources and debug log.
 	srv     *rpc.Server
 	cleanup func()
 	// setup is the in-process core's configuration, nil with --connect.
@@ -112,29 +107,32 @@ func assemble(ctx context.Context, as assembly, sio stdio) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	return serveInProcess(ctx, eng, as.opts, sio)
+	return serveInProcess(ctx, eng, as.opts, sio, eng.closeMCP)
 }
 
 // serveInProcess serves eng on one end of a pipe and connects the shell
 // to the other. The bytes are the same ones an external client would
 // send and receive; nothing in the shell can reach the agent any other
-// way.
-func serveInProcess(ctx context.Context, eng *rpcEngine, opts options, sio stdio) (*app, error) {
+// way. The app takes ownership of cleanup on success.
+func serveInProcess(ctx context.Context, eng *rpcEngine, opts options, sio stdio, cleanup func()) (*app, error) {
 	srv := &rpc.Server{Engine: eng, Version: buildVersion()}
 	shell, core := net.Pipe()
 	go func() { _ = srv.ServeConn(ctx, core) }()
 	cl, err := rpc.Dial(ctx, shell, "")
 	if err != nil {
 		srv.Close()
+		cleanup()
 		return nil, err
 	}
 	a, err := newApp(ctx, cl, opts, sio)
 	if err != nil {
 		_ = cl.Close()
 		srv.Close()
+		cleanup()
 		return nil, err
 	}
 	a.srv = srv
+	a.cleanup = cleanup
 	a.setup = eng.setup
 	return a, nil
 }
