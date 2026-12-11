@@ -231,8 +231,12 @@ func (t *repoRoutedTool) route(ctx context.Context, args json.RawMessage, execut
 		scope = info.ID + "/sandbox/offline/shell"
 		switch shell.Runtime {
 		case "", "shell":
-			if owner := rpc.HostScope(ctx, info.ID, shell.Command, int(shell.Timeout), execute); owner != "" {
-				options = append(options, builtin.WithHostShell())
+			if owner, once := rpc.HostScope(ctx, info.ID, shell.Command, int(shell.Timeout), execute); owner != "" {
+				if once {
+					options = append(options, builtin.WithOneHostCommand())
+				} else {
+					options = append(options, builtin.WithHostShell())
+				}
 				scope = info.ID + "/host/" + owner
 				host = true
 			}

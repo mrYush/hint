@@ -256,6 +256,7 @@ The turn ends with `finish_reason` `canceled`.
 `session.sandbox` takes `session_id` and an action of `status`, `on`, `host`, `preview` or `confirm`.
 A host preview accepts the exact `command` and optional workspace `repo`; its reply includes the core-selected directory and a one-use `token`.
 Confirm with that token on the same connection.
+While the preview is valid, `status` on that connection and session repeats its exact command, directory and token.
 Policy changes require an idle session.
 Responses carry `host` and human-readable `text`.
 Ordinary `permission.reply` decisions never switch the executor.

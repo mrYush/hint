@@ -33,10 +33,10 @@ type SandboxSession interface {
 }
 
 type shellGrant struct {
-	session, root, command, token string
-	expires                       time.Time
-	verify                        func() error
-	used                          atomic.Bool
+	session, root, path, command, token string
+	expires                             time.Time
+	verify                              func() error
+	used                                atomic.Bool
 }
 
 type shellKey struct{}
@@ -48,19 +48,19 @@ type turnShell struct {
 
 // HostScope returns the confirmation scope for a host command approved on this connection.
 // Consuming a one-use grant is atomic even when a tool batch contains identical commands.
-func HostScope(ctx context.Context, root, command string, timeoutSeconds int, consume bool) string {
+func HostScope(ctx context.Context, root, command string, timeoutSeconds int, consume bool) (owner string, once bool) {
 	policy, _ := ctx.Value(shellKey{}).(turnShell)
 	if policy.host {
-		return policy.owner
+		return policy.owner, false
 	}
 	g := policy.once
 	if g == nil || timeoutSeconds < 0 || timeoutSeconds > 60 || root != g.root || command != g.command || time.Now().After(g.expires) || g.used.Load() || g.verify() != nil {
-		return ""
+		return "", false
 	}
 	if consume && !g.used.CompareAndSwap(false, true) {
-		return ""
+		return "", false
 	}
-	return policy.owner
+	return policy.owner, true
 }
 
 // Sandbox inspects or changes the current connection's authorities for a session.
@@ -99,6 +99,10 @@ func (c *conn) sessionSandbox(req request) {
 	var out SandboxStatus
 	switch p.Action {
 	case "status":
+		if g := c.shellPreview; g != nil && g.session == p.SessionID && time.Now().Before(g.expires) && g.verify() == nil {
+			out.Token = g.token
+			out.Text = hostPreviewText(g.path, g.command)
+		}
 	case "on":
 		c.resetShell()
 	case "host", "preview", "confirm":
@@ -122,10 +126,10 @@ func (c *conn) sessionSandbox(req request) {
 				_ = c.writeError(req.ID, engineError(err))
 				return
 			}
-			g := &shellGrant{session: p.SessionID, root: id, command: p.Command, verify: verify, token: rand.Text(), expires: time.Now().Add(2 * time.Minute)}
+			g := &shellGrant{session: p.SessionID, root: id, path: path, command: p.Command, verify: verify, token: rand.Text(), expires: time.Now().Add(2 * time.Minute)}
 			c.shellPreview = g
 			out.Token = g.token
-			out.Text = fmt.Sprintf("Run once on the CORE HOST in %q with your OS permissions (maximum 60 seconds):\n%s", path, p.Command)
+			out.Text = hostPreviewText(path, p.Command)
 		case "confirm":
 			g := c.shellPreview
 			c.shellPreview = nil
@@ -148,6 +152,10 @@ func (c *conn) sessionSandbox(req request) {
 		}
 	}
 	_ = c.writeResult(req.ID, out)
+}
+
+func hostPreviewText(path, command string) string {
+	return fmt.Sprintf("Run once on the CORE HOST in %q with your OS permissions. The foreground shell has a 60-second timeout. Host services or detached work can outlive it.\n%s", path, command)
 }
 
 // CoreSandbox returns backend status without opening a session or running a command.

@@ -199,7 +199,8 @@ note pointing at `-p`.
 `hint` can edit files in the working directory and run shell commands.
 The `bash` tool uses bash (or sh as a fallback) on Linux and macOS, and `cmd.exe /D /S /C` on Windows.
 On Windows, write commands in `cmd.exe` syntax; POSIX shell syntax is not translated.
-Timeouts and cancellation terminate the command's process tree.
+Timeouts and cancellation stop the isolated job and its descendants.
+An explicitly authorized Unix host shell can start detached work that outlives its foreground timeout.
 Windows also terminates remaining background processes when the command finishes, so use a separate terminal for a persistent server.
 
 What it may do without asking is a per-run choice:

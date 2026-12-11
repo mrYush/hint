@@ -173,3 +173,11 @@ func TestBash_Errors(t *testing.T) {
 	failed(t, run(t, tl, `{"command":"   "}`), "command is required")
 	failed(t, run(t, tl, `{"command":"true","timeout":-1}`), "must not be negative")
 }
+
+func TestOneHostCommandReportsIncompleteBackgroundOutput(t *testing.T) {
+	t.Parallel()
+	needsPOSIXShell(t)
+	tl := builtin.NewBash(newRoot(t, nil), builtin.WithOneHostCommand())
+	result := run(t, tl, `{"command":"sleep 3 &"}`)
+	failed(t, result, "background process kept the output open")
+}

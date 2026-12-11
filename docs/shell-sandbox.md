@@ -25,15 +25,17 @@ Writes by the shell are outside the file-tool undo journal.
 
 The sandbox has no external network route.
 The future outbound mode needs a separately verified filter for TCP and UDP on each platform.
-The macOS and Windows builds currently report native shell isolation as unavailable.
+On macOS and Windows an optional mount helper exposes the active project through the core's file checks.
+The desktop view supports regular files, directories and same-directory file renames.
+Install it on the core host using the [desktop setup guide](../packaging/desktop-sandbox/README.md).
 
 | Platform or backend | Evidence on this branch |
 |---|---|
 | Linux x86-64, bubblewrap and FUSE | An attached RPC client compiled and ran a C program with a private file excluded from the workspace. A separate native test checked cancellation of a detached child. |
 | Linux arm64, Raspberry Pi 4 Model B Rev 1.1 | On Debian 13.5 with kernel `6.18.34+rpt-rpi-v8`, bubblewrap 0.12.0 and fusermount3 3.17.2, the native fixtures verified file access limits, isolation from a host TCP listener and cancellation of a detached child. An attached RPC client compiled and ran C code with GCC 14.2.0. |
 | Linux Landlock | The Linux 5.15 acceptance host exposed ABI 1. Its filesystem rules alone cannot implement network isolation or mediate operations against live session membership. |
-| macOS | A native filesystem view, inherited process restrictions and cancellation still need an implementation and a native acceptance run. |
-| Windows | AppContainer needs integration with workspace access control and the existing process-tree Job Object, followed by a native acceptance run. |
+| macOS | Apple silicon uses macFUSE with FSKit and a Seatbelt supervisor. The strict macOS job qualifies the installed backend. |
+| Windows | A per-call AppContainer uses a WinFsp workspace and the process-tree Job Object. The strict Windows job qualifies the installed backend. |
 | Linux x86-64, QEMU/KVM | Verified an offline Docker build, container run, artifact import and cancellation of a job with a detached container on an Ubuntu 22.04 host. |
 
 On the Linux x86-64 acceptance host, three 12-iteration runs of `BenchmarkOfflineShell` measured 23–29 ms per sandboxed `true` call and 1.7–1.9 ms per host call.
@@ -45,7 +47,7 @@ Use a timeout that covers the whole job.
 ## Desktop acceptance
 
 The [desktop workflow](../.github/workflows/desktop-shell.yml) runs `TestNativeShellAcceptance` through an attached RPC client on macOS and Windows.
-Pull requests and manual runs require isolation, live workspace updates and cancellation to pass independently on both native runners.
+Pull requests and manual runs require an offline native compilation, isolation, live workspace updates and cancellation to pass independently on both native runners.
 The live workspace test acts as an editor: it reads a generated file while the command is still running, writes a reply back to the command and verifies that the generated file survives a failed command.
 
 | `HINT_TEST_NATIVE_SHELL` | Required result |
@@ -68,11 +70,15 @@ A failed sandboxed command is never repeated automatically.
 | Operator action | Effect |
 |---|---|
 | `/sandbox once <exact command>` | Return to sandboxed execution and preview one host command in the primary root. |
-| `/sandbox confirm` | Authorize that exact command once in the next turn on this connection, within two minutes of preview, with at most 60 seconds of execution. |
+| `/sandbox confirm` | Authorize that exact command once in the next turn on this connection, within two minutes of preview, with a foreground shell timeout of at most 60 seconds. |
 | `/sandbox host` | Run native shell calls on the core host for this connection and session. |
 | `/sandbox on` | Cancel pending grants and restore the sandbox default. |
 | `hint --host-shell -p '…'` | Explicitly request host execution for an unattended invocation. |
 | `hint serve --allow-host-shell` | Permit authenticated clients to request host execution on this server. |
+
+Reading `/sandbox status` repeats the pending preview on its originating connection.
+A host command can start services or detached work that continues after the foreground shell exits.
+Use the isolated runtime for a job whose descendants must end with the call.
 
 The default socket server refuses host grants.
 A new connection, session change or fork starts with sandboxed execution.

@@ -417,18 +417,20 @@ Claude Code documents separate filesystem and network controls alongside command
 - [x] Apply workspace, network and lifetime restrictions to image builds and running containers, including work that outlives the Docker CLI process.
 - [ ] Exercise the actual backend on every platform advertised as supported, including child processes, cancellation and a missing or disabled backend, while retaining the CGO-free core builds.
 
-Implementation on this branch covers an offline Linux shell with a live filtered workspace and explicit host consent scoped to the owning RPC connection and session.
+Implementation on this branch covers offline native shells with a live filtered workspace and explicit host consent scoped to the owning RPC connection and session.
 A user can preview one exact command or select host execution until the session or connection changes.
 The agent can require native isolation for an individual command in either session mode.
 Desktop shell backends must expose a live filtered view of the granted workspace so the IDE sees completed writes during the command and after failure or cancellation.
-Any filesystem component required for that view is optional for chat and file tools.
+The optional desktop helper serves the live core-filtered view over private pipes.
+macOS uses macFUSE with FSKit and Seatbelt, and Windows uses WinFsp with a per-job AppContainer.
+Chat and file tools work without installing these components.
 Docker always selects the isolated guest runtime.
 Native Linux x86-64 KVM acceptance covered an offline Docker build, a container run, result publication and cancellation after a detached container started.
 A fresh guest then verified that the canceled container was absent.
 The native offline shell passed filesystem, host-network isolation, detached-child cancellation and attached-client build tests on a Raspberry Pi 4 running 64-bit Debian.
 The [desktop acceptance tests](../shell-sandbox.md#desktop-acceptance) check filesystem isolation, host network isolation and cancellation on native macOS and Windows runners for every pull request.
 A missing backend fails the platform job and keeps desktop qualification open.
-Native shell support on macOS and Windows and a trusted-config opt-in for public outbound TCP and UDP with host/LAN services blocked remain open.
+Qualification of the two desktop backends on their native runners and a trusted-config opt-in for public outbound TCP and UDP with host/LAN services blocked remain open.
 Record the effective network setting from the core and provide installation instructions for any platform network component.
 Local delegation requires isolation even when the parent user selects host execution.
 See [shell isolation](../shell-sandbox.md) and [Docker guest setup](../../packaging/docker-sandbox/README.md).

@@ -10,6 +10,7 @@ import (
 
 	"github.com/mrYush/hint/internal/permission"
 	"github.com/mrYush/hint/internal/rpc"
+	"github.com/mrYush/hint/internal/shell"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
 
@@ -79,14 +80,21 @@ func TestSandboxHostConsentBelongsToOneConnection(t *testing.T) {
 		t.Fatal("explicit sandbox call used the session host grant", err)
 	}
 	drive(t, owner, session.ID, "run it")
-	preview, err := request(owner, "preview", command, "")
+	preview, err := shell.Sandbox(ctx, owner, session.ID, "/sandbox once "+command, "")
 	if err != nil || preview.Token == "" || preview.Host {
 		t.Fatal(preview, err)
+	}
+	status, err := shell.Sandbox(ctx, owner, session.ID, "/sandbox status", preview.Token)
+	if err != nil || status.Token != preview.Token || status.Text != preview.Text || !strings.Contains(status.Text, "foreground shell") {
+		t.Fatalf("status lost the pending confirmation: %+v, %v", status, err)
+	}
+	if sibling, err := request(peer, "status", "", ""); err != nil || sibling.Token != "" {
+		t.Fatalf("another connection received the preview: %+v, %v", sibling, err)
 	}
 	if _, err := request(peer, "confirm", "", preview.Token); err == nil {
 		t.Fatal("peer confirmed another connection's token")
 	}
-	if _, err := request(owner, "confirm", "", preview.Token); err != nil {
+	if _, err := shell.Sandbox(ctx, owner, session.ID, "/sandbox confirm", status.Token); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := request(owner, "confirm", "", preview.Token); err == nil {

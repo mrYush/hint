@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -39,6 +40,7 @@ func TestNativeShellAcceptance(t *testing.T) {
 		if out, err := build.CombinedOutput(); err != nil {
 			t.Fatalf("build native probe: %v\n%s", err, out)
 		}
+		t.Run("Build", func(t *testing.T) { buildInShell(t, project) })
 		t.Run("Isolation", func(t *testing.T) { isolatedShell(t, project, probe) })
 		t.Run("LiveWorkspace", func(t *testing.T) { liveWorkspace(t, project, probe) })
 		// Desktop PIDs are visible to the host. Linux has a separate PID namespace
@@ -100,6 +102,37 @@ func unavailableShell(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(project, "started")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("unexpected host effect: %v", err)
+	}
+}
+
+// buildInShell provides an offline native compiler without granting access to the host SDK.
+func buildInShell(t *testing.T, project string) {
+	t.Helper()
+	filename, command := "compile", "./compile"
+	if runtime.GOOS == "windows" {
+		filename, command = "compile.exe", `.\compile.exe`
+	}
+	toolDir, err := exec.CommandContext(t.Context(), "go", "env", "GOTOOLDIR").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiler, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(toolDir)), filename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(project, filename), compiler, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(project, "library.go"), []byte("package library\nfunc Answer() int { return 42 }\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cl, id := attachedShell(t, project, command+" -pack -o library.a library.go")
+	if res := shellResult(t, cl, id); res.IsError {
+		t.Fatal(res.Text())
+	}
+	artifact, err := os.ReadFile(filepath.Join(project, "library.a"))
+	if err != nil || !bytes.HasPrefix(artifact, []byte("!<arch>\n")) {
+		t.Fatalf("expected a compiled Go archive, got %d bytes, %v", len(artifact), err)
 	}
 }
 

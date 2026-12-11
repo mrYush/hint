@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -47,9 +48,17 @@ type bashArgs struct {
 
 var bashSchema = tool.MustSchema(bashArgs{})
 
+type hostMode uint8
+
+const (
+	sandboxDefault hostMode = iota
+	hostSession
+	hostOnce
+)
+
 type bash struct {
 	root      tool.Root
-	hostShell bool
+	hostShell hostMode
 	maxOutput int
 	environ   func() []string
 }
@@ -171,6 +180,9 @@ func (t *bash) Run(ctx context.Context, callID string, args json.RawMessage) (ag
 	case ctx.Err() != nil:
 		return agentapi.ErrorResult(callID, bashName, note("[canceled]")), nil
 	case errors.Is(runErr, exec.ErrWaitDelay):
+		if t.hostShell == hostOnce && runtime.GOOS != "windows" {
+			return agentapi.ErrorResult(callID, bashName, note("[foreground shell exited; a background process kept the output open and may still be running]")), nil
+		}
 		// The command exited, but a child kept the pipes open past the grace
 		// period. Windows job cleanup terminates that child before return.
 		if text == "" {
@@ -190,7 +202,7 @@ func (t *bash) runNative(ctx context.Context, args bashArgs, stdout, stderr io.W
 	var cmd *exec.Cmd
 	var cleanup func() error
 	var err error
-	if t.hostShell && args.Runtime != "sandbox" {
+	if t.hostShell != sandboxDefault && args.Runtime != "sandbox" {
 		cmd, err = shellCommand(ctx, args.Command)
 		if err == nil {
 			cmd.Dir = t.root.Dir()
@@ -204,7 +216,9 @@ func (t *bash) runNative(ctx context.Context, args bashArgs, stdout, stderr io.W
 	}
 	// Without hint's API keys: a subprocess that prints its environment
 	// must not hand them to the model (WP1.7).
-	cmd.WaitDelay = bashWaitDelay
+	if cmd.WaitDelay == 0 {
+		cmd.WaitDelay = bashWaitDelay
+	}
 
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	runErr := runShellCommand(cmd)

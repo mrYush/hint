@@ -21,6 +21,33 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Verify refusal without the optional helper
+        env:
+          HINT_TEST_NATIVE_SHELL: unavailable
+        run: go test -count=1 -run '^TestNativeShellAcceptance$' ./cmd/hint
+      - uses: actions/setup-python@v5
+        if: runner.os == 'macOS'
+        with:
+          python-version: '3.13'
+      - name: Install macFUSE and the Seatbelt supervisor
+        if: runner.os == 'macOS'
+        run: |
+          brew install --cask macfuse
+          /usr/bin/pluginkit -e use -i io.macfuse.app.fsmodule.macfuse
+          /usr/bin/pluginkit -e use -i io.macfuse.app.fsmodule.macfuse-local
+          sh packaging/desktop-sandbox/install-macos.sh
+      - name: Install WinFsp and the AppContainer launcher
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $msi = Join-Path $env:RUNNER_TEMP 'winfsp.msi'
+          Invoke-WebRequest 'https://github.com/winfsp/winfsp/releases/download/v2.2/winfsp-2.2.26323.msi' -OutFile $msi
+          if ((Get-FileHash $msi).Hash -ne '36ce01f9eedbbe6842b7fb4bedc79d7d4f71983e8aceb6877b46a07b331c7e19') { throw 'WinFsp installer checksum mismatch' }
+          $install = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
+          if ($install.ExitCode -notin 0,3010) { throw "WinFsp install failed ($($install.ExitCode))" }
+          ./packaging/desktop-sandbox/install-windows.ps1
+      - name: Check the workspace filesystem on the target OS
+        run: go test -count=1 ./internal/sandbox/workspacefs
       - name: Verify isolation and cancellation through the attached client
         env:
           HINT_TEST_NATIVE_SHELL: required
