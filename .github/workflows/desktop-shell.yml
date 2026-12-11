@@ -33,6 +33,10 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           brew install --cask macfuse
+          # macFUSE 5.5 needs its containing app registered in the mounting user's session.
+          app=/Library/Filesystems/macfuse.fs/Contents/Resources/macfuse.app
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+          "$app/Contents/MacOS/macfuse" install
           /usr/bin/pluginkit -e use -i io.macfuse.app.fsmodule.macfuse
           /usr/bin/pluginkit -e use -i io.macfuse.app.fsmodule.macfuse-local
           sh packaging/desktop-sandbox/install-macos.sh
@@ -52,3 +56,9 @@ jobs:
         env:
           HINT_TEST_NATIVE_SHELL: required
         run: go test -v -count=1 -timeout=3m -run '^TestNativeShellAcceptance$' ./cmd/hint
+      - name: Diagnose macFUSE mount failures
+        if: failure() && runner.os == 'macOS'
+        run: |
+          /usr/bin/pluginkit -m -vv -p com.apple.fskit.fsmodule
+          /usr/bin/log show --last 5m --style compact --info --debug \
+            --predicate 'subsystem IN {"com.apple.FSKit", "com.apple.LiveFS", "io.macfuse"}' | tail -n 200
