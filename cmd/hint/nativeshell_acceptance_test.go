@@ -40,6 +40,17 @@ func TestNativeShellAcceptance(t *testing.T) {
 		if out, err := build.CombinedOutput(); err != nil {
 			t.Fatalf("build native probe: %v\n%s", err, out)
 		}
+		if runtime.GOOS == "windows" {
+			t.Run("LauncherEnvironment", func(t *testing.T) {
+				t.Setenv("HINT_TEST_HOST_ONLY", "host")
+				cl, id := attachedShell(t, project, "if defined HINT_TEST_HOST_ONLY (exit /b 1) else (set LOCALAPPDATA)")
+				res := shellResult(t, cl, id)
+				name, path, _ := strings.Cut(strings.TrimSpace(res.Text()), "=")
+				if res.IsError || !strings.EqualFold(name, "LOCALAPPDATA") || !filepath.IsAbs(path) {
+					t.Fatalf("expected a sandboxed shell with a profile directory: %s", res.Text())
+				}
+			})
+		}
 		t.Run("Build", func(t *testing.T) { buildInShell(t, project) })
 		t.Run("Isolation", func(t *testing.T) { isolatedShell(t, project, probe) })
 		t.Run("LiveWorkspace", func(t *testing.T) { liveWorkspace(t, project, probe) })

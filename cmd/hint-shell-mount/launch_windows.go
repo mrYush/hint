@@ -81,7 +81,7 @@ func runContainer(args []string) (exitCode uint32, resultErr error) {
 	si.StdInput, si.StdOutput, si.StdErr = handles[0], handles[1], handles[2]
 	var pi windows.ProcessInformation
 	if err = windows.CreateProcess(exe, line, nil, nil, true, windows.EXTENDED_STARTUPINFO_PRESENT, nil, dir, &si.StartupInfo, &pi); err != nil {
-		return 0, err
+		return 0, fmt.Errorf("create AppContainer process: %w", err)
 	}
 	runtime.KeepAlive(capabilities)
 	runtime.KeepAlive(handles)

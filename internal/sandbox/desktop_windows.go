@@ -68,6 +68,11 @@ func reserveDrive() (string, func(), error) {
 }
 
 func prepareDesktop(helper string) (desktopJob, error) {
+	// CreateProcess needs LOCALAPPDATA in the launcher's environment to resolve the AppContainer profile.
+	localAppData, err := windows.KnownFolderPath(windows.FOLDERID_LocalAppData, 0)
+	if err != nil {
+		return desktopJob{}, fmt.Errorf("resolve LocalAppData for AppContainer launch: %w", err)
+	}
 	dll := windows.NewLazySystemDLL("userenv.dll")
 	create := dll.NewProc("CreateAppContainerProfile")
 	del := dll.NewProc("DeleteAppContainerProfile")
@@ -120,7 +125,7 @@ func prepareDesktop(helper string) (desktopJob, error) {
 			return nil, nil, fmt.Errorf("invalid command")
 		}
 		cmd := exec.CommandContext(ctx, helper, "run", packageSID, mount+`\`, script)
-		cmd.Env = env
+		cmd.Env = append(env, "LOCALAPPDATA="+localAppData)
 		cmd.Dir = filepath.Dir(helper)
 		return cmd, func() error { return nil }, nil
 	}
