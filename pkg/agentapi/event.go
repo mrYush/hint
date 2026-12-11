@@ -256,6 +256,8 @@ func (e Event) Validate() error {
 // carried by [EventPermission] so that the confirmation UI lives entirely in
 // the client, whatever the client happens to be.
 type PermissionRequest struct {
+	// Scope is a core-local key for remembered approvals.
+	Scope string `json:"-"`
 	// CallID is the [ToolCall.ID] the request is about.
 	CallID string `json:"call_id"`
 	// Tool is the tool that wants to act.

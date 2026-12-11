@@ -193,6 +193,8 @@ func (m model) attached(msg attachedMsg) model {
 		m.restore = nil
 	}
 	m.sessionID = msg.view.ID
+	m.hostShell = false
+	m.shellToken = ""
 	m.recorded = !msg.ephemeral
 	m.profile = rpc.ProfileRef{Profile: msg.view.Profile, Model: msg.view.Model}
 	m.entries = fromHistory(msg.view.Messages, msg.view.TotalTurns, msg.view.Parent)

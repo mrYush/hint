@@ -460,9 +460,11 @@ File tools open paths through `os.Root` within the authorized workspace and deny
 Project rules under `.hint/rules` remain readable.
 Hint masks known key strings in tool results before they reach the model, transcript or session file.
 
-An approved shell command runs with your OS permissions and can read files or query a secret store available to your account.
-Masking only covers recognized key values.
-OS-level confinement for shell and Docker processes is planned in [WP2.14](docs/plan/phase-2-memory-mcp.md#wp214--shell-sandbox).
+Native shell calls default to the offline sandbox.
+The agent can require isolation for an individual command even when you have authorized host execution for the session.
+Use `/sandbox` to inspect the core or explicitly authorize host execution for one command or the current connection and session.
+A host shell runs with your OS permissions and can access credentials available to your account.
+See [shell isolation](docs/shell-sandbox.md) for platform availability and Docker VM requirements.
 
 ### Models
 

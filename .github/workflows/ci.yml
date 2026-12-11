@@ -57,6 +57,24 @@ jobs:
       - name: Coverage summary
         run: go tool cover -func=coverage.out | tail -n 1
 
+  linux-shell:
+    name: Offline Linux shell through RPC
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install native shell dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q bubblewrap fuse3 gcc
+      - name: Exercise the kernel backend and attached client
+        env:
+          HINT_TEST_BWRAP: /usr/bin/bwrap
+          HINT_TEST_CORE_SANDBOX: "1"
+          HINT_TEST_NATIVE_SHELL: required
+        run: go test -race -count=1 -run 'Test(Bubblewrap|NativeShellAcceptance|NativeSandboxThroughAttachedClient|SandboxHostConsent)' ./internal/sandbox ./cmd/hint
+
   windows-shell:
     name: Windows shell, process trees and file undo
     runs-on: windows-latest

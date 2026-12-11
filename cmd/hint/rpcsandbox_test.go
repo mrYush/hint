@@ -1,0 +1,149 @@
+package main
+
+import (
+	"context"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/mrYush/hint/internal/permission"
+	"github.com/mrYush/hint/internal/rpc"
+	"github.com/mrYush/hint/pkg/agentapi"
+)
+
+func TestSandboxHostConsentBelongsToOneConnection(t *testing.T) {
+	// A sibling file makes host execution observable even on hosts with a working sandbox.
+	parent := t.TempDir()
+	project := filepath.Join(parent, "project")
+	if err := os.Mkdir(project, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const command = "echo ran >> ../host-marker"
+	chat := &fakeChat{reply: func(int) string { return "done" }, call: func(n int) *agentapi.ToolCall {
+		if n == 3 {
+			return bashCallWithRuntime(command, "sandbox")(1)
+		}
+		if n%2 == 1 {
+			return bashCall(command)(1)
+		}
+		return nil
+	}}
+	as, _, _, _ := testAssembly(t, chat, "")
+	as.cwd = project
+	as.opts.mode = permission.ModeYolo
+	ctx := t.Context()
+	eng, err := newEngine(ctx, as)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer eng.closeMCP()
+	srv := &rpc.Server{Engine: eng, AllowHostShell: true}
+	defer srv.Close()
+	dial := func() *rpc.Client {
+		peer, core := net.Pipe()
+		go func() { _ = srv.ServeConn(ctx, core) }()
+		cl, err := rpc.Dial(ctx, peer, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cl
+	}
+	owner := dial()
+	defer func() { _ = owner.Close() }()
+	peer := dial()
+	defer func() { _ = peer.Close() }()
+	session, err := owner.OpenSession(ctx, rpc.OpenOptions{Ephemeral: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := peer.AttachSession(ctx, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	request := func(cl *rpc.Client, action, cmd, token string) (rpc.SandboxStatus, error) {
+		return cl.Sandbox(ctx, rpc.SandboxRequest{SessionID: session.ID, Action: action, Command: cmd, Token: token})
+	}
+	if status, err := request(owner, "host", "", ""); err != nil || !status.Host {
+		t.Fatalf("owner: %+v %v", status, err)
+	}
+	if status, err := request(peer, "status", "", ""); err != nil || status.Host {
+		t.Fatalf("peer: %+v %v", status, err)
+	}
+	drive(t, peer, session.ID, "run the command")
+	if _, err := os.Stat(filepath.Join(parent, "host-marker")); !os.IsNotExist(err) {
+		t.Fatal("peer received host access", err)
+	}
+	drive(t, owner, session.ID, "require isolation for this command")
+	if _, err := os.Stat(filepath.Join(parent, "host-marker")); !os.IsNotExist(err) {
+		t.Fatal("explicit sandbox call used the session host grant", err)
+	}
+	drive(t, owner, session.ID, "run it")
+	preview, err := request(owner, "preview", command, "")
+	if err != nil || preview.Token == "" || preview.Host {
+		t.Fatal(preview, err)
+	}
+	if _, err := request(peer, "confirm", "", preview.Token); err == nil {
+		t.Fatal("peer confirmed another connection's token")
+	}
+	if _, err := request(owner, "confirm", "", preview.Token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := request(owner, "confirm", "", preview.Token); err == nil {
+		t.Fatal("preview was reusable")
+	}
+	drive(t, owner, session.ID, "one exact call")
+	drive(t, owner, session.ID, "no more host calls")
+	b, err := os.ReadFile(filepath.Join(parent, "host-marker"))
+	if err != nil || strings.Count(string(b), "ran") != 2 {
+		t.Fatalf("host effects %q, %v", b, err)
+	}
+}
+
+func TestSandboxServerOwnerCanDisableHost(t *testing.T) {
+	as, _, _, _ := testAssembly(t, &fakeChat{}, "")
+	_, cl := testEngine(t, as)
+	ctx := context.Background()
+	session, err := cl.OpenSession(ctx, rpc.OpenOptions{Ephemeral: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"host", "preview", "confirm"} {
+		if _, err := cl.Sandbox(ctx, rpc.SandboxRequest{SessionID: session.ID, Action: action, Command: "echo ok"}); err == nil {
+			t.Fatal("unexpected permission:", action)
+		}
+	}
+}
+
+func TestNativeSandboxThroughAttachedClient(t *testing.T) {
+	if os.Getenv("HINT_TEST_CORE_SANDBOX") != "1" {
+		t.Skip("requires a configured native Linux backend")
+	}
+	command := "sh -ec 'test ! -r private && cc main.c -o result && ./result && echo built'"
+	chat := &fakeChat{reply: func(int) string { return "done" }, call: bashCall(command)}
+	as, _, _, _ := testAssembly(t, chat, "")
+	as.opts.mode = permission.ModeYolo
+	if err := os.WriteFile(filepath.Join(as.cwd, "main.c"), []byte("int main(void){return 0;}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	private := filepath.Join(as.cwd, "private")
+	if err := os.WriteFile(private, []byte("secret"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	as.denied = append(as.denied, private)
+	_, cl := testEngine(t, as)
+	view, err := cl.OpenSession(t.Context(), rpc.OpenOptions{Ephemeral: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.AttachSession(t.Context(), view.ID); err != nil {
+		t.Fatal(err)
+	}
+	drive(t, cl, view.ID, "build offline")
+	if got := toolResultText(t, chat); !strings.Contains(got, "built") {
+		t.Fatal(got)
+	}
+	if _, err := os.Stat(filepath.Join(as.cwd, "result")); err != nil {
+		t.Fatal(err)
+	}
+}

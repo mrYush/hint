@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"strings"
 	"time"
 
+	"github.com/mrYush/hint/internal/sandbox"
 	"github.com/mrYush/hint/internal/text"
 	"github.com/mrYush/hint/internal/tool"
 	"github.com/mrYush/hint/pkg/agentapi"
@@ -30,7 +32,7 @@ const bashDescription = `Run a shell command in the working directory and return
 
 ` + shellDescription + `
 
-Use it to build, test, run linters, inspect git, or anything else the other tools do not cover; prefer read_file, list_dir, glob and grep for reading and searching files. The command runs non-interactively with no stdin, in a fresh shell each call (state such as cd or exported variables does not persist). stdout and stderr are returned separately, followed by the exit code when it is not zero. The default timeout is 60 seconds; pass timeout (in seconds, up to 600) for longer builds. Output is truncated in the middle when very long.`
+Use it to build, test and run linters. Use runtime "sandbox" to require an offline shell with a live view of the granted workspace, even in a host session. Omit runtime to follow the user's session setting. If isolation is unavailable, explain the reported reason and continue with file tools when possible. Host execution requires the user's explicit authorization. Use runtime "docker" for a Docker workload when the core has a configured VM. Prefer read_file, list_dir, glob and grep for reading and searching files. The command runs non-interactively with no stdin, in a fresh shell each call (state such as cd or exported variables does not persist). stdout and stderr are returned separately, followed by the exit code when it is not zero. The default timeout is 60 seconds; pass timeout (in seconds, up to 600) for longer builds. Output is truncated in the middle when very long.`
 
 // errBashTimeout marks the deadline bash sets from the call's own timeout
 // argument, so a deadline inherited from the caller is not reported as the
@@ -39,6 +41,7 @@ var errBashTimeout = errors.New("bash: own timeout")
 
 type bashArgs struct {
 	Command string   `json:"command" jsonschema_description:"The shell command to run"`
+	Runtime string   `json:"runtime,omitempty" jsonschema_description:"Use sandbox to require native isolation, docker for an isolated Docker job, or shell (default) to follow the session setting."`
 	Timeout tool.Int `json:"timeout,omitempty" jsonschema_description:"Timeout in seconds (default 60, maximum 600)"`
 }
 
@@ -46,6 +49,7 @@ var bashSchema = tool.MustSchema(bashArgs{})
 
 type bash struct {
 	root      tool.Root
+	hostShell bool
 	maxOutput int
 	environ   func() []string
 }
@@ -53,7 +57,7 @@ type bash struct {
 func newBash(root tool.Root, o options) agentapi.Tool {
 	// No decorator timeout: the tool enforces its own per-call one, which
 	// can legitimately exceed the default limit for a long build.
-	return tool.WithLimits(&bash{root: root, maxOutput: o.limits.MaxOutput, environ: o.env},
+	return tool.WithLimits(&bash{root: root, hostShell: o.hostShell, maxOutput: o.limits.MaxOutput, environ: o.env},
 		tool.Limits{Timeout: 0, MaxOutput: o.limits.MaxOutput})
 }
 
@@ -109,32 +113,31 @@ func (t *bash) Run(ctx context.Context, callID string, args json.RawMessage) (ag
 	if in.Timeout < 0 {
 		return tool.InvalidArgs(callID, bashName, errors.New("timeout must not be negative")), nil
 	}
-	timeout := time.Duration(in.Timeout) * time.Second
+	timeout := time.Duration(min(in.Timeout, tool.Int(maxBashTimeout/time.Second))) * time.Second
 	if timeout == 0 {
 		timeout = defaultBashTimeout
 	}
-	timeout = min(timeout, maxBashTimeout)
 
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errBashTimeout)
 	defer cancel()
 
-	cmd, err := shellCommand(ctx, in.Command)
-	if err != nil {
-		return agentapi.ToolResult{}, fmt.Errorf("bash: %w", err)
+	switch in.Runtime {
+	case "", "shell", "sandbox", "docker":
+	default:
+		return tool.InvalidArgs(callID, bashName, errors.New("runtime must be shell, sandbox or docker")), nil
 	}
-	cmd.Dir = t.root.Dir()
-	// Without hint's API keys: a subprocess that prints its environment
-	// must not hand them to the model (WP1.7).
-	cmd.Env = t.environ()
-	cmd.WaitDelay = bashWaitDelay
 
 	// stdout gets the larger share: it is what the model asked for, and
 	// the decorator's cap still bounds the two together.
 	stdout := tool.NewBoundedBuffer(t.maxOutput * 2 / 3)
 	stderr := tool.NewBoundedBuffer(t.maxOutput / 3)
-	cmd.Stdout, cmd.Stderr = stdout, stderr
-
-	runErr := runShellCommand(cmd)
+	var runErr error
+	exitCode := 0
+	if in.Runtime == "docker" {
+		exitCode, runErr = sandbox.Docker(ctx, t.root, in.Command, stdout, stderr)
+	} else {
+		runErr = t.runNative(ctx, in, stdout, stderr)
+	}
 
 	var b strings.Builder
 	b.WriteString(stdout.String())
@@ -156,6 +159,8 @@ func (t *bash) Run(ctx context.Context, callID string, args json.RawMessage) (ag
 
 	var exit *exec.ExitError
 	switch {
+	case runErr == nil && exitCode != 0:
+		return agentapi.ErrorResult(callID, bashName, note(fmt.Sprintf("[exit code %d]", exitCode))), nil
 	case runErr == nil:
 		if text == "" {
 			text = "(no output)"
@@ -177,6 +182,36 @@ func (t *bash) Run(ctx context.Context, callID string, args json.RawMessage) (ag
 	default:
 		// The shell could not be started at all: that is the tool's
 		// machinery, not the command, failing.
-		return agentapi.ToolResult{}, fmt.Errorf("bash: %w", runErr)
+		return agentapi.ErrorResult(callID, bashName, note(runErr.Error())), nil
 	}
+}
+
+func (t *bash) runNative(ctx context.Context, args bashArgs, stdout, stderr io.Writer) error {
+	var cmd *exec.Cmd
+	var cleanup func() error
+	var err error
+	if t.hostShell && args.Runtime != "sandbox" {
+		cmd, err = shellCommand(ctx, args.Command)
+		if err == nil {
+			cmd.Dir = t.root.Dir()
+			cmd.Env = t.environ()
+		}
+	} else {
+		cmd, cleanup, err = sandbox.Command(ctx, t.root, args.Command)
+	}
+	if err != nil {
+		return fmt.Errorf("command did not start: %w", err)
+	}
+	// Without hint's API keys: a subprocess that prints its environment
+	// must not hand them to the model (WP1.7).
+	cmd.WaitDelay = bashWaitDelay
+
+	cmd.Stdout, cmd.Stderr = stdout, stderr
+	runErr := runShellCommand(cmd)
+	if cleanup != nil {
+		if err := cleanup(); err != nil {
+			return fmt.Errorf("sandbox cleanup after launch (avoid retrying): %w", err)
+		}
+	}
+	return runErr
 }

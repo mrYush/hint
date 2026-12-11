@@ -29,6 +29,8 @@ type Describer interface {
 
 // Description is a Describer's preview of one call.
 type Description struct {
+	// Scope binds remembered approval to the core-selected execution environment.
+	Scope string
 	// Summary is a one-line account of the action, e.g. `edit main.go`.
 	Summary string
 	// Detail is the evidence: a unified diff for a write, the exact command
@@ -74,6 +76,7 @@ func Describe(ctx context.Context, call agentapi.ToolCall, t agentapi.Tool) agen
 			previewErr = err
 			break
 		}
+		req.Scope = desc.Scope
 		req.Summary, req.Detail, req.Path = desc.Summary, desc.Detail, desc.Path
 		break
 	}

@@ -562,3 +562,31 @@ func TestToolRootAliasPreservesRawFilename(t *testing.T) {
 		t.Fatalf("wrong target %q: %q", abs, data)
 	}
 }
+
+func TestShellHoldsNestedBoundaries(t *testing.T) {
+	r, s, root := newWorkspace(t)
+	lease, err := s.Resolve("primary", ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	release, err := lease.BeginShell()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	nested := filepath.Join(root.Dir(), "child")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	other := r.NewSession()
+	if _, err := other.AttachLocal(nested, "child"); !errors.Is(err, ErrBusy) {
+		t.Fatalf("nested attachment: %v", err)
+	}
+	if _, err := other.AttachLocal(t.TempDir(), "sibling"); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	if _, err := other.AttachLocal(nested, "child"); err != nil {
+		t.Fatal(err)
+	}
+}

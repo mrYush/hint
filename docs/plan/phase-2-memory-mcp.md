@@ -412,10 +412,26 @@ Claude Code documents separate filesystem and network controls alongside command
 - [ ] Derive the policy from trusted core settings and current workspace grants, with explicit readable inputs, writable roots, private scratch space and network access disabled by default.
 - [ ] Protect credentials, Hint state and file-undo snapshots from the shell, and keep the same boundary for child processes in every permission mode.
 - [ ] Expose the effective policy and backend status to the user, and refuse to start a sandboxed command if the required restrictions cannot be enforced.
-- [ ] Support Docker builds and runs inside the sandbox on at least one documented platform, alongside ordinary compilers, test runners and shell utilities.
-- [ ] Evaluate a dedicated rootless engine or an isolated VM for Docker workloads, and keep the host Docker socket and credentials inaccessible.
-- [ ] Apply workspace, network and lifetime restrictions to image builds and running containers, including work that outlives the Docker CLI process.
+- [x] Support Docker builds and runs inside the sandbox on at least one documented platform, alongside ordinary compilers, test runners and shell utilities.
+- [x] Evaluate a dedicated rootless engine or an isolated VM for Docker workloads, and keep the host Docker socket and credentials inaccessible.
+- [x] Apply workspace, network and lifetime restrictions to image builds and running containers, including work that outlives the Docker CLI process.
 - [ ] Exercise the actual backend on every platform advertised as supported, including child processes, cancellation and a missing or disabled backend, while retaining the CGO-free core builds.
+
+Implementation on this branch covers an offline Linux shell with a live filtered workspace and explicit host consent scoped to the owning RPC connection and session.
+A user can preview one exact command or select host execution until the session or connection changes.
+The agent can require native isolation for an individual command in either session mode.
+Desktop shell backends must expose a live filtered view of the granted workspace so the IDE sees completed writes during the command and after failure or cancellation.
+Any filesystem component required for that view is optional for chat and file tools.
+Docker always selects the isolated guest runtime.
+Native Linux x86-64 KVM acceptance covered an offline Docker build, a container run, result publication and cancellation after a detached container started.
+A fresh guest then verified that the canceled container was absent.
+The native offline shell passed filesystem, host-network isolation, detached-child cancellation and attached-client build tests on a Raspberry Pi 4 running 64-bit Debian.
+The [desktop acceptance tests](../shell-sandbox.md#desktop-acceptance) check filesystem isolation, host network isolation and cancellation on native macOS and Windows runners for every pull request.
+A missing backend fails the platform job and keeps desktop qualification open.
+Native shell support on macOS and Windows and a trusted-config opt-in for public outbound TCP and UDP with host/LAN services blocked remain open.
+Record the effective network setting from the core and provide installation instructions for any platform network component.
+Local delegation requires isolation even when the parent user selects host execution.
+See [shell isolation](../shell-sandbox.md) and [Docker guest setup](../../packaging/docker-sandbox/README.md).
 
 Acceptance: a shell and its child can build a local fixture inside the granted workspace.
 Both are denied access to a private test file, writes outside the grant and a network endpoint under the default policy.

@@ -221,7 +221,7 @@ func TestEditFile_DescribeReportsReadError(t *testing.T) {
 func TestBash_Describe(t *testing.T) {
 	t.Parallel()
 	root := newRoot(t, nil)
-	tl := builtin.NewBash(root)
+	tl := builtin.NewBash(root, builtin.WithHostShell())
 	d := mustDescribe(t, tl, `{"command":"  go test ./...  ","timeout":120}`)
 	if d.Summary != `run "go test ./..." (timeout 120s)` || d.Detail != "go test ./..." || d.Path != "" {
 		t.Fatalf("description = %+v", d)

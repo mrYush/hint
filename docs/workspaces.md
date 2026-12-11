@@ -119,7 +119,7 @@ Existing primary-root instruction behavior remains in effect.
 
 The file tools accept `repo`; file reads/writes/edits can also use a scoped `entry_id` instead of a path.
 Every use rechecks authority, nested boundaries and configured exclusions, and existing write/execute permission rules still apply.
-Shell commands run with the selected working directory under the existing execute policy; they are not an operating-system filesystem sandbox.
+Shell commands use the selected root through the core-owned [shell execution policy](shell-sandbox.md).
 
 Map pages contain a retained generation, scope, coverage, source versions and freshness.
 `content_checked` records a complete current-request reread/hash observation; `observed` records older extraction evidence that passed current mandatory access/stat checks.
