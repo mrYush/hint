@@ -8,14 +8,11 @@ permissions:
   contents: read
 
 jobs:
-  native:
-    name: Native shell isolation / ${{ matrix.runner }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15, windows-2022]
+  macos-refusal:
+    name: Refuse shell without helper / macos-15
+    if: vars.HINT_MACOS_SANDBOX_RUNNER != ''
+    runs-on: macos-15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -25,12 +22,36 @@ jobs:
         env:
           HINT_TEST_NATIVE_SHELL: unavailable
         run: go test -count=1 -run '^TestNativeShellAcceptance$' ./cmd/hint
+
+  native:
+    name: Native shell isolation / ${{ matrix.runner }}
+    needs: macos-refusal
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.runner == 'macos-15' && vars.HINT_MACOS_SANDBOX_RUNNER || matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, windows-2022]
+    steps:
+      - name: Require refusal on a clean Mac before using the prepared runner
+        if: matrix.runner == 'macos-15' && vars.HINT_MACOS_SANDBOX_RUNNER != '' && needs.macos-refusal.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Verify refusal without the optional helper
+        if: matrix.runner == 'windows-2022' || vars.HINT_MACOS_SANDBOX_RUNNER == ''
+        env:
+          HINT_TEST_NATIVE_SHELL: unavailable
+        run: go test -count=1 -run '^TestNativeShellAcceptance$' ./cmd/hint
       - uses: actions/setup-python@v5
-        if: runner.os == 'macOS'
+        if: matrix.runner == 'macos-15'
         with:
           python-version: '3.13'
-      - name: Install macFUSE and the Seatbelt supervisor
-        if: runner.os == 'macOS'
+      - name: Install macFUSE on the hosted runner
+        if: matrix.runner == 'macos-15' && !vars.HINT_MACOS_SANDBOX_RUNNER
         run: |
           brew install --cask macfuse
           # macFUSE 5.5 needs its containing app registered in the mounting user's session.
@@ -39,7 +60,19 @@ jobs:
           "$app/Contents/MacOS/macfuse" install
           /usr/bin/pluginkit -e use -i io.macfuse.app.fsmodule.macfuse
           /usr/bin/pluginkit -e use -i io.macfuse.app.fsmodule.macfuse-local
-          sh packaging/desktop-sandbox/install-macos.sh
+      - name: Verify the Apple silicon runner and FSKit module
+        if: matrix.runner == 'macos-15'
+        timeout-minutes: 2
+        run: |
+          if [[ "$(uname -sm)" != 'Darwin arm64' ]]; then
+            echo 'Desktop acceptance requires an Apple silicon Mac.'
+            exit 1
+          fi
+          sw_vers -productVersion
+          xcrun swift packaging/desktop-sandbox/check-fskit.swift
+      - name: Install the mount helper and Seatbelt supervisor from this checkout
+        if: matrix.runner == 'macos-15'
+        run: sh packaging/desktop-sandbox/install-macos.sh
       - name: Install WinFsp and the AppContainer launcher
         if: runner.os == 'Windows'
         shell: pwsh
@@ -52,6 +85,16 @@ jobs:
           ./packaging/desktop-sandbox/install-windows.ps1
       - name: Check the workspace filesystem on the target OS
         run: go test -count=1 ./internal/sandbox/workspacefs
+      - name: Mount, read and unmount a workspace through macFUSE
+        if: matrix.runner == 'macos-15'
+        env:
+          HINT_TEST_NATIVE_SHELL: required
+        run: go test -v -count=1 -timeout=90s -run '^TestMacFUSEWorkspaceMount$' ./internal/sandbox
+      - name: Compare NTFS and WinFsp access under the same AppContainer
+        if: matrix.runner == 'windows-2022'
+        env:
+          HINT_TEST_NATIVE_SHELL: required
+        run: go test -v -count=1 -timeout=2m -run '^TestWinFspAppContainerControl$' ./internal/sandbox
       - name: Verify isolation and cancellation through the attached client
         env:
           HINT_TEST_NATIVE_SHELL: required

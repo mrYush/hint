@@ -48,6 +48,9 @@ Use a timeout that covers the whole job.
 
 The [desktop workflow](../.github/workflows/desktop-shell.yml) runs `TestNativeShellAcceptance` through an attached RPC client on macOS and Windows.
 Pull requests and manual runs require an offline native compilation, isolation, live workspace updates and cancellation to pass independently on both native runners.
+Clean hosted runners verify refusal when the helper is missing.
+On macOS 15 the installed-backend job asks FSKit whether the local macFUSE module is enabled, then mounts, reads and unmounts a test workspace with the installed helper.
+On Windows it compares reads and child launches on NTFS and WinFsp using one AppContainer before running the attached-client scenarios.
 The live workspace test acts as an editor: it reads a generated file while the command is still running, writes a reply back to the command and verifies that the generated file survives a failed command.
 
 | `HINT_TEST_NATIVE_SHELL` | Required result |
@@ -57,8 +60,17 @@ The live workspace test acts as an editor: it reads a generated file while the c
 
 A missing desktop backend fails the required job.
 To reproduce it locally, set `HINT_TEST_NATIVE_SHELL=required` on the target machine and run `go test -v -count=1 -timeout=3m -run '^TestNativeShellAcceptance$' ./cmd/hint`.
+With the same environment, run `go test -v -count=1 -run '^TestWinFspAppContainerControl$' ./internal/sandbox` on Windows to compare the two working directories.
+On macOS, run `xcrun swift packaging/desktop-sandbox/check-fskit.swift` and `go test -v -count=1 -run '^TestMacFUSEWorkspaceMount$' ./internal/sandbox` to check module activation and the mounted workspace.
 Use `unavailable` on a machine without a backend to check the refusal separately.
 The Linux CI job also runs the shared filesystem and network fixture and checks cancellation with its PID-namespace fixture.
+
+The positive macOS job defaults to the GitHub-hosted `macos-15` runner.
+If the hosted runner needs interactive approval, prepare a disposable Apple silicon macOS VM with macFUSE installed.
+Under **System Settings → General → Login Items & Extensions → File System Extensions**, enable the module for the runner user (`macFUSE (local)` on macOS 15.4 or later in the 15.x series).
+Give the prepared runner a unique label and set the repository Actions variable `HINT_MACOS_SANDBOX_RUNNER` to that label.
+Use a fresh VM from that image for each PR job, with the Xcode command line tools and passwordless installation privileges available to the runner.
+The workflow builds and installs the Hint helper from the checkout being tested.
 
 ## Host commands
 
