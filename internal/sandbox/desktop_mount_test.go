@@ -33,17 +33,35 @@ func cleanupDesktop(t *testing.T, closeResource func() error) {
 	})
 }
 
-// mountTestFile uses the installed helper and checks a real workspace read through its mount.
-func mountTestFile(t *testing.T, name string, contents []byte) (desktopJob, context.Context) {
+func newDesktopTestJob(t *testing.T) desktopJob {
 	t.Helper()
 	helper, err := desktopDependencies()
 	if err != nil {
 		t.Fatal(err)
 	}
-	project := t.TempDir()
-	if err := os.WriteFile(filepath.Join(project, name), contents, 0600); err != nil {
+	job, err := prepareDesktop(helper)
+	if err != nil {
 		t.Fatal(err)
 	}
+	cleanupDesktop(t, job.cleanup)
+	return job
+}
+
+const mountMarkerFile = "mount-check.txt"
+const mountMarkerText = "workspace mount ready"
+
+func newMountTestProject(t *testing.T) string {
+	t.Helper()
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, mountMarkerFile), []byte(mountMarkerText), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return project
+}
+
+// mountTestWorkspace verifies the mounted file against its original before testing sandbox access.
+func mountTestWorkspace(t *testing.T, job desktopJob, project, name string) context.Context {
+	t.Helper()
 	root, err := tool.NewRoot(project)
 	if err != nil {
 		t.Fatal(err)
@@ -58,20 +76,19 @@ func mountTestFile(t *testing.T, name string, contents []byte) (desktopJob, cont
 		t.Fatal(err)
 	}
 	cleanupDesktop(t, view.Close)
-	job, err := prepareDesktop(helper)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cleanupDesktop(t, job.cleanup)
 	unmount, err := startMount(ctx, cancel, stopView, view, job)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cleanupDesktop(t, unmount)
+	want, err := os.ReadFile(filepath.Join(project, name))
+	if err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(job.mount+string(filepath.Separator), name)
 	got, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(got, contents) {
-		t.Fatalf("host read through workspace mount: got %d bytes, want %d, error %v", len(got), len(contents), err)
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("host read of %s through workspace mount: got %d bytes, want %d, error %v", name, len(got), len(want), err)
 	}
-	return job, ctx
+	return ctx
 }

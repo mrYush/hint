@@ -60,7 +60,7 @@ jobs:
           "$app/Contents/MacOS/macfuse" install
           /usr/bin/pluginkit -e use -i io.macfuse.app.fsmodule.macfuse
           /usr/bin/pluginkit -e use -i io.macfuse.app.fsmodule.macfuse-local
-      - name: Verify the Apple silicon runner and FSKit module
+      - name: Verify the Apple silicon runner
         if: matrix.runner == 'macos-15'
         timeout-minutes: 2
         run: |
@@ -69,7 +69,11 @@ jobs:
             exit 1
           fi
           sw_vers -productVersion
-          xcrun swift packaging/desktop-sandbox/check-fskit.swift
+      - name: Report FSKit modules visible to the runner
+        if: matrix.runner == 'macos-15'
+        timeout-minutes: 2
+        continue-on-error: true
+        run: xcrun swift packaging/desktop-sandbox/check-fskit.swift
       - name: Install the mount helper and Seatbelt supervisor from this checkout
         if: matrix.runner == 'macos-15'
         run: sh packaging/desktop-sandbox/install-macos.sh

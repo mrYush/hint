@@ -49,8 +49,10 @@ Use a timeout that covers the whole job.
 The [desktop workflow](../.github/workflows/desktop-shell.yml) runs `TestNativeShellAcceptance` through an attached RPC client on macOS and Windows.
 Pull requests and manual runs require an offline native compilation, isolation, live workspace updates and cancellation to pass independently on both native runners.
 Clean hosted runners verify refusal when the helper is missing.
-On macOS 15 the installed-backend job asks FSKit whether the local macFUSE module is enabled, then mounts, reads and unmounts a test workspace with the installed helper.
-On Windows it compares reads and child launches on NTFS and WinFsp using one AppContainer before running the attached-client scenarios.
+On macOS the job logs the FSKit modules visible to the runner and their activation state.
+The installed helper must mount, read and unmount a test workspace even when the expected module is absent from that list.
+On Windows the job first reads a text marker and starts a probe in a temporary NTFS directory with read and execute access for the test AppContainer.
+It then repeats each operation against identical files on WinFsp and checks access between the two working directories using the same AppContainer.
 The live workspace test acts as an editor: it reads a generated file while the command is still running, writes a reply back to the command and verifies that the generated file survives a failed command.
 
 | `HINT_TEST_NATIVE_SHELL` | Required result |

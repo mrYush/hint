@@ -24,6 +24,9 @@ func main() {
 
 func run(action string) error {
 	switch action {
+	case "ping":
+		fmt.Println("child-ok")
+		return nil
 	case "check", "child":
 		if err := inspect(action); err != nil {
 			return err

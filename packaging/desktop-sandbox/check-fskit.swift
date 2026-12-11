@@ -11,6 +11,10 @@ if #available(macOS 15.4, *) {
     }
     do {
         let modules = try await FSClient.shared.installedExtensions
+        print("FSKit returned \(modules.count) modules for the runner user:")
+        for module in modules.sorted(by: { $0.bundleIdentifier < $1.bundleIdentifier }) {
+            print("  \(module.bundleIdentifier) enabled=\(module.isEnabled)")
+        }
         let matches = modules.filter { $0.bundleIdentifier == bundleID }
         guard !matches.isEmpty else {
             print("FSKit cannot find \(bundleID) for the runner user. Check the macFUSE installation.")
