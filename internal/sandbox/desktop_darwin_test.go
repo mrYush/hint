@@ -1,8 +1,17 @@
 package sandbox
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/mrYush/hint/internal/tool"
+)
 
 func TestMacFUSEWorkspaceMount(t *testing.T) {
 	requireDesktopMount(t)
-	mountTestWorkspace(t, newDesktopTestJob(t), newMountTestProject(t), mountMarkerFile)
+	job := newDesktopTestJob(t)
+	root, err := tool.NewRoot(newMountTestProject(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mountTestRoot(t, job, root, mountMarkerFile)
 }

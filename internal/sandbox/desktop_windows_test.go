@@ -12,8 +12,19 @@ import (
 	"time"
 
 	"github.com/mrYush/hint/internal/processtree"
+	"github.com/mrYush/hint/internal/tool"
 	"golang.org/x/sys/windows"
 )
+
+// mountTestWorkspace creates the root used by the Windows mount control test.
+func mountTestWorkspace(t *testing.T, job desktopJob, project, name string) context.Context {
+	t.Helper()
+	root, err := tool.NewRoot(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return mountTestRoot(t, job, root, name)
+}
 
 // TestWinFspAppContainerControl compares identical inputs under the same package SID.
 func TestWinFspAppContainerControl(t *testing.T) {

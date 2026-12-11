@@ -59,13 +59,9 @@ func newMountTestProject(t *testing.T) string {
 	return project
 }
 
-// mountTestWorkspace verifies the mounted file against its original before testing sandbox access.
-func mountTestWorkspace(t *testing.T, job desktopJob, project, name string) context.Context {
+// mountTestRoot verifies the mounted file against its original before testing sandbox access.
+func mountTestRoot(t *testing.T, job desktopJob, root tool.Root, name string) context.Context {
 	t.Helper()
-	root, err := tool.NewRoot(project)
-	if err != nil {
-		t.Fatal(err)
-	}
 	cleanupDesktop(t, root.Close)
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
@@ -81,7 +77,7 @@ func mountTestWorkspace(t *testing.T, job desktopJob, project, name string) cont
 		t.Fatal(err)
 	}
 	cleanupDesktop(t, unmount)
-	want, err := os.ReadFile(filepath.Join(project, name))
+	want, err := os.ReadFile(filepath.Join(root.Dir(), name))
 	if err != nil {
 		t.Fatal(err)
 	}
