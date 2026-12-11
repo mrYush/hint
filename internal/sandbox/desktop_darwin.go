@@ -20,7 +20,7 @@ var supervisor string
 
 func desktopDependencies() (string, error) {
 	if _, err := os.Stat("/usr/local/lib/libfuse.2.dylib"); err != nil {
-		return "", fmt.Errorf("install macFUSE 5 with its FSKit backend")
+		return "", fmt.Errorf("install macFUSE 5 and approve its kernel extension")
 	}
 	mount := helperDir + "/hint-shell-mount"
 	for _, path := range []string{mount, python} {
@@ -56,8 +56,9 @@ func prepareDesktop(helper string) (desktopJob, error) {
 		return desktopJob{}, errors.Join(err, cleanup())
 	}
 	env := []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}
+	// The default kernel backend honors novncache; FSKit retains missing names after host writes.
 	j := desktopJob{helper: helper, mount: real, env: env,
-		opts:    []string{"-o", "backend=fskit,nosuid,nodev,nobrowse,attr_timeout=0,entry_timeout=0,negative_timeout=0"},
+		opts:    []string{"-o", "nosuid,nodev,nobrowse,use_ino,novncache,attr_timeout=0,entry_timeout=0,negative_timeout=0"},
 		cleanup: cleanup}
 	j.shell = func(ctx context.Context, script string) (*exec.Cmd, func() error, error) {
 		read, write, err := os.Pipe()

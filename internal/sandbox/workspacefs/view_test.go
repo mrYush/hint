@@ -95,6 +95,45 @@ func TestViewFiltersNamesBeforeDataOrMutation(t *testing.T) {
 	}
 }
 
+func TestViewServesCaseVariantOnInsensitiveVolume(t *testing.T) {
+	dir, v := newFixture(t, func(r tool.Root) tool.Root { return r })
+	if !v.caseInsensitive {
+		t.Skip("fixture requires a case-insensitive source volume")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Allowed.txt"), []byte("allowed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	original := call(t, v, Request{Op: "stat", Path: "/Allowed.txt"}, "")
+	variant := call(t, v, Request{Op: "stat", Path: "/allowed.txt"}, "")
+	if original.Entry.Inode == 0 || original.Entry.Inode != variant.Entry.Inode {
+		t.Fatalf("case variant inodes = %d and %d", original.Entry.Inode, variant.Entry.Inode)
+	}
+}
+
+func TestSamePathHonorsCaseMode(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		variant     bool
+		insensitive bool
+		want        bool
+	}{
+		{name: "sensitive exact", want: true},
+		{name: "sensitive variant", variant: true},
+		{name: "insensitive exact", insensitive: true, want: true},
+		{name: "insensitive variant", variant: true, insensitive: true, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b := "/workspace/Allowed.txt", "/workspace/Allowed.txt"
+			if tc.variant {
+				b = "/workspace/allowed.txt"
+			}
+			if got := samePath(a, b, tc.insensitive); got != tc.want {
+				t.Fatalf("samePath(%q, %q, %t) = %t, want %t", a, b, tc.insensitive, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestViewRejectsLinkedFiles(t *testing.T) {
 	dir, v := newFixture(t, func(r tool.Root) tool.Root { return r })
 	original := filepath.Join(dir, "original")

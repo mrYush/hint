@@ -3,12 +3,27 @@ package workspacefs
 import (
 	"fmt"
 	"os"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
 )
 
 const safeOpenFlags = unix.O_NONBLOCK | unix.O_NOFOLLOW
+const pcCaseSensitive = 11
+
+func volumeCaseInsensitive(path string) (bool, error) {
+	value, err := unix.Pathconf(path, pcCaseSensitive)
+	return value == 0, err
+}
+
+func inode(info os.FileInfo) uint64 {
+	st, _ := info.Sys().(*syscall.Stat_t)
+	if st == nil {
+		return 0
+	}
+	return st.Ino
+}
 
 func identity(f *os.File) (string, uint64, bool, error) {
 	var st unix.Stat_t

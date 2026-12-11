@@ -32,8 +32,14 @@ type Request struct {
 type Entry struct {
 	Name           string
 	Mode           uint32
+	Inode          uint64
 	Directory      bool
 	Size, Modified int64
+}
+
+// Properties describes the source volume semantics needed by the mount helper.
+type Properties struct {
+	CaseInsensitive bool
 }
 
 // Reply contains the result and a platform-independent error class.
@@ -54,15 +60,16 @@ type fileHandle struct {
 
 // View owns open handles for one mount. Its operations are serialized with unmount.
 type View struct {
-	ctx       context.Context
-	mu        sync.Mutex
-	root      tool.Root
-	anchor    *os.Root
-	handles   map[uint64]fileHandle
-	next      uint64
-	volume    uint64
-	canonical string
-	denied    []string
+	ctx             context.Context
+	mu              sync.Mutex
+	root            tool.Root
+	anchor          *os.Root
+	handles         map[uint64]fileHandle
+	next            uint64
+	volume          uint64
+	canonical       string
+	caseInsensitive bool
+	denied          []string
 }
 
 // New pins the same directory currently held by the session.
@@ -93,11 +100,21 @@ func New(ctx context.Context, root tool.Root) (*View, error) {
 	if err = errors.Join(err, f.Close()); err != nil {
 		return nil, errors.Join(err, anchor.Close())
 	}
+	insensitive, err := volumeCaseInsensitive(root.Dir())
+	if err != nil {
+		return nil, errors.Join(err, anchor.Close())
+	}
 	denied := root.DeniedUnder(root.Dir())
 	for i := range denied {
 		denied[i] = strings.ToLower(denied[i])
 	}
-	return &View{ctx: ctx, root: root, anchor: anchor, canonical: canonical, volume: volume, denied: denied, handles: make(map[uint64]fileHandle)}, nil
+	return &View{ctx: ctx, root: root, anchor: anchor, canonical: canonical, volume: volume, caseInsensitive: insensitive, denied: denied, handles: make(map[uint64]fileHandle)}, nil
+}
+
+// Properties reports the source volume semantics before the helper mounts its view.
+func (v *View) Properties(_ struct{}, p *Properties) error {
+	p.CaseInsensitive = v.caseInsensitive
+	return nil
 }
 
 // Close releases every descriptor, including handles held by a disconnected helper.
@@ -161,6 +178,13 @@ func (v *View) resolve(path string) (string, error) {
 	return rel, err
 }
 
+func samePath(a, b string, insensitive bool) bool {
+	if insensitive {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
 // checkHandle verifies the kernel's spelling and identity before using an opened object.
 // Aliases, reparse points, other volumes and multiply linked files stay outside the view.
 func (v *View) checkHandle(f *os.File, rel string) (os.FileInfo, error) {
@@ -168,7 +192,7 @@ func (v *View) checkHandle(f *os.File, rel string) (os.FileInfo, error) {
 	if err != nil {
 		return nil, err
 	}
-	if name != filepath.Join(v.canonical, rel) {
+	if !samePath(name, filepath.Join(v.canonical, rel), v.caseInsensitive) {
 		return nil, fs.ErrPermission
 	}
 	if _, err = v.root.ResolveExact(rel); err != nil {
@@ -235,7 +259,7 @@ func (v *View) open(rel string, flags int, mode fs.FileMode) (f *os.File, info o
 }
 
 func entry(name string, i os.FileInfo) Entry {
-	return Entry{Name: name, Mode: uint32(i.Mode().Perm()), Directory: i.IsDir(), Size: i.Size(), Modified: i.ModTime().UnixNano()}
+	return Entry{Name: name, Mode: uint32(i.Mode().Perm()), Inode: inode(i), Directory: i.IsDir(), Size: i.Size(), Modified: i.ModTime().UnixNano()}
 }
 
 // MaxIO bounds one request on the private pipe.

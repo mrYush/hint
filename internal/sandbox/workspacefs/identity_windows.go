@@ -10,6 +10,10 @@ import (
 
 const safeOpenFlags = 0
 
+func volumeCaseInsensitive(string) (bool, error) { return false, nil }
+
+func inode(os.FileInfo) uint64 { return 0 }
+
 func identity(f *os.File) (string, uint64, bool, error) {
 	h := windows.Handle(f.Fd())
 	var st windows.ByHandleFileInformation

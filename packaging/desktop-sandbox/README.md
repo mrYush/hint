@@ -7,7 +7,10 @@ Install the helper on the machine that runs the core, including for attached cli
 
 ## macOS on Apple silicon
 
-Install macFUSE 5 with its FSKit backend on macOS 15.4 or newer and enable the macFUSE file system extension if macOS asks.
+Install macFUSE 5 on macOS 15.4 or newer and approve its kernel extension before running the native shell.
+On Apple silicon this requires enabling third-party kernel extensions in Recovery Mode, approving macFUSE in Privacy & Security, and restarting macOS; follow the [macFUSE kernel backend setup](https://github.com/macfuse/macfuse/wiki/Getting-Started#kernel-backend).
+Hint selects the default kernel backend with `novncache` so files created by the host become visible after an earlier missing-file lookup.
+The FSKit backend is not used because it retains negative lookups even with zero FUSE cache timeouts, breaking live workspace access; see [macFUSE #1207](https://github.com/macfuse/macfuse/issues/1207).
 Install the Xcode command line tools, Go from `go.mod` and Python 3.11 or newer.
 The installer builds the mount helper and installs a hash-pinned procage wheel into a dedicated virtual environment.
 
@@ -16,6 +19,15 @@ brew install --cask macfuse
 sh packaging/desktop-sandbox/install-macos.sh
 hint sandbox status
 ```
+
+After kernel extension approval and restart, verify the mounted workspace from Terminal:
+
+```sh
+HINT_TEST_NATIVE_SHELL=required go test -v -count=1 -timeout=90s -run '^TestMacFUSEWorkspaceMount$' ./internal/sandbox
+```
+
+Both `HostWrite/WithLookup` and `HostWrite/WithoutLookup` must pass.
+Dependency status alone does not verify that macOS will permit the kernel extension to mount a workspace.
 
 The supervisor uses the offline `agent_workspace` Seatbelt policy on the mounted view and ends its descendants when the core closes the job.
 The pinned upstream wheel is for Apple silicon.

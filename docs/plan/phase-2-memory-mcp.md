@@ -422,7 +422,11 @@ A user can preview one exact command or select host execution until the session 
 The agent can require native isolation for an individual command in either session mode.
 Desktop shell backends must expose a live filtered view of the granted workspace so the IDE sees completed writes during the command and after failure or cancellation.
 The optional desktop helper serves the live core-filtered view over private pipes.
-macOS uses macFUSE with FSKit and Seatbelt, and Windows uses WinFsp with a per-job AppContainer.
+macOS uses the macFUSE kernel backend with `novncache` and Seatbelt, and Windows uses WinFsp with a per-job AppContainer.
+The PR [#150](https://github.com/mrYush/hint/pull/150) diagnostic on macOS 26.7 with macFUSE 5.5.0 found that FSKit retained an initial ENOENT through 78 subsequent reads without another Getattr callback, while a host-created name without a preceding lookup was immediately readable.
+The native mount test retains both lookup histories as acceptance criteria for live workspace access.
+Failed mount cleanup bounds the wait for inherited stderr pipes so a backend refusal cannot hang the core on a surviving launcher descendant.
+Kernel backend qualification remains pending on a prepared runner with the extension approved and macOS restarted; FSKit is not a fallback for this requirement.
 Chat and file tools work without installing these components.
 Docker always selects the isolated guest runtime.
 Native Linux x86-64 KVM acceptance covered an offline Docker build, a container run, result publication and cancellation after a detached container started.

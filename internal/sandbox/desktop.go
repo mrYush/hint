@@ -22,6 +22,7 @@ import (
 type desktopJob struct {
 	helper, mount string
 	opts, env     []string
+	mountStderr   io.Writer
 	shell         func(context.Context, string) (*exec.Cmd, func() error, error)
 	cleanup       func() error
 }
@@ -116,8 +117,13 @@ func startMount(ctx context.Context, cancel, stopView context.CancelFunc, v *wor
 	cmd := exec.Command(j.helper, append([]string{"mount", j.mount, probe}, j.opts...)...)
 	cmd.Env = j.env
 	cmd.Dir = filepath.Dir(j.helper)
+	// A failed mount launcher can leave a descendant holding the stderr pipe open.
+	cmd.WaitDelay = time.Second
 	diagnostics := tool.NewBoundedBuffer(2048)
 	cmd.Stderr = diagnostics
+	if j.mountStderr != nil {
+		cmd.Stderr = io.MultiWriter(diagnostics, j.mountStderr)
+	}
 	// Use explicit pipes so Wait cannot close the RPC reader during the last callback.
 	fromChild, childOutput, err := os.Pipe()
 	if err != nil {

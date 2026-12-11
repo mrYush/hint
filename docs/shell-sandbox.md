@@ -34,7 +34,7 @@ Install it on the core host using the [desktop setup guide](../packaging/desktop
 | Linux x86-64, bubblewrap and FUSE | An attached RPC client compiled and ran a C program with a private file excluded from the workspace. A separate native test checked cancellation of a detached child. |
 | Linux arm64, Raspberry Pi 4 Model B Rev 1.1 | On Debian 13.5 with kernel `6.18.34+rpt-rpi-v8`, bubblewrap 0.12.0 and fusermount3 3.17.2, the native fixtures verified file access limits, isolation from a host TCP listener and cancellation of a detached child. An attached RPC client compiled and ran C code with GCC 14.2.0. |
 | Linux Landlock | The Linux 5.15 acceptance host exposed ABI 1. Its filesystem rules alone cannot implement network isolation or mediate operations against live session membership. |
-| macOS | Apple silicon uses macFUSE with FSKit and a Seatbelt supervisor. The strict macOS job qualifies the installed backend. |
+| macOS | Apple silicon uses the macFUSE kernel backend with vnode name caching disabled and a Seatbelt supervisor. Native qualification requires a prepared runner with the kernel extension approved. FSKit failed host-created file visibility after a missing lookup on macOS 26.7 with macFUSE 5.5.0. |
 | Windows | A per-call AppContainer uses a WinFsp workspace and the process-tree Job Object. The strict Windows job qualifies the installed backend. |
 | Linux x86-64, QEMU/KVM | Verified an offline Docker build, container run, artifact import and cancellation of a job with a detached container on an Ubuntu 22.04 host. |
 
@@ -49,8 +49,8 @@ Use a timeout that covers the whole job.
 The [desktop workflow](../.github/workflows/desktop-shell.yml) runs `TestNativeShellAcceptance` through an attached RPC client on macOS and Windows.
 Pull requests and manual runs require an offline native compilation, isolation, live workspace updates and cancellation to pass independently on both native runners.
 Clean hosted runners verify refusal when the helper is missing.
-On macOS the job logs the FSKit modules visible to the runner and their activation state.
-The installed helper must mount, read and unmount a test workspace even when the expected module is absent from that list.
+On macOS the job reports loaded kernel extensions and tests the macFUSE kernel backend.
+The installed helper must mount, read and unmount a test workspace, and observe host-created files both with and without a preceding missing-file lookup.
 On Windows the job first reads a text marker and starts a probe in a temporary NTFS directory with read and execute access for the test AppContainer.
 It then repeats each operation against identical files on WinFsp and checks access between the two working directories using the same AppContainer.
 The live workspace test acts as an editor: it reads a generated file while the command is still running, writes a reply back to the command and verifies that the generated file survives a failed command.
@@ -63,14 +63,14 @@ The live workspace test acts as an editor: it reads a generated file while the c
 A missing desktop backend fails the required job.
 To reproduce it locally, set `HINT_TEST_NATIVE_SHELL=required` on the target machine and run `go test -v -count=1 -timeout=3m -run '^TestNativeShellAcceptance$' ./cmd/hint`.
 With the same environment, run `go test -v -count=1 -run '^TestWinFspAppContainerControl$' ./internal/sandbox` on Windows to compare the two working directories.
-On macOS, run `xcrun swift packaging/desktop-sandbox/check-fskit.swift` and `go test -v -count=1 -run '^TestMacFUSEWorkspaceMount$' ./internal/sandbox` to check module activation and the mounted workspace.
+On macOS, approve the kernel extension using the [desktop setup guide](../packaging/desktop-sandbox/README.md), restart, and run `go test -v -count=1 -timeout=90s -run '^TestMacFUSEWorkspaceMount$' ./internal/sandbox` from Terminal with the same environment.
 Use `unavailable` on a machine without a backend to check the refusal separately.
 The Linux CI job also runs the shared filesystem and network fixture and checks cancellation with its PID-namespace fixture.
 
-The positive macOS job defaults to the GitHub-hosted `macos-15` runner.
-If the hosted runner needs interactive approval, prepare a disposable Apple silicon macOS VM with macFUSE installed.
-Under **System Settings → General → Login Items & Extensions → File System Extensions**, enable the module for the runner user (`macFUSE (local)` on macOS 15.4 or later in the 15.x series).
+The positive macOS job requires a disposable Apple silicon runner image with macFUSE installed, its kernel extension approved, and macOS restarted.
+An ordinary GitHub-hosted runner cannot complete the required interactive approval and restart during a job.
 Give the prepared runner a unique label and set the repository Actions variable `HINT_MACOS_SANDBOX_RUNNER` to that label.
+Without that variable the macOS acceptance job fails with setup instructions.
 Use a fresh VM from that image for each PR job, with the Xcode command line tools and passwordless installation privileges available to the runner.
 The workflow builds and installs the Hint helper from the checkout being tested.
 

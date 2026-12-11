@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"net/rpc"
 	"os"
 	"time"
@@ -16,6 +17,7 @@ type mount struct {
 	fuse.FileSystemBase
 	client *rpc.Client
 	probe  string
+	trace  *log.Logger
 }
 
 func (m *mount) call(q workspacefs.Request) (workspacefs.Reply, int) {
@@ -47,7 +49,7 @@ func attrs(e workspacefs.Entry) fuse.Stat_t {
 	t := fuse.NewTimespec(time.Unix(0, e.Modified))
 	perm := e.Mode
 
-	return fuse.Stat_t{Mode: mode | perm, Size: e.Size, Nlink: 1, Uid: uint32(os.Getuid()), Gid: uint32(os.Getgid()), Atim: t, Mtim: t, Ctim: t}
+	return fuse.Stat_t{Ino: e.Inode, Mode: mode | perm, Size: e.Size, Nlink: 1, Uid: uint32(os.Getuid()), Gid: uint32(os.Getgid()), Atim: t, Mtim: t, Ctim: t}
 }
 
 func valid(id uint64) uint64 {
@@ -57,12 +59,21 @@ func valid(id uint64) uint64 {
 	return id
 }
 
-func (m *mount) Getattr(path string, st *fuse.Stat_t, id uint64) int {
+func (m *mount) Getattr(path string, st *fuse.Stat_t, id uint64) (code int) {
+	if m.trace != nil {
+		m.trace.Printf("Getattr begin path=%q handle=%d rpc_id=%d", path, id, valid(id))
+		defer func() {
+			m.trace.Printf("Getattr end path=%q handle=%d code=%d ino=%d mode=%#o size=%d", path, id, code, st.Ino, st.Mode, st.Size)
+		}()
+	}
 	if path == m.probe {
 		*st = fuse.Stat_t{Mode: fuse.S_IFREG | 0400, Nlink: 1}
 		return 0
 	}
 	r, e := m.call(workspacefs.Request{Op: "stat", Path: path, ID: valid(id)})
+	if m.trace != nil {
+		m.trace.Printf("Getattr RPC path=%q error=%q code=%d ino=%d size=%d", path, r.Error, e, r.Entry.Inode, r.Entry.Size)
+	}
 	if e == 0 {
 		*st = attrs(r.Entry)
 	}
@@ -188,6 +199,14 @@ func (m *mount) Chmod(p string, mode uint32) int {
 	return e
 }
 
+// Chown accepts only the ownership already reported by the mount and never mutates the host.
+func (m *mount) Chown(p string, uid, gid uint32) int {
+	if uid != ^uint32(0) && uid != uint32(os.Getuid()) || gid != ^uint32(0) && gid != uint32(os.Getgid()) {
+		return -fuse.EACCES
+	}
+	return m.Getattr(p, &fuse.Stat_t{}, 0)
+}
+
 func (m *mount) Statfs(_ string, st *fuse.Statfs_t) int {
 	r, e := m.call(workspacefs.Request{Op: "space", Path: "/"})
 	if e == 0 {
@@ -208,10 +227,20 @@ func (m *mount) Opendir(path string) (int, uint64) {
 func (m *mount) Releasedir(string, uint64) int { return 0 }
 
 func mountVolume(args []string, client *rpc.Client, done <-chan struct{}) error {
-	host := fuse.NewFileSystemHost(&mount{client: client, probe: "/" + args[1]})
+	var properties workspacefs.Properties
+	if err := client.Call("Workspace.Properties", struct{}{}, &properties); err != nil {
+		return fmt.Errorf("workspace properties: %w", err)
+	}
+	m := &mount{client: client, probe: "/" + args[1]}
+	if os.Getenv("HINT_MOUNT_TRACE") == "1" {
+		m.trace = log.New(os.Stderr, "hint-shell-mount ", log.Ldate|log.Ltime|log.Lmicroseconds|log.LUTC)
+		m.trace.Printf("mount case_insensitive=%t options=%q", properties.CaseInsensitive, args[2:])
+	}
+	host := fuse.NewFileSystemHost(m)
+	host.SetCapCaseInsensitive(properties.CaseInsensitive)
 	go func() { <-done; host.Unmount() }()
 	if !host.Mount(args[0], args[2:]) {
-		return fmt.Errorf("macFUSE mount failed")
+		return fmt.Errorf("macFUSE mount failed; Hint requires its kernel extension to be approved and macOS restarted")
 	}
 	return nil
 }
