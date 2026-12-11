@@ -39,7 +39,7 @@ func (s *Store) ObservePolicy(ctx context.Context, rootID string, path []byte, f
 	if err != nil {
 		return 0, storeError("begin policy observation", err)
 	}
-	defer rollbackTransaction(tx, &err)
+	defer rollbackTransaction(ctx, tx, &err)
 	var previous string
 	err = tx.QueryRowContext(ctx, "SELECT fingerprint FROM policy_files WHERE root=? AND path=?", rootID, path).Scan(&previous)
 	missing := errors.Is(err, sql.ErrNoRows)

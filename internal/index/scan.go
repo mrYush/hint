@@ -25,7 +25,7 @@ func (s *Store) Pin(ctx context.Context, rootID string, ttl time.Duration) (snap
 	if err != nil {
 		return Snapshot{}, storeError("begin retention reservation", err)
 	}
-	defer rollbackTransaction(tx, &err)
+	defer rollbackTransaction(ctx, tx, &err)
 	now := time.Now()
 	if _, err = tx.ExecContext(ctx, "DELETE FROM pins WHERE expires<=?", now.UnixNano()); err != nil {
 		return Snapshot{}, storeError("expire reservations", err)
@@ -110,7 +110,7 @@ func (s *Store) LookupKey(ctx context.Context, snapshot Snapshot, symbolID strin
 	if err != nil {
 		return Key{}, storeError("begin key lookup", err)
 	}
-	defer rollbackTransaction(tx, &err)
+	defer rollbackTransaction(ctx, tx, &err)
 	if err = validateSnapshot(ctx, tx, snapshot); err != nil {
 		return Key{}, err
 	}
@@ -244,7 +244,7 @@ func (s *Store) Scan(ctx context.Context, snapshot Snapshot, query Query, after 
 	if err != nil {
 		return Page{}, storeError("begin scan", err)
 	}
-	defer rollbackTransaction(tx, &err)
+	defer rollbackTransaction(ctx, tx, &err)
 	if err = validateSnapshot(ctx, tx, snapshot); err != nil {
 		return Page{}, err
 	}
@@ -307,7 +307,7 @@ func (s *Store) GC(ctx context.Context, rootID string, limit int) (deleted int64
 	if err != nil {
 		return 0, storeError("begin version collection", err)
 	}
-	defer rollbackTransaction(tx, &err)
+	defer rollbackTransaction(ctx, tx, &err)
 	var generation uint64
 	if err = tx.QueryRowContext(ctx, "SELECT generation FROM roots WHERE root=?", rootID).Scan(&generation); errors.Is(err, sql.ErrNoRows) {
 		return 0, nil

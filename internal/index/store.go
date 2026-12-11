@@ -111,20 +111,25 @@ func OpenContext(parent context.Context, path string, options Options) (*Store, 
 	}
 	ctx, cancel := context.WithTimeout(parent, options.OperationTimeout)
 	defer cancel()
+	var lastBusy error
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, errors.Join(err, lastBusy)
 		}
 		store, err := openCatalog(ctx, path, options)
 		if err == nil {
 			return store, nil
 		}
 		if !errors.Is(err, ErrBusy) {
+			if ctx.Err() != nil && (errors.Is(err, ctx.Err()) || errors.Is(err, sql.ErrTxDone)) {
+				return nil, errors.Join(err, ctx.Err(), lastBusy)
+			}
 			if errors.Is(err, ErrCapacity) || errors.Is(err, ErrConfigConflict) || ctx.Err() != nil {
 				return nil, errors.Join(err, ctx.Err())
 			}
 			return nil, errors.Join(ErrInitialization, err)
 		}
+		lastBusy = err
 		timer := time.NewTimer(10 * time.Millisecond)
 		select {
 		case <-ctx.Done():
@@ -213,7 +218,7 @@ func (s *Store) initializeSchema(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	defer rollbackTransaction(tx, &err)
+	defer rollbackTransaction(ctx, tx, &err)
 	// Acquire the writer lock before reading the schema version. Competing
 	// migrations cannot both observe v2 and attempt its ALTER TABLE.
 	if _, err = tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS catalog_limits (
@@ -411,7 +416,7 @@ func (s *Store) PutSource(ctx context.Context, file File, symbols []Symbol) (gen
 	if err != nil {
 		return 0, storeError("begin source update", err)
 	}
-	defer rollbackTransaction(tx, &err)
+	defer rollbackTransaction(ctx, tx, &err)
 	if _, err = tx.ExecContext(ctx, "INSERT OR IGNORE INTO roots(root) VALUES (?)", file.RootID); err != nil {
 		return 0, storeError("initialize root", err)
 	}
@@ -482,7 +487,11 @@ func stateCount(file File, target SourceState) int64 {
 	return 0
 }
 
-func rollbackTransaction(tx *sql.Tx, err *error) {
+func rollbackTransaction(ctx context.Context, tx *sql.Tx, err *error) {
+	// database/sql may already have rolled back after the operation deadline.
+	if errors.Is(*err, sql.ErrTxDone) && ctx.Err() != nil {
+		*err = errors.Join(*err, ctx.Err())
+	}
 	if rollbackErr := tx.Rollback(); rollbackErr != nil && !errors.Is(rollbackErr, sql.ErrTxDone) {
 		*err = errors.Join(*err, storeError("rollback transaction", rollbackErr))
 	}

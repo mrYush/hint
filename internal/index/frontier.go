@@ -142,7 +142,7 @@ func (s *Store) Rotate(ctx context.Context, item QueueItem) (err error) {
 	if err != nil {
 		return storeError("begin frontier rotation", err)
 	}
-	defer rollbackTransaction(tx, &err)
+	defer rollbackTransaction(ctx, tx, &err)
 	var path []byte
 	var notBefore int64
 	err = tx.QueryRowContext(ctx, "SELECT path,not_before FROM frontier WHERE sequence=? AND root=? AND revision=?", item.Sequence, item.RootID, item.Revision).Scan(&path, &notBefore)
@@ -199,7 +199,7 @@ func (s *Store) listEntries(ctx context.Context, rootID string, parent, after []
 	if err != nil {
 		return EntryPage{}, storeError("begin child listing", err)
 	}
-	defer rollbackTransaction(tx, &err)
+	defer rollbackTransaction(ctx, tx, &err)
 	statement := `SELECT h.id,h.version,length(f.data) FROM heads h INDEXED BY heads_parent JOIN files f ON f.root=h.root AND f.id=h.id AND f.version=h.version WHERE h.root=? AND h.parent=? AND h.path>? ORDER BY h.path,h.id LIMIT ?`
 	args := []any{rootID, parent, after, limit}
 	if all {

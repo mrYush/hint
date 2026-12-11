@@ -75,7 +75,7 @@ func (s *Store) CoverageStatus(ctx context.Context, rootID string) (status Statu
 	if err != nil {
 		return status, nil, storeError("begin coverage read", err)
 	}
-	defer rollbackTransaction(tx, &err)
+	defer rollbackTransaction(ctx, tx, &err)
 	err = tx.QueryRowContext(ctx, "SELECT generation,files,pending,indexed,omitted FROM roots WHERE root=?", rootID).
 		Scan(&status.Generation, &status.Files, &status.Pending, &status.Indexed, &status.Omitted)
 	if errors.Is(err, sql.ErrNoRows) {

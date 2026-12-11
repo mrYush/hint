@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -164,7 +165,11 @@ func TestCatalogProcessPeer(t *testing.T) {
 // TestPeerOpenRetriesAfterAttemptDeadline exercises a real SQLite lock rather
 // than relying on process scheduling to exhaust the first open attempt.
 func TestPeerOpenRetriesAfterAttemptDeadline(t *testing.T) {
-	// The SQLite peer uses a short real attempt deadline.
+	// A real file lock drives contention while virtual time separates the retry deadline from CPU load.
+	synctest.Test(t, peerOpenWithLockedCatalog)
+}
+
+func peerOpenWithLockedCatalog(t *testing.T) {
 	owner, path := openTestStore(t, Options{})
 	conn, err := owner.db.Conn(t.Context())
 	if err != nil {

@@ -3,6 +3,7 @@ package index
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -676,5 +677,29 @@ func TestFrontierRotationRetainsWorkAndNewInvalidations(t *testing.T) {
 	items, err = reopened.Take(t.Context(), "r_test", 2)
 	if err != nil || len(items) != 2 || items[0].Revision != stale.Revision+1 || string(items[0].Path) != "file.go" {
 		t.Fatalf("stale rotation lost or moved a newer invalidation: %+v, %v", items, err)
+	}
+}
+
+func TestRolledBackScanPreservesContextCause(t *testing.T) {
+	store, _ := openTestStore(t, Options{})
+	ctx, cancel := context.WithCancel(t.Context())
+	tx, err := store.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	cancel()
+	// Wait for the connection to become available after the automatic rollback.
+	conn, err := store.db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	err = commitTransaction(tx)
+	rollbackTransaction(ctx, tx, &err)
+	if !errors.Is(err, sql.ErrTxDone) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("commit after cancellation: %v", err)
 	}
 }

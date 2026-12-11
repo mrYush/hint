@@ -328,8 +328,9 @@ func TestMapReportsDefinitiveInvalidationsSeparatelyFromCoverage(t *testing.T) {
 }
 
 func TestMapEmptyPartialPageCanContinue(t *testing.T) {
-	// The large SQLite fixture must finish within the real write deadline.
-	m, space, dir := queryFixture(t)
+	// Seed the 520-symbol transaction with headroom on instrumented CI hosts.
+	// The map tool still applies its own per-page deadline and candidate budget.
+	m, space, dir := managerFixtureWithStore(t, &managerTestExtractor{run: extract.Extract}, t.TempDir(), index.Options{OperationTimeout: 20 * time.Second})
 	var source strings.Builder
 	source.WriteString("package p\n")
 	for i := range 520 {
