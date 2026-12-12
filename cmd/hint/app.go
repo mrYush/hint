@@ -73,11 +73,13 @@ func run(ctx context.Context, opts options, inv invocation, sio stdio) error {
 // and the streams it talks through. One app serves one one-shot answer
 // or one whole interactive session.
 type app struct {
-	undoToken string
-	io        stdio
-	opts      options
-	lines     *console.LineReader
-	client    *rpc.Client
+	undoToken  string
+	shellToken string
+	hostShell  bool
+	io         stdio
+	opts       options
+	lines      *console.LineReader
+	client     *rpc.Client
 	// srv is the in-process core, nil when --connect reached a server in
 	// another process. cleanup releases the engine resources and debug log.
 	srv     *rpc.Server
@@ -115,7 +117,7 @@ func assemble(ctx context.Context, as assembly, sio stdio) (*app, error) {
 // send and receive; nothing in the shell can reach the agent any other
 // way. The app takes ownership of cleanup on success.
 func serveInProcess(ctx context.Context, eng *rpcEngine, opts options, sio stdio, cleanup func()) (*app, error) {
-	srv := &rpc.Server{Engine: eng, Version: buildVersion()}
+	srv := &rpc.Server{Engine: eng, Version: buildVersion(), AllowHostShell: true}
 	shell, core := net.Pipe()
 	go func() { _ = srv.ServeConn(ctx, core) }()
 	cl, err := rpc.Dial(ctx, shell, "")
@@ -141,34 +143,12 @@ func serveInProcess(ctx context.Context, eng *rpcEngine, opts options, sio stdio
 // endpoint and token are in the runtime directory, or an explicit
 // unix:/path or tcp:host:port with the token from the same directory.
 func connect(ctx context.Context, opts options, sio stdio) (*app, error) {
-	dir := rpc.RuntimeDir(opts.env.home, opts.env.lookup)
-	if !filepath.IsAbs(dir) {
-		return nil, fmt.Errorf("runtime directory must be absolute")
-	}
-	var network, addr string
-	var err error
-	if opts.connect == connectAuto {
-		network, addr, err = rpc.ReadEndpoint(dir)
-		if err != nil {
-			return nil, fmt.Errorf("no running hint serve found (%w); start one, or pass --connect unix:/path", err)
-		}
-	} else if network, addr, err = parseListen(opts.connect, dir); err != nil {
-		return nil, err
-	}
-	token, err := rpc.ReadToken(dir)
+	cl, endpoint, err := dialCore(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
-	var d net.Dialer
-	nc, err := d.DialContext(ctx, network, addr)
-	if err != nil {
-		return nil, fmt.Errorf("connecting to hint serve at %s %s: %w", network, addr, err)
-	}
-	cl, err := rpc.Dial(ctx, nc, token)
-	if err != nil {
-		return nil, err
-	}
-	fmt.Fprintf(sio.err, "hint: connected to hint serve at %s %s (server %s)\n", network, addr, cl.ServerVersion())
+
+	fmt.Fprintf(sio.err, "hint: connected to hint serve at %s (server %s)\n", endpoint, cl.ServerVersion())
 	a, err := newApp(ctx, cl, opts, sio)
 	if err != nil {
 		_ = cl.Close()
@@ -177,12 +157,46 @@ func connect(ctx context.Context, opts options, sio stdio) (*app, error) {
 	return a, nil
 }
 
+func dialCore(ctx context.Context, opts options) (*rpc.Client, string, error) {
+	dir := rpc.RuntimeDir(opts.env.home, opts.env.lookup)
+	if !filepath.IsAbs(dir) {
+		return nil, "", fmt.Errorf("runtime directory must be absolute")
+	}
+	var network, addr string
+	var err error
+	if opts.connect == connectAuto {
+		network, addr, err = rpc.ReadEndpoint(dir)
+		if err != nil {
+			return nil, "", fmt.Errorf("no running hint serve found (%w); start one, or pass --connect unix:/path", err)
+		}
+	} else if network, addr, err = parseListen(opts.connect, dir); err != nil {
+		return nil, "", err
+	}
+	token, err := rpc.ReadToken(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	var d net.Dialer
+	nc, err := d.DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, "", fmt.Errorf("connecting to hint serve at %s %s: %w", network, addr, err)
+	}
+	cl, err := rpc.Dial(ctx, nc, token)
+	if err != nil {
+		return nil, "", err
+	}
+	return cl, network + " " + addr, nil
+}
+
 // newApp opens the session the flags asked for and prints the one-time
 // notices of the run.
 func newApp(ctx context.Context, cl *rpc.Client, opts options, sio stdio) (*app, error) {
 	// One reader owns stdin for the whole run: the session picker, the
 	// permission prompter and the REPL all ask through it, so none can
 	// swallow another's answer.
+	if opts.connect != "" && !cl.HasShellPolicy() {
+		return nil, errors.New("connected core predates shell isolation; update the core before starting a turn")
+	}
 	lines := console.NewLineReader(sio.in)
 	a := &app{
 		io:       sio,
@@ -201,6 +215,17 @@ func newApp(ctx context.Context, cl *rpc.Client, opts options, sio stdio) (*app,
 		a.totalTurns, a.parent = view.TotalTurns, view.Parent
 		a.sessionID, a.recorded, a.history = view.ID, recorded, view.Messages
 		a.profile = rpc.ProfileRef{Profile: view.Profile, Model: view.Model}
+	}
+	if opts.hostShell {
+		if a.sessionID == "" {
+			return nil, errors.New("select a session before enabling host execution")
+		}
+		status, err := cl.Sandbox(ctx, rpc.SandboxRequest{SessionID: a.sessionID, Action: "host"})
+		if err != nil {
+			return nil, err
+		}
+		a.hostShell = status.Host
+		fmt.Fprintln(sio.err, status.Text)
 	}
 	warnMode(sio.err, opts.mode, sio.tty)
 	return a, nil

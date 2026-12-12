@@ -144,7 +144,7 @@ Stated plainly, because a rationale that lists only benefits is marketing:
   like friction in phases 4–6.
 - **Six platforms, one part-time developer**, against funded teams shipping
   one platform well (R6).
-- **Shell isolation remains open.** [WP2.14](phase-2-memory-mcp.md#wp214--shell-sandbox) includes OS confinement for shell commands and Docker workloads.
+- **Shell isolation remains open.** [WP2.14](phase-2-memory-mcp.md#wp214--shell-sandbox) tracks [native sandbox qualification](shell-sandbox-redesign.md) and isolated Docker workloads.
 
 ## Falsification: what would end this project
 

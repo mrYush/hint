@@ -35,13 +35,15 @@ const help = "enter sends · shift+enter newline · ↑↓ pgup/pgdn scroll · e
 // widgets. It is a value, as Bubble Tea wants; the pointers inside
 // (dialog, picker, renderer) are the state that outlives one Update.
 type model struct {
-	undoToken string
-	restore   *restorePicker
-	ctx       context.Context
-	cl        *rpc.Client
-	send      sender
-	sessionID string
-	recorded  bool
+	hostShell  bool
+	shellToken string
+	undoToken  string
+	restore    *restorePicker
+	ctx        context.Context
+	cl         *rpc.Client
+	send       sender
+	sessionID  string
+	recorded   bool
 	// ephemeral is the run's --no-session. /new repeats it.
 	ephemeral     bool
 	profile       rpc.ProfileRef
@@ -134,8 +136,8 @@ func newModel(ctx context.Context, opts Options, dark bool, send sender) model {
 	}
 
 	m := model{
-		ctx:           ctx,
-		cl:            opts.Client,
+		ctx: ctx,
+		cl:  opts.Client, hostShell: opts.HostShell,
 		send:          send,
 		sessionID:     opts.SessionID,
 		recorded:      opts.Recorded,
@@ -244,6 +246,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.undoFailure(msg)
 			} else {
 				m.add(entry{kind: entryNotice, text: msg.result.Text, done: true})
+			}
+		}
+		return m, nil
+	case sandboxMsg:
+		if m.sessionID == msg.session {
+			m.busy = false
+			m.shellToken = msg.status.Token
+			if msg.err != nil {
+				m.status = msg.err.Error()
+			} else {
+				m.hostShell = msg.status.Host
+				m.status = ""
+				m.add(entry{kind: entryNotice, text: msg.status.Text, done: true})
 			}
 		}
 		return m, nil
@@ -596,6 +611,9 @@ func (m model) header() string {
 		}
 	}
 	meta := " · " + session
+	if m.hostShell {
+		meta = " · HOST" + meta
+	}
 	if m.profile.Profile != "" {
 		meta += " · " + describeProfile(m.profile)
 	}
@@ -692,6 +710,8 @@ func (m model) runCommand(line string) (model, tea.Cmd) {
 		return m.completionCommand(arg)
 	case "/undo":
 		return m.undoCommand(fields[1:])
+	case "/sandbox":
+		return m.sandboxCommand(line)
 	case "/repos":
 		return m.reposCommand(fields[1:])
 	case "/profile":

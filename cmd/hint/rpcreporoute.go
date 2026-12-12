@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mrYush/hint/internal/rpc"
+	"github.com/mrYush/hint/internal/sandbox"
 	"os"
 	"path/filepath"
 
@@ -145,9 +147,11 @@ type routedCall struct {
 	info   workspace.RootInfo
 	lease  workspace.Lease
 	target string
+	scope  string
+	host   bool
 }
 
-func (t *repoRoutedTool) route(ctx context.Context, args json.RawMessage) (routedCall, error) {
+func (t *repoRoutedTool) route(ctx context.Context, args json.RawMessage, execute bool) (routedCall, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(args, &fields); err != nil {
 		return routedCall{}, err
@@ -214,12 +218,40 @@ func (t *repoRoutedTool) route(ctx context.Context, args json.RawMessage) (route
 			return routedCall{}, fmt.Errorf("inspect root Git boundary: %w", err)
 		}
 	}
+	scope := ""
+	host := false
+	if t.Name() == "bash" {
+		var shell struct {
+			Command, Runtime string
+			Timeout          tool.Int
+		}
+		if err := json.Unmarshal(raw, &shell); err != nil {
+			return routedCall{}, err
+		}
+		scope = info.ID + "/sandbox/offline/shell"
+		switch shell.Runtime {
+		case "", "shell":
+			if owner, once := rpc.HostScope(ctx, info.ID, shell.Command, int(shell.Timeout), execute); owner != "" {
+				if once {
+					options = append(options, builtin.WithOneHostCommand())
+				} else {
+					options = append(options, builtin.WithHostShell())
+				}
+				scope = info.ID + "/host/" + owner
+				host = true
+			}
+		case "sandbox":
+			// Explicit isolation leaves any one-command host grant available for this turn.
+		default:
+			scope = info.ID + "/sandbox/offline/" + shell.Runtime
+		}
+	}
 	selected := t.factory(root, options...)
-	return routedCall{tool: selected, args: raw, info: info, lease: lease, target: path}, nil
+	return routedCall{tool: selected, args: raw, info: info, lease: lease, target: path, scope: scope, host: host}, nil
 }
 
 func (t *repoRoutedTool) Run(ctx context.Context, id string, args json.RawMessage) (agentapi.ToolResult, error) {
-	call, err := t.route(ctx, args)
+	call, err := t.route(ctx, args, true)
 	if err != nil {
 		return agentapi.ErrorResult(id, t.Name(), err.Error()), nil
 	}
@@ -227,6 +259,13 @@ func (t *repoRoutedTool) Run(ctx context.Context, id string, args json.RawMessag
 		if err := t.session.requireRepoInstructions(ctx, call.info, call.target); err != nil {
 			return agentapi.ErrorResult(id, t.Name(), err.Error()), nil
 		}
+	}
+	if t.Name() == "bash" {
+		release, err := call.lease.BeginShell()
+		if err != nil {
+			return agentapi.ErrorResult(id, t.Name(), "Workspace changed. Command did not start."), nil
+		}
+		defer release()
 	}
 	result, err := call.tool.Run(ctx, id, call.args)
 	if err != nil {
@@ -249,18 +288,41 @@ func (t *repoRoutedTool) Run(ctx context.Context, id string, args json.RawMessag
 }
 
 func (t *repoRoutedTool) Describe(ctx context.Context, args json.RawMessage) (tool.Description, error) {
-	call, err := t.route(ctx, args)
+	call, err := t.route(ctx, args, false)
 	if err != nil {
 		return tool.Description{}, err
 	}
 	req := tool.Describe(ctx, agentapi.ToolCall{Name: t.Name(), Arguments: call.args}, call.tool)
-	return tool.Description{Summary: fmt.Sprintf("[%s] %s", call.info.Alias, req.Summary), Detail: req.Detail, Path: fmt.Sprintf("%s:%s", call.info.Alias, req.Path)}, nil
+	label := call.info.Alias
+	if t.Name() == "bash" {
+		if call.host {
+			label += " · HOST"
+		} else {
+			label += " · sandbox"
+		}
+	}
+	return tool.Description{Scope: call.scope, Summary: fmt.Sprintf("[%s] %s", label, req.Summary), Detail: req.Detail, Path: fmt.Sprintf("%s:%s", call.info.Alias, req.Path)}, nil
 }
 
 func (t *repoRoutedTool) Touches(args json.RawMessage) []string {
-	call, err := t.route(context.Background(), args)
+	call, err := t.route(context.Background(), args, false)
 	if err != nil {
 		return nil
 	}
 	return tool.Touches(agentapi.ToolCall{Name: t.Name(), Arguments: call.args}, call.tool)
 }
+
+// ShellRoot binds an operator preview to an authorized workspace identity.
+func (s *rpcSession) ShellRoot(repo string) (string, string, func() error, error) {
+	lease, err := s.workspace.Resolve(repo, ".")
+	if err != nil {
+		return "", "", nil, err
+	}
+	return lease.RootID, lease.Path, lease.Verify, nil
+}
+
+// ShellBackend reports the sandbox dependencies of the core host.
+func (s *rpcSession) ShellBackend() string { return sandbox.Status() }
+
+// ShellBackend reports local dependencies without creating a session.
+func (e *rpcEngine) ShellBackend() string { return sandbox.Status() }

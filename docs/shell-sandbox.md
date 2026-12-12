@@ -1,0 +1,112 @@
+# Shell isolation
+
+Hint selects the shell executor on the core host after the existing execute permission check.
+The agent can require isolation for one tool call by sending `runtime: "sandbox"`, including when the user has enabled host execution for the session.
+The default `shell` runtime follows the user's session setting.
+If the core cannot start an isolated command, the agent should explain the reason and continue with file tools where possible.
+Chat and file tools work without installing or starting a shell backend.
+Use `hint sandbox status` for local dependency diagnostics, `hint sandbox status --connect` for the running core, and `/sandbox` for the current conversation.
+
+## Native shell
+
+The experimental runtime runs shell commands on the core host in a private, filtered copy of the selected project.
+The process keeps its native operating system and a restricted set of tools.
+The original project is never a writable sandbox mount.
+Ordinary commands do not require a filesystem driver, a virtualization service or the Docker workload setup.
+
+| Core host | Required mechanism | Qualification |
+|---|---|---|
+| Linux amd64 or arm64 | Distribution bubblewrap at `/usr/bin/bwrap`, unprivileged user namespaces, Landlock ABI 1 or later and seccomp | Require the namespace, compiler, RPC and detached-child tests on both architectures. |
+| macOS | [Hint Seatbelt supervisor](../packaging/native-sandbox/README.md) with procage 0.8.0 | Require an actual shell, build, editor exchange and detached-child cancellation on macOS. |
+| Windows 11 | [Packaged MXC runtime](../packaging/native-sandbox/README.md) with native ProcessContainer support and a kill-on-close Job Object | Require the same checks on an updated client OS. A hosted Windows Server refusal is separate evidence. |
+| Android and iOS | Desktop helpers excluded at build time | The mobile core cannot use a desktop host grant. |
+| Other hosts | No native implementation | The command fails before execution. |
+
+`hint sandbox status` checks prerequisites.
+A positive prerequisite check still requires the OS to accept the policy at launch.
+Linux checks namespace creation, Landlock and seccomp against an empty directory before it prepares a workspace.
+If the kernel refuses the check on Ubuntu, ask the administrator to verify the [distribution bubblewrap profile](../packaging/native-sandbox/README.md#linux).
+On Windows, shell network denial does not disable [Microsoft's MXC diagnostic events](https://github.com/microsoft/mxc/blob/main/docs/telemetry.md) on eligible systems.
+An unsupported backend must not run a command as an ordinary host process.
+Use [the qualification plan](plan/shell-sandbox-redesign.md) to review exactly what is being tested.
+
+### Project changes
+
+The core pins both roots, checks the session grant, copies ordinary files and directories and rechecks access during synchronization.
+It skips dot-prefixed entries, protected paths, symbolic links, files with multiple hard links, special files and other volumes.
+For example, the default shell has no project `.git` metadata.
+Do not place secrets in otherwise readable project files.
+An offline process can return file contents as command output to the model.
+The current limit is 100,000 visible entries and 2 GiB per tree.
+A command may require additional temporary disk space.
+
+During the command a synchronization pass is requested every 250 ms.
+Scanning and hashing large trees can take longer.
+The IDE can see new files while a command runs and a shell can see subsequent editor writes, even after an earlier missing lookup.
+This is polling, with no promise of instantaneous visibility or a consistent multi-file snapshot.
+A child can create temporary names in its private directory.
+The core rejects attempts to publish a protected path.
+If two sides edit the same file differently, the core reports a conflict and stops the command.
+The editor's existing version takes precedence over a conflicting unpublished job edit.
+Use file tools for precise edits and undo.
+Deleting a file in the job does not delete the original.
+The destination of a rename may appear as an additional file.
+File ownership, extended attributes and ACLs are not synchronized.
+Directories and ordinary files are the supported exchange format.
+
+Completed transfers survive a failed shell.
+The core makes a final pass on normal process completion, including nonzero exits.
+Cancellation stops further transfer and discards unpublished state.
+Changes already published by the shell are outside the file-tool undo journal.
+Files read before revocation cannot be recalled.
+Do not use this prototype with sensitive projects until qualification is complete.
+
+### Native acceptance
+
+Run the following on an installed target to exercise the attached RPC client.
+
+```sh
+HINT_TEST_NATIVE_SHELL=required go test -count=1 -timeout=4m -v -run '^TestNativeShellAcceptance$' ./cmd/hint
+```
+
+In PowerShell set `$env:HINT_TEST_NATIVE_SHELL = 'required'` before the same Go command.
+Use `unavailable` on clean desktop hosts to verify the refusal path.
+On Linux also set `HINT_TEST_BWRAP=/usr/bin/bwrap` and `HINT_TEST_CORE_SANDBOX=1` for the extra namespace and compiler fixtures in [CI](../.github/workflows/ci.yml).
+[Native desktop CI](../.github/workflows/native-shell.yml) runs macOS and Windows 11 ARM64 acceptance and separate missing-helper checks.
+Use a trusted workflow dispatch for Windows 11 x64 and Linux KVM on disposable runners.
+The Windows runner needs the installed runtime and the label `hint-mxc-disposable`.
+The KVM runner needs the [offline guest image](../packaging/docker-sandbox/README.md) and label `hint-kvm-disposable`.
+A skipped dispatch is an outstanding verification requirement.
+
+## Host commands
+
+A host shell runs with the core user's OS privileges and the existing filtered process environment.
+It can access the user's files, credentials and local services.
+The execute confirmation mode still applies.
+A failed sandboxed command is never repeated automatically.
+
+| Operator action | Effect |
+|---|---|
+| `/sandbox once <exact command>` | Return to sandboxed execution and preview one host command in the primary root. |
+| `/sandbox confirm` | Authorize that exact command once in the next turn on this connection, within two minutes of preview, with a foreground shell timeout of at most 60 seconds. |
+| `/sandbox host` | Run native shell calls on the core host for this connection and session. |
+| `/sandbox on` | Cancel pending grants and restore the sandbox default. |
+| `hint --host-shell -p '…'` | Explicitly request host execution for an unattended invocation. |
+| `hint serve --allow-host-shell` | Permit authenticated clients to request host execution on this server. |
+
+Reading `/sandbox status` repeats a pending preview on its originating connection.
+After confirmation it shows the exact one-use command, its directory and the expiry in UTC until the next turn or revocation.
+A host command can start services or detached work that continues after the foreground shell exits.
+Use the isolated runtime for a job whose descendants must end with the call.
+
+The default socket server refuses host grants.
+A new connection, session change or fork starts with sandboxed execution.
+Explicit native sandbox and Docker calls both preserve the isolation requested by the agent.
+In an unattended harness already confined by its operator, select host execution explicitly when adopting this version of Hint.
+The existing Harbor adapter pins its baseline binary and arguments to a previous release.
+
+## Docker workloads
+
+The experimental Docker runtime on Linux x86-64 uses a private virtual machine per call.
+Installation and acceptance require a prepared guest image and KVM.
+See the [guest setup and artifact contract](../packaging/docker-sandbox/README.md).
