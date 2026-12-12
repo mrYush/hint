@@ -82,7 +82,43 @@ jobs:
           }
           exit 0
 
-  # User-controlled pull requests must never select a privileged host.
+  mxc-arm64:
+    name: ProcessContainer through an attached core (Windows 11 ARM64)
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          architecture: arm64
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          architecture: arm64
+      - name: Stage the native SDK and supervisor
+        run: |
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' | Select-Object DisplayVersion, CurrentBuild, UBR
+          if ((go env GOARCH) -ne 'arm64' -or (node -p process.arch) -ne 'arm64') {
+            throw 'The Windows 11 test requires native arm64 toolchains'
+          }
+          ./packaging/native-sandbox/install-windows.ps1
+      - name: Check the packaged launcher independently of RPC
+        run: |
+          $base = Join-Path $env:ProgramFiles 'Hint\sandbox'
+          $work = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP\hint-mxc-check"
+          $result = & "$base\node.exe" "$base\mxc.mjs" $work.FullName 'echo hint-control'
+          if ($LASTEXITCODE -ne 0 -or "$result".Trim() -ne 'hint-control') {
+            throw 'The packaged MXC launcher failed the Windows 11 control'
+          }
+      - name: Require ProcessContainer execution and cancellation
+        env:
+          HINT_TEST_NATIVE_SHELL: required
+        run: go test -count=1 -timeout=4m -v -run 'Test(NativeShellAcceptance|Mirror|SandboxHostConsent|Bash_ExplicitSandbox)' ./cmd/hint ./internal/sandbox ./internal/tool/builtin
+
+  # User-controlled pull requests must never select a privileged self-hosted runner.
   mxc:
     if: github.event_name == 'workflow_dispatch' && inputs.windows11
     runs-on: [self-hosted, Windows, hint-mxc-disposable]

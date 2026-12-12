@@ -53,7 +53,9 @@ jobs:
         # its own tests.
         run: sudo apt-get update -q && sudo apt-get install -y -q ripgrep
       - run: go vet ./...
-      - run: go test -race -coverprofile=coverage.out ./...
+      # Keep process-heavy shell fixtures from competing with the SQLite
+      # deadline tests on small runners. In-package parallelism is unchanged.
+      - run: go test -p 1 -race -coverprofile=coverage.out ./...
       - name: Coverage summary
         run: go tool cover -func=coverage.out | tail -n 1
 

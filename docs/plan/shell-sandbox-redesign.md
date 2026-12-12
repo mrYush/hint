@@ -52,7 +52,7 @@ The process still needs its OS sandbox even on a filtered copy.
 
 ## Qualification
 
-Run native Linux amd64 and arm64 jobs and the Seatbelt supervisor on both macOS 15 and 26.
+Run native Linux amd64 and arm64 jobs, the Seatbelt supervisor on macOS 15 and 26 and ProcessContainer on [Windows 11 ARM64](https://github.com/actions/runner-images/blob/main/images/windows/Windows11-VS2026-Arm64-Readme.md).
 Require a compiler and child process, private and late-created files, host connection denial, bidirectional editor exchange after an earlier missing lookup, a failed command with published edits, and detached-child cleanup.
 Exercise a missing backend independently of the positive job.
 Repeat cancellation tests with a timeout and core failure, and measure startup, repeated scans, memory, I/O and latency on representative repositories.
@@ -60,7 +60,7 @@ The host fixture controls TCP over IPv4 and IPv6 and checks delivery to a UDP li
 Test platform IPC and external routes separately.
 Record runner version, filesystem and backend versions together with the test result.
 A cross-build verifies portability only.
-Keep Windows 11 and KVM pending until their dispatch jobs succeed.
+Keep Windows 11 x64 and KVM pending until their dispatch jobs succeed.
 Do not enable public outbound connections or delegated host execution through the shell policy.
 
 ## Platform boundaries

@@ -72,8 +72,8 @@ HINT_TEST_NATIVE_SHELL=required go test -count=1 -timeout=4m -v -run '^TestNativ
 In PowerShell set `$env:HINT_TEST_NATIVE_SHELL = 'required'` before the same Go command.
 Use `unavailable` on clean desktop hosts to verify the refusal path.
 On Linux also set `HINT_TEST_BWRAP=/usr/bin/bwrap` and `HINT_TEST_CORE_SANDBOX=1` for the extra namespace and compiler fixtures in [CI](../.github/workflows/ci.yml).
-[Native desktop CI](../.github/workflows/native-shell.yml) runs macOS acceptance and separate missing-helper checks.
-Use a trusted workflow dispatch for Windows 11 and Linux KVM on disposable runners.
+[Native desktop CI](../.github/workflows/native-shell.yml) runs macOS and Windows 11 ARM64 acceptance and separate missing-helper checks.
+Use a trusted workflow dispatch for Windows 11 x64 and Linux KVM on disposable runners.
 The Windows runner needs the installed runtime and the label `hint-mxc-disposable`.
 The KVM runner needs the [offline guest image](../packaging/docker-sandbox/README.md) and label `hint-kvm-disposable`.
 A skipped dispatch is an outstanding verification requirement.
