@@ -65,7 +65,7 @@ func TestSandboxHostConsentBelongsToOneConnection(t *testing.T) {
 	request := func(cl *rpc.Client, action, cmd, token string) (rpc.SandboxStatus, error) {
 		return cl.Sandbox(ctx, rpc.SandboxRequest{SessionID: session.ID, Action: action, Command: cmd, Token: token})
 	}
-	if status, err := request(owner, "host", "", ""); err != nil || !status.Host {
+	if status, err := request(owner, "host", "", ""); err != nil || !status.Host || strings.Contains(status.Text, "network blocked") || !strings.Contains(status.Text, "/sandbox on") {
 		t.Fatalf("owner: %+v %v", status, err)
 	}
 	if status, err := request(peer, "status", "", ""); err != nil || status.Host {
@@ -97,10 +97,19 @@ func TestSandboxHostConsentBelongsToOneConnection(t *testing.T) {
 	if _, err := shell.Sandbox(ctx, owner, session.ID, "/sandbox confirm", status.Token); err != nil {
 		t.Fatal(err)
 	}
+	if granted, err := request(owner, "status", "", ""); err != nil || granted.Token != "" || !strings.Contains(granted.Text, command) || !strings.Contains(granted.Text, "/sandbox on") {
+		t.Fatalf("missing one-use grant: %+v, %v", granted, err)
+	}
+	if other, err := request(peer, "status", "", ""); err != nil || strings.Contains(other.Text, command) {
+		t.Fatalf("other connection saw the grant: %+v, %v", other, err)
+	}
 	if _, err := request(owner, "confirm", "", preview.Token); err == nil {
 		t.Fatal("preview was reusable")
 	}
 	drive(t, owner, session.ID, "one exact call")
+	if used, err := request(owner, "status", "", ""); err != nil || strings.Contains(used.Text, command) {
+		t.Fatalf("consumed grant still visible: %+v, %v", used, err)
+	}
 	drive(t, owner, session.ID, "no more host calls")
 	b, err := os.ReadFile(filepath.Join(parent, "host-marker"))
 	if err != nil || strings.Count(string(b), "ran") != 2 {

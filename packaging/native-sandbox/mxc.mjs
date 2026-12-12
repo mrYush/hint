@@ -1,27 +1,13 @@
 // Only the trusted install directory contains this script and the native SDK.
 import { getPlatformSupport, spawn } from '@microsoft/mxc-sdk/v1'
-import { join } from 'node:path'
+import { offlineRequest } from './mxc-policy.mjs'
 
 async function run() {
   const [, , workspace, script] = process.argv
-  const support = getPlatformSupport()
-  if (!support.isSupported || !support.availableMethods.includes('processcontainer')) {
-    throw new Error('MXC ProcessContainer unavailable on this Windows build')
-  }
-  const system = join(process.env.SystemRoot, 'System32')
-  const shell = join(system, 'cmd.exe')
-  const request = {
-    containment: { type: 'processcontainer' },
-    command: '"' + shell + '" /D /S /C "' + script + '"',
-    workingDirectory: workspace,
-    filesystem: { readwritePaths: [workspace], readonlyPaths: [system] },
-    network: { egress: { default: 'deny' }, ingress: { default: 'deny', hostLoopback: 'deny' } },
-    inheritDefaultEnvironment: false,
-    environment: {
-      SystemRoot: process.env.SystemRoot, COMSPEC: shell, PATH: system,
-      USERPROFILE: workspace, LOCALAPPDATA: workspace, TEMP: workspace, TMP: workspace
-    },
-    timeoutMs: 600000
+  const request = offlineRequest(await getPlatformSupport(), process.env.SystemRoot, workspace, script)
+  if (!request) {
+    console.error('MXC ProcessContainer unavailable on this Windows build')
+    return 125
   }
   const child = await spawn(request)
   child.standardInput?.end()

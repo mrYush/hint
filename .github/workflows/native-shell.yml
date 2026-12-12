@@ -36,8 +36,12 @@ jobs:
         run: go test -count=1 -run 'Test(Mirror|NativeShellAcceptance|SandboxHostConsent|SandboxServerOwner|Bash_ExplicitSandbox)' ./cmd/hint ./internal/sandbox ./internal/tool/builtin
 
   seatbelt:
-    name: Seatbelt through an attached core
-    runs-on: macos-15
+    name: Seatbelt through an attached core (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -46,6 +50,8 @@ jobs:
           go-version-file: go.mod
       - name: Build and install the isolated supervisor
         run: |
+          sw_vers
+          uname -m
           rustup update stable --no-self-update
           cargo +stable build --release --manifest-path packaging/native-sandbox/seatbelt/Cargo.toml
           sudo install -d -m 755 /usr/local/libexec/hint-sandbox
@@ -64,13 +70,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: node --test packaging/native-sandbox/mxc-policy.test.mjs
       - run: ./packaging/native-sandbox/install-windows.ps1
       - name: Check that the SDK loads and refuses an unsupported system
         shell: pwsh
         run: |
           $base = Join-Path $env:ProgramFiles 'Hint\sandbox'
-          & "$base\node.exe" "$base\mxc.mjs" "$env:RUNNER_TEMP" "exit /b 0"
-          if ($LASTEXITCODE -ne 125) { throw 'Expected MXC refusal' }
+          $result = & "$base\node.exe" "$base\mxc.mjs" "$env:RUNNER_TEMP" "exit /b 0" 2>&1
+          if ($LASTEXITCODE -ne 125 -or "$result" -notmatch 'MXC ProcessContainer unavailable') {
+            throw "Expected an unsupported backend, got $result"
+          }
           exit 0
 
   # User-controlled pull requests must never select a privileged host.

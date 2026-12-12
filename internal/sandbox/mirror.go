@@ -22,6 +22,7 @@ import (
 
 const maxFiles = 100000
 const maxBytes = 2 << 30
+const workspaceStatus = "Shell network blocked. Filtered copy. Edits sync to the project without undo, even on failure. Deletions stay in the copy."
 
 type version struct {
 	Digest [sha256.Size]byte

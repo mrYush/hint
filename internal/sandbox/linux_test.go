@@ -15,12 +15,43 @@ import (
 	"time"
 
 	"github.com/mrYush/hint/internal/tool"
+	"golang.org/x/sys/unix"
 )
+
+func TestLandlockPolicy(t *testing.T) {
+	t.Parallel()
+	for _, abi := range []uintptr{1, 2, 3, 4, 5, 6, 9} {
+		p, size := landlockPolicy(abi)
+		if p.Handled_access_fs&unix.LANDLOCK_ACCESS_FS_WRITE_FILE == 0 ||
+			(p.Handled_access_fs&unix.LANDLOCK_ACCESS_FS_REFER != 0) != (abi >= 2) ||
+			(p.Handled_access_fs&unix.LANDLOCK_ACCESS_FS_TRUNCATE != 0) != (abi >= 3) {
+			t.Errorf("ABI %d: unexpected filesystem policy %+v", abi, p)
+		}
+		var network, scope uint64
+		want := uintptr(8)
+		if abi >= 4 {
+			network = unix.LANDLOCK_ACCESS_NET_BIND_TCP | unix.LANDLOCK_ACCESS_NET_CONNECT_TCP
+			want = 16
+		}
+		if abi >= 6 {
+			scope = unix.LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET | unix.LANDLOCK_SCOPE_SIGNAL
+			want = 24
+		}
+		if size != want || p.Handled_access_net != network || p.Scoped != scope {
+			t.Errorf("ABI %d: unexpected size %d or policy %+v", abi, size, p)
+		}
+	}
+}
 
 func TestBubblewrapFixture(t *testing.T) {
 	executable := os.Getenv("HINT_TEST_BWRAP")
 	if executable == "" {
 		t.Skip("set HINT_TEST_BWRAP to run the native Linux acceptance fixture")
+	}
+	status := Status()
+	t.Log(status)
+	if !strings.Contains(status, "Landlock ABI") || !strings.Contains(status, "without undo") {
+		t.Fatalf("expected kernel and publication details in sandbox status: %s", status)
 	}
 	parent := t.TempDir()
 	project := filepath.Join(parent, "project")

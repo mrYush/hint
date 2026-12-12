@@ -20,7 +20,7 @@ func windowsBackend() (string, error) {
 		return "", unavailable("cannot locate Program Files")
 	}
 	dir := filepath.Join(base, "Hint", "sandbox")
-	for _, name := range []string{"node.exe", "mxc.mjs", "node_modules/@microsoft/mxc-sdk/package.json"} {
+	for _, name := range []string{"node.exe", "mxc.mjs", "mxc-policy.mjs", "node_modules/@microsoft/mxc-sdk/package.json"} {
 		if i, e := os.Stat(filepath.Join(dir, name)); e != nil || !i.Mode().IsRegular() {
 			return "", unavailable("install the Hint MXC package for Windows 11")
 		}
@@ -33,7 +33,7 @@ func Status() string {
 	if _, err := windowsBackend(); err != nil {
 		return "Shell " + err.Error() + ". Docker VM unavailable."
 	}
-	return "Windows MXC installed. ProcessContainer, offline policy and filtered workspace checked at launch. Docker VM unavailable."
+	return "Windows MXC installed. ProcessContainer checked at launch. " + workspaceStatus + " Microsoft may receive MXC diagnostics. Docker VM unavailable."
 }
 
 func command(ctx context.Context, root tool.Root, script string) (*exec.Cmd, func() error, error) {

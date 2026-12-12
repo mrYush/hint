@@ -21,6 +21,7 @@ Keep that PR and its branch as a diagnostic baseline pending replacement qualifi
 - Linux starts [bubblewrap](https://github.com/containers/bubblewrap) with private namespaces, dropped capabilities, explicit read-only runtime paths and private scratch.
   A second invocation of the CGO-free binary applies no-new-privileges, [Landlock](https://docs.kernel.org/userspace-api/landlock.html) and a seccomp filter on the OS thread that replaces itself with the shell.
   ABI 1 supplies basic write controls, ABI 2 adds cross-directory references and ABI 3 adds truncation.
+  ABI 4 adds TCP bind and connect restrictions, and ABI 6 scopes signals and abstract Unix sockets.
   Mount permissions remain mandatory on every ABI.
 - macOS uses the [procage Seatbelt backend](https://hupe1980.github.io/procage/docs/macos/) in a standalone helper with the agent workspace v3 profile.
   A pipe from the core controls lifetime even when a session disconnects.
@@ -28,6 +29,7 @@ Keep that PR and its branch as a diagnostic baseline pending replacement qualifi
   Private OS interfaces and process discovery remain compatibility risks.
 - Windows runs the [MXC SDK](https://github.com/microsoft/mxc) with explicit ProcessContainer selection, using a kill-on-close Job Object around the packaged runtime.
   Check [Windows capabilities](https://github.com/microsoft/mxc/blob/main/docs/backends/process-container/os-version-support.md) before launching.
+  Validate the request separately from the SDK and distinguish an unsupported backend from a broken installation.
   Reject unavailable support instead of switching automatically to AppContainer, a restricted token, WSL or a host command.
   MXC Windows builds can send required diagnostic events independently of workload networking.
   Review [telemetry](https://github.com/microsoft/mxc/blob/main/docs/telemetry.md) before distribution.
@@ -50,6 +52,7 @@ The process still needs its OS sandbox even on a filtered copy.
 
 ## Qualification
 
+Run native Linux amd64 and arm64 jobs and the Seatbelt supervisor on both macOS 15 and 26.
 Require a compiler and child process, private and late-created files, host connection denial, bidirectional editor exchange after an earlier missing lookup, a failed command with published edits, and detached-child cleanup.
 Exercise a missing backend independently of the positive job.
 Repeat cancellation tests with a timeout and core failure, and measure startup, repeated scans, memory, I/O and latency on representative repositories.

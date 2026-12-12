@@ -103,6 +103,9 @@ func (c *conn) sessionSandbox(req request) {
 			out.Token = g.token
 			out.Text = hostPreviewText(g.path, g.command)
 		}
+		if g := c.shellOnce; g != nil && g.session == p.SessionID && time.Now().Before(g.expires) && g.verify() == nil {
+			out.Text = hostAuthorizedText(g)
+		}
 	case "on":
 		c.resetShell()
 	case "host", "preview", "confirm":
@@ -138,7 +141,7 @@ func (c *conn) sessionSandbox(req request) {
 				return
 			}
 			c.shellOnce = g
-			out.Text = "One exact host command is authorized for the next turn on this connection."
+			out.Text = hostAuthorizedText(g)
 		}
 	default:
 		_ = c.writeError(req.ID, errCode(CodeInvalidParams, "unknown sandbox action"))
@@ -146,12 +149,17 @@ func (c *conn) sessionSandbox(req request) {
 	}
 	out.Host = c.hostSession == p.SessionID
 	if out.Text == "" {
-		out.Text = sess.ShellBackend()
 		if out.Host {
-			out.Text = "HOST: shell commands execute with your OS permissions on the core host. " + out.Text
+			out.Text = "HOST: shell commands run with your OS permissions on the core host. They can access your files, credentials and network. Use /sandbox on to restore isolation."
+		} else {
+			out.Text = sess.ShellBackend()
 		}
 	}
 	_ = c.writeResult(req.ID, out)
+}
+
+func hostAuthorizedText(g *shellGrant) string {
+	return fmt.Sprintf("One exact HOST command is authorized for the next turn on this connection in %q until %s. Use /sandbox on to revoke it.\n%s", g.path, g.expires.UTC().Format(time.RFC3339), g.command)
 }
 
 func hostPreviewText(path, command string) string {

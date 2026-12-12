@@ -65,16 +65,20 @@ func restrict() error {
 	return nil
 }
 
-// Landlock supplements the read-only mount table. Only rights supported by
-// this ABI are requested. ABI 1 is sufficient because bwrap enforces mounts.
-func lockWrites() (err error) {
+func landlockABI() (uintptr, error) {
 	abi, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, 0, 0, unix.LANDLOCK_CREATE_RULESET_VERSION)
 	if errno != 0 {
-		return errno
+		return 0, fmt.Errorf("kernel Landlock unavailable: %w", errno)
 	}
 	if abi < 1 {
-		return errors.New("kernel must support Landlock ABI 1")
+		return 0, errors.New("kernel must support Landlock ABI 1")
 	}
+	return abi, nil
+}
+
+// Keep the ruleset compatible with older kernels and never relax the namespace
+// or seccomp policy when the kernel lacks newer Landlock restrictions.
+func landlockPolicy(abi uintptr) (unix.LandlockRulesetAttr, uintptr) {
 	rights := uint64(unix.LANDLOCK_ACCESS_FS_WRITE_FILE | unix.LANDLOCK_ACCESS_FS_REMOVE_DIR | unix.LANDLOCK_ACCESS_FS_REMOVE_FILE | unix.LANDLOCK_ACCESS_FS_MAKE_REG | unix.LANDLOCK_ACCESS_FS_MAKE_DIR | unix.LANDLOCK_ACCESS_FS_MAKE_SYM | unix.LANDLOCK_ACCESS_FS_MAKE_FIFO | unix.LANDLOCK_ACCESS_FS_MAKE_SOCK | unix.LANDLOCK_ACCESS_FS_MAKE_BLOCK | unix.LANDLOCK_ACCESS_FS_MAKE_CHAR)
 	if abi >= 2 {
 		rights |= unix.LANDLOCK_ACCESS_FS_REFER
@@ -82,7 +86,27 @@ func lockWrites() (err error) {
 	if abi >= 3 {
 		rights |= unix.LANDLOCK_ACCESS_FS_TRUNCATE
 	}
-	fd, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&rights)), unsafe.Sizeof(rights), 0)
+	attr := unix.LandlockRulesetAttr{Handled_access_fs: rights}
+	size := unsafe.Offsetof(attr.Handled_access_net)
+	if abi >= 4 {
+		attr.Handled_access_net = unix.LANDLOCK_ACCESS_NET_BIND_TCP | unix.LANDLOCK_ACCESS_NET_CONNECT_TCP
+		size = unsafe.Offsetof(attr.Scoped)
+	}
+	if abi >= 6 {
+		attr.Scoped = unix.LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET | unix.LANDLOCK_SCOPE_SIGNAL
+		size = unsafe.Offsetof(attr.Quiet_access_fs)
+	}
+	return attr, size
+}
+
+// Recheck the ABI inside the namespace before applying the ruleset.
+func lockWrites() (err error) {
+	abi, err := landlockABI()
+	if err != nil {
+		return err
+	}
+	policy, size := landlockPolicy(abi)
+	fd, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&policy)), size, 0)
 	if errno != 0 {
 		return errno
 	}
@@ -92,7 +116,7 @@ func lockWrites() (err error) {
 		if e != nil {
 			return e
 		}
-		mask := rights
+		mask := policy.Handled_access_fs
 		if path == "/dev/null" {
 			mask &= unix.LANDLOCK_ACCESS_FS_WRITE_FILE | unix.LANDLOCK_ACCESS_FS_TRUNCATE
 		}

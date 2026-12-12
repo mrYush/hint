@@ -20,7 +20,7 @@ func Status() string {
 	if _, err := exec.LookPath(supervisor); err != nil {
 		return "Shell sandbox unavailable: install the Hint Seatbelt helper. Docker VM unavailable."
 	}
-	return "macOS Seatbelt helper installed. Offline filtered workspace checked at launch. Docker VM unavailable."
+	return "macOS Seatbelt helper installed. Policy checked at launch. " + workspaceStatus + " Docker VM unavailable."
 }
 
 func command(ctx context.Context, root tool.Root, script string) (*exec.Cmd, func() error, error) {

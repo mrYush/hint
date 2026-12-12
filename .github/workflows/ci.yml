@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-22.04-arm]
+        os: [ubuntu-22.04, ubuntu-22.04-arm, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
@@ -77,7 +77,10 @@ jobs:
           HINT_TEST_BWRAP: /usr/bin/bwrap
           HINT_TEST_CORE_SANDBOX: "1"
           HINT_TEST_NATIVE_SHELL: required
-        run: go test -race -count=1 -run 'Test(Bubblewrap|Mirror|NativeShellAcceptance|NativeSandboxThroughAttachedClient|SandboxHostConsent)' ./internal/sandbox ./cmd/hint
+        run: |
+          uname -r -m
+          /usr/bin/bwrap --version
+          go test -v -race -count=1 -run 'Test(Bubblewrap|Landlock|Mirror|NativeShellAcceptance|NativeSandboxThroughAttachedClient|SandboxHostConsent)' ./internal/sandbox ./cmd/hint
 
   mobile-boundary:
     name: Exclude desktop launchers from mobile cores

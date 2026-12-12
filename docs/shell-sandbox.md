@@ -24,6 +24,8 @@ Ordinary commands do not require a filesystem driver, a virtualization service o
 
 `hint sandbox status` checks prerequisites.
 A positive prerequisite check still requires the OS to accept the policy at launch.
+Linux reports the Landlock ABI before it prepares a workspace.
+On Windows, shell network denial does not disable [Microsoft's MXC diagnostic events](https://github.com/microsoft/mxc/blob/main/docs/telemetry.md) on eligible systems.
 An unsupported backend must not run a command as an ordinary host process.
 Use [the qualification plan](plan/shell-sandbox-redesign.md) to review exactly what is being tested.
 
@@ -91,7 +93,8 @@ A failed sandboxed command is never repeated automatically.
 | `hint --host-shell -p '…'` | Explicitly request host execution for an unattended invocation. |
 | `hint serve --allow-host-shell` | Permit authenticated clients to request host execution on this server. |
 
-Reading `/sandbox status` repeats the pending preview on its originating connection.
+Reading `/sandbox status` repeats a pending preview on its originating connection.
+After confirmation it shows the exact one-use command, its directory and the expiry in UTC until the next turn or revocation.
 A host command can start services or detached work that continues after the foreground shell exits.
 Use the isolated runtime for a job whose descendants must end with the call.
 

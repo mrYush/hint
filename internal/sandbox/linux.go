@@ -5,6 +5,7 @@ package sandbox
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
@@ -24,6 +25,9 @@ func bubblewrap(ctx context.Context, executable string, root tool.Root, script s
 	}
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return nil, nil, unavailable("unsupported seccomp architecture")
+	}
+	if _, err := landlockABI(); err != nil {
+		return nil, nil, unavailable(err.Error())
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -61,5 +65,9 @@ func Status() string {
 	if _, err := exec.LookPath("/usr/bin/bwrap"); err != nil {
 		return "Shell sandbox unavailable: install bubblewrap on the core host. " + docker
 	}
-	return "Linux bubblewrap, seccomp and Landlock. Offline filtered workspace. Kernel support checked at launch. " + docker
+	abi, err := landlockABI()
+	if err != nil {
+		return "Shell sandbox unavailable: " + err.Error() + ". " + docker
+	}
+	return fmt.Sprintf("Linux bubblewrap and Landlock ABI %d detected. Namespaces and seccomp checked at launch. %s %s", abi, workspaceStatus, docker)
 }
