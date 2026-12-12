@@ -24,7 +24,8 @@ Ordinary commands do not require a filesystem driver, a virtualization service o
 
 `hint sandbox status` checks prerequisites.
 A positive prerequisite check still requires the OS to accept the policy at launch.
-Linux reports the Landlock ABI before it prepares a workspace.
+Linux checks namespace creation, Landlock and seccomp against an empty directory before it prepares a workspace.
+If the kernel refuses the check on Ubuntu, ask the administrator to verify the [distribution bubblewrap profile](../packaging/native-sandbox/README.md#linux).
 On Windows, shell network denial does not disable [Microsoft's MXC diagnostic events](https://github.com/microsoft/mxc/blob/main/docs/telemetry.md) on eligible systems.
 An unsupported backend must not run a command as an ordinary host process.
 Use [the qualification plan](plan/shell-sandbox-redesign.md) to review exactly what is being tested.

@@ -72,6 +72,11 @@ jobs:
           go-version-file: go.mod
       - name: Install native shell dependencies
         run: sudo apt-get update -q && sudo apt-get install -y -q bubblewrap gcc
+      - name: Load Ubuntu's packaged AppArmor profile for bubblewrap
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          sudo apt-get install -y -q apparmor-profiles apparmor-utils
+          sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
       - name: Exercise the kernel backend and attached client
         env:
           HINT_TEST_BWRAP: /usr/bin/bwrap

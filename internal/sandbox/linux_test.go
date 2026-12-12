@@ -43,6 +43,17 @@ func TestLandlockPolicy(t *testing.T) {
 	}
 }
 
+func TestBubblewrapRefusesUnverifiedPolicy(t *testing.T) {
+	t.Parallel()
+	// A zero exit status alone is not evidence that the kernel stage ran.
+	for _, path := range []string{"/usr/bin/true", filepath.Join(t.TempDir(), "missing")} {
+		cmd, cleanup, err := bubblewrap(t.Context(), path, tool.Root{}, "exit 0")
+		if err == nil || cmd != nil || cleanup != nil || !strings.Contains(err.Error(), "command did not start") {
+			t.Fatalf("unexpected result for %q: %v", path, err)
+		}
+	}
+}
+
 func TestBubblewrapFixture(t *testing.T) {
 	executable := os.Getenv("HINT_TEST_BWRAP")
 	if executable == "" {

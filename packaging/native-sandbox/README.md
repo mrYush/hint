@@ -11,6 +11,11 @@ They do not require changing boot security or installing a filesystem driver.
 Install the distribution bubblewrap package at `/usr/bin/bwrap`.
 The kernel must allow unprivileged user namespaces, seccomp and Landlock.
 The executable includes the second-stage policy loader.
+On [Ubuntu 24.04](https://documentation.ubuntu.com/release-notes/24.04/), the default AppArmor policy can prevent bubblewrap from configuring the private network namespace.
+An administrator can review and enable the distribution's [bwrap-userns-restrict](https://packages.ubuntu.com/noble-updates/all/apparmor-profiles/filelist) profile from the updated apparmor-profiles package.
+The [Ubuntu CI job](../../.github/workflows/ci.yml) loads that profile only on the disposable runner.
+Keep system-wide namespace restrictions enabled.
+Run `hint sandbox status` as the intended user to exercise the kernel policy before granting a project.
 
 ## macOS
 

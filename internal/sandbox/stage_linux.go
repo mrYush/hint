@@ -15,13 +15,23 @@ import (
 // This entry point runs only after bwrap has populated a private mount and
 // network namespace. The stage can only reduce the caller's privileges.
 func init() {
-	if len(os.Args) != 4 || os.Args[0] != "/hint-stage" || os.Args[1] != "--hint-linux-stage" {
+	if os.Args[0] != "/hint-stage" {
+		return
+	}
+	probe := len(os.Args) == 2 && os.Args[1] == "--hint-linux-probe"
+	if !probe && (len(os.Args) != 4 || os.Args[1] != "--hint-linux-stage") {
 		return
 	}
 	runtime.LockOSThread()
 	if err := restrict(); err != nil {
 		fmt.Fprintln(os.Stderr, unavailable("Linux kernel policy: "+err.Error()))
 		os.Exit(125)
+	}
+	if probe {
+		if _, err := os.Stdout.WriteString("policy-ready"); err != nil {
+			os.Exit(125)
+		}
+		os.Exit(0)
 	}
 	if err := unix.Exec(os.Args[2], []string{os.Args[2], "-c", os.Args[3]}, os.Environ()); err != nil {
 		fmt.Fprintln(os.Stderr, unavailable(err.Error()))
