@@ -399,7 +399,7 @@ The restart and Git-index acceptance test lives in [rpcundo_test.go](../../cmd/h
 
 ### WP2.14 — Shell sandbox
 
-**Branch:** `dev/wp2.14-shell-sandbox`
+**Branch:** `dev/wp2.14-native-sandbox`
 
 Implementation issue: [#142](https://github.com/mrYush/hint/issues/142).
 
@@ -408,14 +408,50 @@ This is the sandbox prerequisite recorded in [WP1.7](phase-1-core-service-tui.md
 The existing execute prompt, environment filtering, timeout and process-tree cancellation remain part of the command path. [Shell tool](../../internal/tool/builtin/bash.go)
 Claude Code documents separate filesystem and network controls alongside command approval. [Sandboxed shell](https://code.claude.com/docs/en/sandboxing)
 
+#### Decision on 2026-12-12
+
+Replace the mandatory filesystem drivers from [PR #150](https://github.com/mrYush/hint/pull/150) with native process isolation and a per-command, filtered workspace managed by the core.
+Keep #150 and its branch as a reference until the replacement passes the native acceptance gates.
+
+The macOS FSKit test retained a negative lookup after the editor created a file.
+The alternative kernel extension requires approval and a restart.
+In the [desktop run](https://github.com/mrYush/hint/actions/runs/48868680538), Windows failed to start a child even on NTFS alone.
+Removing WinFsp cannot qualify Windows by itself.
+
+- Linux uses bubblewrap namespaces, seccomp and ABI-aware Landlock write restrictions.
+- macOS uses a packaged Seatbelt supervisor that owns the command lifetime.
+- Windows targets MXC ProcessContainer with a Job Object on compatible Windows 11 hosts.
+  Keep AppContainer as a separate evaluation, with no automatic downgrade.
+- Keep the existing Linux KVM Docker workload distinct from ordinary shell execution.
+
+A writable host directory would expose nested private files.
+The first implementation synchronizes allowed regular files in both directions and checks the current workspace grant before publishing.
+Test editor updates after a missing lookup, conflicting edits, failed commands and cancellation.
+Record synchronization latency, deletion semantics and supported filesystem restrictions before release.
+The design is experimental until verified on the target operating systems.
+
+#### Delivery gates
+
+- [x] Record the [platform decision, rejected alternatives and evidence](shell-sandbox-redesign.md).
+- [x] Implement the core-managed workspace exchange and explicit host consent scoped to the RPC session and connection.
+- [ ] Qualify the packaged helpers without manual per-project ACL changes or system extensions.
+- [ ] Verify new private files, aliases, concurrent edits, grant changes and bidirectional visibility under the native policy.
 - [ ] Compare Linux backends on desktop and Raspberry Pi, evaluate a macOS backend and Windows AppContainer, and record enforcement capabilities, runtime dependencies and unsupported configurations per platform. [bubblewrap](https://github.com/containers/bubblewrap) · [Landlock](https://docs.kernel.org/userspace-api/landlock.html) · [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation)
 - [ ] Derive the policy from trusted core settings and current workspace grants, with explicit readable inputs, writable roots, private scratch space and network access disabled by default.
 - [ ] Protect credentials, Hint state and file-undo snapshots from the shell, and keep the same boundary for child processes in every permission mode.
 - [ ] Expose the effective policy and backend status to the user, and refuse to start a sandboxed command if the required restrictions cannot be enforced.
 - [ ] Support Docker builds and runs inside the sandbox on at least one documented platform, alongside ordinary compilers, test runners and shell utilities.
-- [ ] Evaluate a dedicated rootless engine or an isolated VM for Docker workloads, and keep the host Docker socket and credentials inaccessible.
+- [x] Evaluate a dedicated rootless engine or an isolated VM for Docker workloads, and keep the host Docker socket and credentials inaccessible.
 - [ ] Apply workspace, network and lifetime restrictions to image builds and running containers, including work that outlives the Docker CLI process.
 - [ ] Exercise the actual backend on every platform advertised as supported, including child processes, cancellation and a missing or disabled backend, while retaining the CGO-free core builds.
+
+The earlier Linux FUSE and KVM results on #150 are historical controls.
+Repeat them after changing the filesystem boundary.
+The [user guide](../shell-sandbox.md) lists the limits of polling and file publication.
+Run the [ordinary CI jobs](../../.github/workflows/ci.yml) and [desktop and guest checks](../../.github/workflows/native-shell.yml) before declaring support.
+A required backend that cannot start fails its job.
+Keep local delegation isolated even if the parent has a host grant.
+Outbound network support remains separate and must require trusted core settings.
 
 Acceptance: a shell and its child can build a local fixture inside the granted workspace.
 Both are denied access to a private test file, writes outside the grant and a network endpoint under the default policy.

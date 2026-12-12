@@ -13,7 +13,7 @@ import (
 // have been.
 func (a *app) tui(ctx context.Context) error {
 	out, err := tui.Run(ctx, tui.Options{
-		Client:        a.client,
+		Client: a.client, HostShell: a.hostShell,
 		SessionID:     a.sessionID,
 		Recorded:      a.recorded,
 		Ephemeral:     a.opts.session == sessionOff,

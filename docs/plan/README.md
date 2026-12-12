@@ -12,6 +12,7 @@ The Phase 0 and 1 files retain dated delivery decisions and follow-ups, includin
 
 | File | Contents |
 |---|---|
+| [Shell sandbox design](shell-sandbox-redesign.md) | WP2.14 native backends, file exchange, migration and qualification |
 | `why-hint.md` | Why the project is worth building: the claims it rests on, what they cost, and the conditions that would end it |
 | `architecture.md` | Core architecture, package layout, key interfaces, platform/provider matrices |
 | `subscription-access.md` | Design spike: how a subscription-gated model credential can be made useless outside the product (Q9, WP7.6) |

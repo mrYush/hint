@@ -22,6 +22,8 @@ import (
 // Options is what the shell needs from the process that starts it.
 type Options struct {
 	Client *rpc.Client
+	// HostShell identifies the initial session explicitly running on the core host.
+	HostShell bool
 	// SessionID is the session the shell continues. Empty with
 	// PickSession opens the session list first and attaches the pick.
 	SessionID string

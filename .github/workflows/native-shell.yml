@@ -1,0 +1,107 @@
+name: Native shell acceptance
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      windows11:
+        description: Run on a disposable Windows 11 MXC runner
+        type: boolean
+        default: false
+      docker_vm:
+        description: Run on a disposable KVM runner with the offline image
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  refusal:
+    name: Refuse without packaged helpers (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Require refusal and exercise file synchronization
+        env:
+          HINT_TEST_NATIVE_SHELL: unavailable
+        run: go test -count=1 -run 'Test(Mirror|NativeShellAcceptance|SandboxHostConsent|SandboxServerOwner|Bash_ExplicitSandbox)' ./cmd/hint ./internal/sandbox ./internal/tool/builtin
+
+  seatbelt:
+    name: Seatbelt through an attached core
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build and install the isolated supervisor
+        run: |
+          rustup update stable --no-self-update
+          cargo +stable build --release --manifest-path packaging/native-sandbox/seatbelt/Cargo.toml
+          sudo install -d -m 755 /usr/local/libexec/hint-sandbox
+          sudo install -m 755 packaging/native-sandbox/seatbelt/target/release/hint-seatbelt /usr/local/libexec/hint-sandbox/
+      - name: Require native execution and cancellation
+        env:
+          HINT_TEST_NATIVE_SHELL: required
+        run: go test -count=1 -timeout=4m -v -run 'Test(NativeShellAcceptance|SandboxHostConsent|Bash_ExplicitSandbox)' ./cmd/hint ./internal/tool/builtin
+
+  mxc-package:
+    name: Validate Windows MXC package
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: ./packaging/native-sandbox/install-windows.ps1
+      - name: Check that the SDK loads and refuses an unsupported system
+        shell: pwsh
+        run: |
+          $base = Join-Path $env:ProgramFiles 'Hint\sandbox'
+          & "$base\node.exe" "$base\mxc.mjs" "$env:RUNNER_TEMP" "exit /b 0"
+          if ($LASTEXITCODE -ne 125) { throw 'Expected MXC refusal' }
+          exit 0
+
+  # User-controlled pull requests must never select a privileged host.
+  mxc:
+    if: github.event_name == 'workflow_dispatch' && inputs.windows11
+    runs-on: [self-hosted, Windows, hint-mxc-disposable]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Require native ProcessContainer and process-tree cleanup
+        env:
+          HINT_TEST_NATIVE_SHELL: required
+        run: go test -count=1 -timeout=4m -v -run 'Test(NativeShellAcceptance|Mirror|SandboxHostConsent|Bash_ExplicitSandbox)' ./cmd/hint ./internal/sandbox ./internal/tool/builtin
+
+  docker:
+    if: github.event_name == 'workflow_dispatch' && inputs.docker_vm
+    runs-on: [self-hosted, Linux, hint-kvm-disposable]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Require offline guest build and detached container cancellation
+        env:
+          HINT_TEST_DOCKER_VM: '1'
+        run: go test -count=1 -timeout=12m -v -run '^TestDockerVM' ./internal/sandbox

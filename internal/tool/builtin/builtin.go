@@ -12,8 +12,9 @@ import (
 
 // options holds the knobs shared by every constructor in this package.
 type options struct {
-	limits tool.Limits
-	writer FileWriter
+	limits    tool.Limits
+	writer    FileWriter
+	hostShell hostMode
 	// rg is the ripgrep executable, or "" to use the pure-Go search.
 	rg    string
 	rgSet bool
@@ -68,6 +69,12 @@ func writeFailure(callID, name string, root tool.Root, abs string, err error) ag
 	}
 	return agentapi.ErrorResult(callID, name, pathError(root, abs, err))
 }
+
+// WithHostShell selects direct execution after an explicit core-owned host grant.
+func WithHostShell() Option { return func(o *options) { o.hostShell = hostSession } }
+
+// WithOneHostCommand selects execution under an exact, single-use host grant.
+func WithOneHostCommand() Option { return func(o *options) { o.hostShell = hostOnce } }
 
 // WithLimits overrides [tool.DefaultLimits] for the tools being built.
 func WithLimits(l tool.Limits) Option {

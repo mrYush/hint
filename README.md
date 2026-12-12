@@ -199,7 +199,8 @@ note pointing at `-p`.
 `hint` can edit files in the working directory and run shell commands.
 The `bash` tool uses bash (or sh as a fallback) on Linux and macOS, and `cmd.exe /D /S /C` on Windows.
 On Windows, write commands in `cmd.exe` syntax; POSIX shell syntax is not translated.
-Timeouts and cancellation terminate the command's process tree.
+Timeouts and cancellation stop the isolated job and its descendants.
+An explicitly authorized Unix host shell can start detached work that outlives its foreground timeout.
 Windows also terminates remaining background processes when the command finishes, so use a separate terminal for a persistent server.
 
 What it may do without asking is a per-run choice:
@@ -460,9 +461,12 @@ File tools open paths through `os.Root` within the authorized workspace and deny
 Project rules under `.hint/rules` remain readable.
 Hint masks known key strings in tool results before they reach the model, transcript or session file.
 
-An approved shell command runs with your OS permissions and can read files or query a secret store available to your account.
-Masking only covers recognized key values.
-OS-level confinement for shell and Docker processes is planned in [WP2.14](docs/plan/phase-2-memory-mcp.md#wp214--shell-sandbox).
+Native shell calls default to an experimental offline sandbox with a filtered project copy.
+Allowed edits synchronize in both directions with a delay, and deleting a file in the sandbox leaves the original in place.
+The agent can require isolation for an individual command even when you have authorized host execution for the session.
+Use `/sandbox` to inspect the core or explicitly authorize host execution for one command or the current connection and session.
+A host shell runs with your OS permissions and can access credentials available to your account.
+See [shell isolation](docs/shell-sandbox.md) for platform availability and Docker VM requirements.
 
 ### Models
 

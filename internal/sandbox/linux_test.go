@@ -1,0 +1,186 @@
+//go:build linux
+
+package sandbox
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mrYush/hint/internal/tool"
+)
+
+func TestBubblewrapFixture(t *testing.T) {
+	executable := os.Getenv("HINT_TEST_BWRAP")
+	if executable == "" {
+		t.Skip("set HINT_TEST_BWRAP to run the native Linux acceptance fixture")
+	}
+	parent := t.TempDir()
+	project := filepath.Join(parent, "project")
+	if err := os.Mkdir(project, 0700); err != nil {
+		t.Fatal(err)
+	}
+	root, err := tool.NewRoot(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := os.WriteFile(filepath.Join(project, "main.c"), []byte("int main(void) { return 0; }\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	root = root.Deny(filepath.Join(project, "secret"))
+	if err := os.WriteFile(filepath.Join(project, "secret"), []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := listener.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	port := listener.Addr().(*net.TCPAddr).Port
+	if err := os.WriteFile(filepath.Join(parent, "private.txt"), []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd, cleanup, err := bubblewrap(ctx, executable, root, fmt.Sprintf(`set -eu
+ test ! -r secret
+ test ! -r %q
+ if sh -c 'echo x > ../outside'; then exit 9; fi
+ if bash -c 'echo x >/dev/tcp/127.0.0.1/%d'; then exit 10; fi
+ test ! -d /run
+ test ! -r /etc/passwd
+ test ! -e /sys/class/net
+ sh -c 'test ! -r secret && cc main.c -o result'
+ ./result
+ echo success`, filepath.Join(parent, "private.txt"), port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.CombinedOutput()
+	err = errors.Join(err, cleanup())
+	if err != nil || !strings.Contains(string(out), "success") {
+		t.Fatalf("fixture: %v: %s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(parent, "outside")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("outside write", err)
+	}
+	if _, err := os.Stat(filepath.Join(project, "result")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBubblewrapCancelReapsDetachedChild(t *testing.T) {
+	executable := os.Getenv("HINT_TEST_BWRAP")
+	if executable == "" {
+		t.Skip("set HINT_TEST_BWRAP to run the native Linux acceptance fixture")
+	}
+	root, err := tool.NewRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd, cleanup, err := bubblewrap(ctx, executable, root, `setsid sh -c 'echo ready > started; sleep 1; echo survived > leaked' & wait`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := cleanup(); err != nil {
+			t.Error(err)
+		}
+	}()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(root.Dir(), "started")); err == nil {
+			break
+		}
+		if ctx.Err() != nil {
+			_ = cmd.Wait()
+			t.Fatal(ctx.Err())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("canceled job succeeded")
+	}
+	// A canceled exchange has stopped importing changes. Check the actual
+	// private directory before cleanup so cancellation cannot mask a survivor.
+	var jobDir string
+	for i, arg := range cmd.Args {
+		if arg == "--bind" && i+2 < len(cmd.Args) && cmd.Args[i+2] == "/workspace" {
+			jobDir = cmd.Args[i+1]
+			break
+		}
+	}
+	if jobDir == "" {
+		t.Fatal("missing job mount")
+	}
+	if _, err := os.Stat(filepath.Join(jobDir, "started")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	if _, err := os.Stat(filepath.Join(jobDir, "leaked")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("descendant survived", err)
+	}
+}
+
+func BenchmarkOfflineShell(b *testing.B) {
+	executable := os.Getenv("HINT_TEST_BWRAP")
+	if executable == "" {
+		b.Skip("set HINT_TEST_BWRAP to measure an actual backend")
+	}
+	root, err := tool.NewRoot(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() {
+		if err := root.Close(); err != nil {
+			b.Error(err)
+		}
+	}()
+	for _, mode := range []string{"host", "sandbox"} {
+		b.Run(mode, func(b *testing.B) {
+			for b.Loop() {
+				if mode == "host" {
+					cmd := exec.CommandContext(b.Context(), "/bin/bash", "-c", "true")
+					cmd.Dir = root.Dir()
+					if err := cmd.Run(); err != nil {
+						b.Fatal(err)
+					}
+					continue
+				}
+				cmd, cleanup, err := bubblewrap(b.Context(), executable, root, "true")
+				if err != nil {
+					b.Fatal(err)
+				}
+				if err := errors.Join(cmd.Run(), cleanup()); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

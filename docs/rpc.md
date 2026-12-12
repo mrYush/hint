@@ -36,7 +36,7 @@ Any other method before it is rejected.
 
 The server's startup directory is its immutable primary root.
 File tools use that root by default and can select other roots explicitly attached to the session through workspace administration.
-Shell commands retain the existing execute policy and are not an operating-system filesystem sandbox.
+Shell commands pass the execute permission check and then use the selected executor on the core host.
 
 `session.open` creates a session.
 With `{"ephemeral":true}` it is not written to disk: it has an id for the life of the server and nothing else (`hint --no-session`).
@@ -248,6 +248,21 @@ The turn ends with:
 
 `turn.cancel` with `{"turn_id":"<id>"}` cancels the context.
 The turn ends with `finish_reason` `canceled`.
+
+## Shell isolation
+
+`hello` advertises `shell_policy: true` for cores that implement explicit isolation.
+`core.sandbox` reports backend prerequisites without opening a session.
+Actual OS enforcement is checked at launch on the core host.
+`session.sandbox` takes `session_id` and an action of `status`, `on`, `host`, `preview` or `confirm`.
+A host preview accepts the exact `command` and optional workspace `repo`; its reply includes the core-selected directory and a one-use `token`.
+Confirm with that token on the same connection.
+While the preview is valid, `status` on that connection and session repeats its exact command, directory and token.
+Policy changes require an idle session.
+Responses carry `host` and human-readable `text`.
+Ordinary `permission.reply` decisions never switch the executor.
+A `bash` tool call with `runtime: "sandbox"` always requires native isolation, including on a connection with a host grant.
+See [shell isolation](shell-sandbox.md) for the operator controls and lifetime.
 
 ## Permissions
 

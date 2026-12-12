@@ -1,0 +1,8 @@
+[package]
+name = "hint-seatbelt"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+procage = "=0.8.0"
