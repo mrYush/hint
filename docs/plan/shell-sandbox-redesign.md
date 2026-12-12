@@ -59,3 +59,16 @@ Record runner version, filesystem and backend versions together with the test re
 A cross-build verifies portability only.
 Keep Windows 11 and KVM pending until their dispatch jobs succeed.
 Do not enable public outbound connections or delegated host execution through the shell policy.
+
+## Platform boundaries
+
+Go selects Linux source files for Android and Darwin files for iOS unless explicitly excluded.
+The [mobile guard](../../.github/workflows/ci.yml) checks the selected source set and cross-builds the relevant packages.
+Mobile builds refuse desktop shells, host grants and the Linux Docker launcher.
+[Phase 5](phase-5-mobile.md#wp55--store-compliance) keeps the core on the device and replaces shell actions with native file and intent tools.
+An Android isolated service or a bounded interpreter for shipped modules needs separate device qualification.
+Full remote builds would need a distinct authenticated, user-approved connection.
+
+Raspberry Pi OS or Debian on arm64 uses the Linux policy when all kernel checks pass.
+The CI arm64 runner does not qualify a Pi kernel or storage device.
+Repeat the native tests on Pi 4 and Pi 5 with real memory pressure, verify that GPIO and host services remain unavailable to shell commands, and measure workspace synchronization before claiming support.

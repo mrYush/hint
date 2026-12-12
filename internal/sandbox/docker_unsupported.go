@@ -1,11 +1,12 @@
-//go:build !linux
+//go:build !linux || android
 
 package sandbox
 
 import (
 	"context"
-	"github.com/mrYush/hint/internal/tool"
 	"io"
+
+	"github.com/mrYush/hint/internal/tool"
 )
 
 // Docker refuses to start workloads on a host without an isolated VM backend.

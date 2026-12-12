@@ -79,6 +79,27 @@ jobs:
           HINT_TEST_NATIVE_SHELL: required
         run: go test -race -count=1 -run 'Test(Bubblewrap|Mirror|NativeShellAcceptance|NativeSandboxThroughAttachedClient|SandboxHostConsent)' ./internal/sandbox ./cmd/hint
 
+  mobile-boundary:
+    name: Exclude desktop launchers from mobile cores
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Require only the unsupported shell and Docker backends
+        env:
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: |
+          for target in android ios; do
+            export GOOS="$target"
+            files=$(go list -f '{{join .GoFiles " "}}' ./internal/sandbox)
+            echo "$target $files"
+            test "$files" = "docker_unsupported.go sandbox.go unsupported.go"
+            go build ./internal/sandbox ./internal/tool/builtin
+          done
+
   windows-shell:
     name: Windows shell, process trees and file undo
     runs-on: windows-latest

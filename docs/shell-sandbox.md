@@ -19,6 +19,7 @@ Ordinary commands do not require a filesystem driver, a virtualization service o
 | Linux amd64 or arm64 | Distribution bubblewrap at `/usr/bin/bwrap`, unprivileged user namespaces, Landlock ABI 1 or later and seccomp | Require the namespace, compiler, RPC and detached-child tests on both architectures. |
 | macOS | [Hint Seatbelt supervisor](../packaging/native-sandbox/README.md) with procage 0.8.0 | Require an actual shell, build, editor exchange and detached-child cancellation on macOS. |
 | Windows 11 | [Packaged MXC runtime](../packaging/native-sandbox/README.md) with native ProcessContainer support and a kill-on-close Job Object | Require the same checks on an updated client OS. A hosted Windows Server refusal is separate evidence. |
+| Android and iOS | Desktop helpers excluded at build time | The mobile core cannot use a desktop host grant. |
 | Other hosts | No native implementation | The command fails before execution. |
 
 `hint sandbox status` checks prerequisites.

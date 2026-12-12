@@ -199,6 +199,10 @@ func (t *bash) Run(ctx context.Context, callID string, args json.RawMessage) (ag
 }
 
 func (t *bash) runNative(ctx context.Context, args bashArgs, stdout, stderr io.Writer) error {
+	// Even an explicit desktop host grant cannot enable an OS shell in a mobile embedding.
+	if runtime.GOOS == "android" || runtime.GOOS == "ios" {
+		return errors.New("shell unavailable on mobile devices")
+	}
 	var cmd *exec.Cmd
 	var cleanup func() error
 	var err error

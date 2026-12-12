@@ -1,10 +1,11 @@
-//go:build darwin || windows || linux
+//go:build (darwin && !ios) || windows || (linux && !android)
 
 package sandbox
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -263,4 +264,48 @@ func TestMirrorWatchRejectsUnauthorisedPublication(t *testing.T) {
 		t.Fatalf("expected a publication error: %v", err)
 	}
 	missing(t, r.Dir(), "core-data")
+}
+
+// BenchmarkMirror separates file exchange from shell startup and compiler time.
+// Use -benchtime=1x -count=3 on small boards to keep the workload bounded.
+func BenchmarkMirror(b *testing.B) {
+	for _, count := range []int{100, 1000, 5000} {
+		b.Run(fmt.Sprintf("%d-files", count), func(b *testing.B) {
+			r, err := tool.NewRoot(b.TempDir())
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer func() {
+				if err := r.Close(); err != nil {
+					b.Fatal(err)
+				}
+			}()
+			data := make([]byte, 4096)
+			for i := range count {
+				if err := os.WriteFile(filepath.Join(r.Dir(), fmt.Sprintf("file-%05d", i)), data, 0600); err != nil {
+					b.Fatal(err)
+				}
+			}
+			var prepare, refresh, cleanup time.Duration
+			for b.Loop() {
+				start := time.Now()
+				m, err := newMirror(b.Context(), r)
+				if err != nil {
+					b.Fatal(err)
+				}
+				prepare += time.Since(start)
+				start = time.Now()
+				err = m.sync()
+				refresh += time.Since(start)
+				start = time.Now()
+				if err = errors.Join(err, m.close()); err != nil {
+					b.Fatal(err)
+				}
+				cleanup += time.Since(start)
+			}
+			for name, duration := range map[string]time.Duration{"prepare": prepare, "unchanged": refresh, "cleanup": cleanup} {
+				b.ReportMetric(float64(duration.Microseconds())/float64(b.N)/1000, name+"-ms/op")
+			}
+		})
+	}
 }
