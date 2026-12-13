@@ -177,6 +177,12 @@ func (t *tree) readVersion(rel string, w io.Writer) (v version, size int64, err 
 	}
 	if err == nil {
 		after, checkErr := t.checkHandle(f, rel)
+		// The handle passed the initial checks. An editor or compiler may
+		// have replaced its name during the read. Discard these bytes and
+		// let the next scan check the new entry from scratch.
+		if onlyError(checkErr, errExcluded) || onlyError(checkErr, fs.ErrNotExist) {
+			return v, size, unstable(rel)
+		}
 		if checkErr != nil {
 			return v, size, checkErr
 		}

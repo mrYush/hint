@@ -55,7 +55,7 @@ A child can create temporary names in its private directory.
 The core rejects attempts to publish a protected path.
 If two sides edit the same file differently, the core reports a conflict and stops the command.
 The core defers a file that changes while it is being read, continues with other files and retries the busy file.
-If a producer renames a temporary file between scanning and copying, the core scans again to pick up the new name.
+If an editor or build tool renames or replaces a file between scanning and copying or during a read, the core discards the stale copy and scans again.
 At startup and completion it allows three retries before reporting an incomplete copy.
 When replacing an existing file, the core checks the displaced content and restores a conflicting editor save.
 If another save prevents restoration, keep the current file and compare it with the adjacent `.hint-recovery-*` file named in the error.
