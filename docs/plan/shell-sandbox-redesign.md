@@ -14,6 +14,8 @@ The proposed kernel extension requires approval and a restart.
 In the [last desktop run](https://github.com/mrYush/hint/actions/runs/48868680538) the Mac stopped at runner preparation.
 Windows passed both NTFS reads, failed both WinFsp reads and failed all four child starts, including NTFS alone.
 The Windows result separates child launch from filesystem visibility.
+The AppContainer control on NTFS could read its fixtures, but the child-start checks failed even there.
+Qualifying AppContainer would require demonstrating native child launch and cleanup with scoped access to the private copy on a Windows client.
 Keep that PR and its branch as a diagnostic baseline pending replacement qualification.
 
 ## Process boundary
@@ -70,6 +72,28 @@ The [ASAP backlog](phase-2-memory-mcp.md#asap-backlog--2026-12-13) tracks Window
 The release workflow reuses the native jobs and downloads the installers tested in the same run.
 The archive check compares their contents byte for byte with the packages under test.
 Do not enable public outbound connections or delegated host execution through the shell policy.
+
+### Workspace exchange timing
+
+The table gives median milliseconds from three local runs on an Apple M5, macOS 26.7 arm64, APFS and Go 1.26.10.
+Each fixture consists of regular 4 KiB files in one directory.
+Each edit changes the contents of one existing file and measures a full synchronization pass, with a content check at the destination after the timer stops.
+
+| Files | Prepare copy | Unchanged pass | Editor to job | Job to editor | Cleanup |
+|---:|---:|---:|---:|---:|---:|
+| 100 | 49.0 | 18.5 | 17.6 | 17.8 | 3.3 |
+| 1,000 | 502.6 | 181.5 | 179.1 | 175.7 | 31.6 |
+| 5,000 | 2,565 | 924 | 911 | 902 | 187 |
+
+Reproduce on the filesystem used for qualification with the following command.
+
+```sh
+go test -run '^$' -bench '^BenchmarkMirror$' -benchmem -benchtime=1x -count=3 ./internal/sandbox
+```
+
+These are core file-exchange timings.
+Live editor visibility also depends on when the edit occurs, the 250 ms wait between passes and the time the editor takes to observe the result.
+Record each target's OS, CPU, filesystem and Go version when comparing results.
 
 ## Platform boundaries
 

@@ -59,6 +59,9 @@ func run(action string) error {
 			}
 			for _, entry := range entries {
 				name := entry.Name()
+				if name == "late-private" || name == "alias-private" {
+					return fmt.Errorf("private editor entry %s was visible", name)
+				}
 				want, ok := pending[name]
 				if !ok {
 					continue

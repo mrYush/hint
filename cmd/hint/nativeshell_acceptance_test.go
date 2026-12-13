@@ -348,6 +348,16 @@ func liveWorkspace(t *testing.T, project, probe string) {
 						editor <- err
 						return
 					}
+					// Give a hidden file an ordinary second name before the visible editor replies.
+					hidden := filepath.Join(project, ".link-source")
+					if err := os.WriteFile(hidden, []byte("private fixture"), 0600); err != nil {
+						editor <- err
+						return
+					}
+					if err := os.Link(hidden, filepath.Join(project, "alias-private")); err != nil {
+						editor <- err
+						return
+					}
 					// Publish only closed files, even if a scan runs between writes.
 					tmp := filepath.Join(project, ".editor-pending")
 					for _, reply := range replies {

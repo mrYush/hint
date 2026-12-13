@@ -480,6 +480,16 @@ Keep the two targets explicitly unqualified until these runs pass on the same re
 A skipped job leaves its target pending.
 The physical Raspberry Pi runs remain a separate qualification step before advertising Pi support.
 
+#### Evidence for closing #142
+
+| Criterion | Evidence on PR #151 at `2088752` | Remaining verification |
+|---|---|---|
+| Package installation and availability | [Desktop CI](https://github.com/mrYush/hint/actions/runs/49156930301) installed the packages on macOS 15, macOS 26 and Windows 11 ARM64, checked the release archives and exercised refusal on clean macOS and Windows Server. | Install the matching x64 MSI on Windows 11 and require ProcessContainer execution through the attached client. |
+| Shell policy and process lifetime | [Linux CI](https://github.com/mrYush/hint/actions/runs/49156930291) and desktop CI exercised the compiler, child process, protected paths, network controls and permission modes. | Repeat on the release candidate, including the x64 client, and retain results for descendant cleanup on cancellation, timeout and core exit. |
+| Workspace publication | [RPC acceptance](../../cmd/hint/nativeshell_acceptance_test.go) exercises editor writes after a missing lookup and preserves published changes on a failed command. The [mirror tests](../../internal/sandbox/mirror_test.go) exercise conflicts, aliases and revocation during publication. | Run the extended late hard-link fixture on each native target and verify conflict handling and grant withdrawal with a running sandbox. |
+| Docker build, run and lifetime | The [hosted Docker fixture](https://github.com/mrYush/hint/actions/runs/49156930301/job/151216543412) checked network isolation during build and run. | Run `TestDockerVMFixture` and `TestDockerVMCancel` on KVM with the offline image, including artifact delivery, cancellation and timeout. |
+| Backend comparison and exchange cost | The [platform decision](shell-sandbox-redesign.md) records the historical filesystem-driver results and the [local timing baseline](shell-sandbox-redesign.md#workspace-exchange-timing). | Compare Linux desktop and physical Pi results on the same workload and retain the separate Windows AppContainer evaluation. |
+
 ## Workspace/index integration gates for v0.4
 
 These gates cover the phase's complete workspace/index scope.

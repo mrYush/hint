@@ -32,14 +32,14 @@ func testRoot(t *testing.T) tool.Root {
 	return r
 }
 
-func put(t *testing.T, dir, name, data string) {
+func put(t testing.TB, dir, name, data string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func checkFile(t *testing.T, dir, name, data string) {
+func checkFile(t testing.TB, dir, name, data string) {
 	t.Helper()
 	p := filepath.Join(dir, name)
 	got, err := os.ReadFile(p)
@@ -576,26 +576,55 @@ func BenchmarkMirror(b *testing.B) {
 					b.Fatal(err)
 				}
 			}
-			var prepare, refresh, cleanup time.Duration
-			for b.Loop() {
+			editorData := strings.Repeat("e", len(data))
+			jobData := strings.Repeat("j", len(data))
+			var prepare, refresh, editorEdit, jobEdit, cleanup time.Duration
+			run := func() {
 				start := time.Now()
 				m, err := newMirror(b.Context(), r)
 				if err != nil {
 					b.Fatal(err)
 				}
 				prepare += time.Since(start)
+				defer func() {
+					start := time.Now()
+					if err := m.close(); err != nil {
+						b.Error(err)
+					}
+					cleanup += time.Since(start)
+				}()
 				start = time.Now()
-				err = m.sync()
-				refresh += time.Since(start)
-				start = time.Now()
-				if err = errors.Join(err, m.close()); err != nil {
+				if err = m.sync(); err != nil {
 					b.Fatal(err)
 				}
-				cleanup += time.Since(start)
+				refresh += time.Since(start)
+				editorEdit += benchmarkMirrorEdit(b, m, r.Dir(), m.dir, editorData)
+				jobEdit += benchmarkMirrorEdit(b, m, m.dir, r.Dir(), jobData)
 			}
-			for name, duration := range map[string]time.Duration{"prepare": prepare, "unchanged": refresh, "cleanup": cleanup} {
+			for b.Loop() {
+				run()
+			}
+			for name, duration := range map[string]time.Duration{
+				"prepare": prepare, "unchanged": refresh, "editor-to-job": editorEdit,
+				"job-to-editor": jobEdit, "cleanup": cleanup,
+			} {
 				b.ReportMetric(float64(duration.Microseconds())/float64(b.N)/1000, name+"-ms/op")
 			}
 		})
 	}
+}
+
+// Measure a complete scan and publication, excluding the fixture write and verification.
+func benchmarkMirrorEdit(b *testing.B, m *mirror, source, destination, content string) time.Duration {
+	b.Helper()
+	const name = "file-00000"
+	put(b, source, name, content)
+	start := time.Now()
+	err := m.sync()
+	elapsed := time.Since(start)
+	if err != nil {
+		b.Fatal(err)
+	}
+	checkFile(b, destination, name, content)
+	return elapsed
 }

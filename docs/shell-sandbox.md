@@ -47,8 +47,9 @@ An offline process can return file contents as command output to the model.
 The current limit is 100,000 visible entries and 2 GiB per tree.
 A command may require additional temporary disk space.
 
-During the command a synchronization pass is requested every 250 ms.
+During the command the core waits 250 ms before the first synchronization pass and between completed passes.
 Scanning and hashing large trees can take longer.
+The [workspace timing table](plan/shell-sandbox-redesign.md#workspace-exchange-timing) shows the cost of publishing one changed file at three project sizes.
 The IDE can see new files while a command runs and a shell can see subsequent editor writes, even after an earlier missing lookup.
 This is polling, with no promise of instantaneous visibility or a consistent multi-file snapshot.
 A child can create temporary names in its private directory.
@@ -64,6 +65,8 @@ On Windows or filesystems without native exchange support, the original name can
 Open writers can still write to an older file after a rename.
 Use file tools for precise edits and undo.
 Deleting a file in the job does not delete the original.
+If the editor deletes a previously synchronized file while the job still has its copy, synchronization reports a conflict.
+Once a scan observes the file missing on both sides, a later creation at that name is treated as a new file.
 The destination of a rename may appear as an additional file.
 File ownership, extended attributes and ACLs are not synchronized.
 Directories and ordinary files are the supported exchange format.
