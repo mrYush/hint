@@ -46,7 +46,7 @@ test('initialize the profile selected by Windows before running the exact user c
   const job = offlineRequest(support, root, dir, input)
   const setup = job.command.slice(0, job.command.indexOf(input))
   for (const name of ['LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP']) {
-    assert.ok(setup.includes(`if not exist "%${name}%\\." (md "%${name}%" || exit /b 125)`))
+    assert.ok(setup.includes(`if /I not "%${name}%"=="%USERPROFILE%" if not exist "%${name}%" (md "%${name}%" || exit /b 125)`))
   }
   assert.ok(!setup.includes(dir))
   assert.ok(job.command.endsWith(' & ' + input + '"'))

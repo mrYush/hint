@@ -1,9 +1,10 @@
 import { win32 } from 'node:path'
 
 // PSEC may redirect these variables into a per-container profile after spawn.
-// Create the effective directories inside the container before the first tool runs.
+// The core already created USERPROFILE. Its parent is outside the grant, so
+// probing the grant root by name can fail even when writing inside it works.
 const prepareProfile = ['LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP'].map(name =>
-  `(if not exist "%${name}%\\." (md "%${name}%" || exit /b 125))`
+  `(if /I not "%${name}%"=="%USERPROFILE%" if not exist "%${name}%" (md "%${name}%" || exit /b 125))`
 ).join(' & ')
 
 // Return no request unless the SDK explicitly advertises ProcessContainer.
