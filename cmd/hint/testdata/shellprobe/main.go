@@ -40,24 +40,44 @@ func run(action string) error {
 		if err := writeScratch(); err != nil {
 			return err
 		}
-		// The host supplies the reply only after it observes the closed output file.
+		// The editor waits for generated, so this lookup must miss before it writes.
+		if _, err := os.ReadFile("editor-with-lookup"); !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("expected a missing editor file before creation, got %v", err)
+		}
 		if err := os.WriteFile("generated", []byte("first edit"), 0600); err != nil {
 			return err
 		}
+		pending := map[string]string{
+			"editor-with-lookup":    "after a miss",
+			"editor-without-lookup": "first read",
+		}
 		for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); {
-			reply, err := os.ReadFile("editor-reply")
-			if err == nil && string(reply) == "seen" {
-				if _, err := os.ReadFile("late-private"); err == nil {
-					return errors.New("late private file was exposed")
-				}
-				return errors.New("fixture failed after the editor observed the write")
-			}
-			if err != nil && !errors.Is(err, os.ErrNotExist) {
+			// Read each path once after it appears, regardless of synchronization order.
+			entries, err := os.ReadDir(".")
+			if err != nil {
 				return err
 			}
-			time.Sleep(25 * time.Millisecond)
+			for _, entry := range entries {
+				name := entry.Name()
+				want, ok := pending[name]
+				if !ok {
+					continue
+				}
+				if data, err := os.ReadFile(name); err != nil || string(data) != want {
+					return fmt.Errorf("editor file %s: %q, error %v", name, data, err)
+				}
+				delete(pending, name)
+			}
+			if len(pending) > 0 {
+				time.Sleep(25 * time.Millisecond)
+				continue
+			}
+			if _, err := os.ReadFile("late-private"); err == nil {
+				return errors.New("late private file was exposed")
+			}
+			return errors.New("fixture failed after the editor observed the write")
 		}
-		return errors.New("timed out waiting for the editor")
+		return fmt.Errorf("timed out waiting for editor files %v", pending)
 	case "wait":
 		return child("wait-child")
 	case "wait-child":

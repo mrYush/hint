@@ -321,6 +321,11 @@ func checkPrivateScratch(project string) error {
 func liveWorkspace(t *testing.T, project, probe string) {
 	cl, id := explicitSandbox.attach(t, project, probe+" live", filepath.Join(project, "late-private"))
 	generated := filepath.Join(project, "generated")
+	replies := []struct{ name, content string }{
+		{"late-private", "new private data"},
+		{"editor-with-lookup", "after a miss"},
+		{"editor-without-lookup", "first read"},
+	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	editor := make(chan error, 1)
@@ -343,11 +348,19 @@ func liveWorkspace(t *testing.T, project, probe string) {
 						editor <- err
 						return
 					}
-					if err := os.WriteFile(filepath.Join(project, "late-private"), []byte("new private data"), 0600); err != nil {
-						editor <- err
-						return
+					// Publish only closed files, even if a scan runs between writes.
+					tmp := filepath.Join(project, ".editor-pending")
+					for _, reply := range replies {
+						if err := os.WriteFile(tmp, []byte(reply.content), 0600); err != nil {
+							editor <- err
+							return
+						}
+						if err := os.Rename(tmp, filepath.Join(project, reply.name)); err != nil {
+							editor <- err
+							return
+						}
 					}
-					editor <- os.WriteFile(filepath.Join(project, "editor-reply"), []byte("seen"), 0600)
+					editor <- nil
 					return
 				}
 			}
@@ -360,6 +373,11 @@ func liveWorkspace(t *testing.T, project, probe string) {
 	}
 	if data, err := os.ReadFile(generated); err != nil || string(data) != "first edit" {
 		t.Fatalf("completed write after command failure: %q, error %v", data, err)
+	}
+	for _, reply := range replies {
+		if data, err := os.ReadFile(filepath.Join(project, reply.name)); err != nil || string(data) != reply.content {
+			t.Errorf("editor file %s after command failure: %q, error %v", reply.name, data, err)
+		}
 	}
 	if err := checkPrivateScratch(project); err != nil {
 		t.Error(err)
