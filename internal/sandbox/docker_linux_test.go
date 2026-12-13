@@ -163,13 +163,17 @@ func TestDockerVMFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	root = root.Deny(private)
-	recipe := `FROM busybox:hint-fixture
-COPY . /input/
-RUN test -f /input/Dockerfile && test ! -e /input/private && test ! -e /run/docker.sock && test ! -e /root/.docker/config.json
-`
-	err = os.WriteFile(filepath.Join(root.Dir(), "Dockerfile"), []byte(recipe), 0600)
+	recipe, err := os.ReadFile("testdata/dockerprobe/Dockerfile")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root.Dir(), "Dockerfile"), recipe, 0600); err != nil {
+		t.Fatal(err)
+	}
+	build := exec.CommandContext(t.Context(), "go", "build", "-buildvcs=false", "-o", filepath.Join(root.Dir(), "probe"), "./testdata/dockerprobe")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0")
+	if output, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build Docker probe: %v: %s", err, output)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
@@ -177,14 +181,14 @@ RUN test -f /input/Dockerfile && test ! -e /input/private && test ! -e /run/dock
 	command := `set -eu
  test ! -e private
  awk 'NR > 1 && $2 == "00000000" { exit 1 }' /proc/net/route
- docker build --pull=false --network=none -t hint-fixture .
- docker run --rm --network=none hint-fixture sh -ec 'test ! -e /input/private; test ! -e /run/docker.sock; echo verified' > "$HINT_ARTIFACTS/result"`
+ docker build --pull=false --no-cache --network=none --build-arg BASE=busybox:hint-fixture -t hint-fixture .
+ docker run --pull=never --rm --network=none hint-fixture > "$HINT_ARTIFACTS/result"`
 	code, err := Docker(ctx, root, command, &out, &diagnostic)
 	if err != nil || code != 0 {
 		t.Fatalf("VM: %v exit %d: %s %s", err, code, out.String(), diagnostic.String())
 	}
 	result, err := os.ReadFile(filepath.Join(root.Dir(), "hint-artifacts", "result"))
-	if err != nil || string(result) != "verified\n" {
+	if err != nil || string(result) != "run verified\n" {
 		t.Fatalf("export %q: %v", result, err)
 	}
 }

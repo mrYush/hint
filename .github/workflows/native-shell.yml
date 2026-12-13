@@ -208,6 +208,43 @@ jobs:
             dpkg-deb --field dist/hint_*_linux_${arch}.deb Depends | grep -w bubblewrap
           done
 
+  # Exercise the same probe as the offline VM on a disposable hosted runner.
+  # Only the manual KVM job below exercises Hint's VM and artifact transport.
+  docker-network:
+    name: Docker network isolation during build and run (hosted Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Prepare a standalone probe and a minimal build context
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          go test -count=1 ./internal/sandbox/testdata/dockerprobe
+          mkdir "$RUNNER_TEMP/docker-context"
+          cp internal/sandbox/testdata/dockerprobe/Dockerfile "$RUNNER_TEMP/docker-context/"
+          go build -buildvcs=false -o "$RUNNER_TEMP/docker-context/probe" ./internal/sandbox/testdata/dockerprobe
+      - name: Require only loopback inside Dockerfile RUN
+        run: docker build --pull=false --no-cache --network=none --progress=plain -t hint-network-test "$RUNNER_TEMP/docker-context"
+      - name: Require only loopback inside the running container
+        run: |
+          result=$(docker run --rm --pull=never --network=none hint-network-test)
+          test "$result" = 'run verified'
+      - name: Confirm the probe rejects an extra interface
+        run: |
+          docker network create --internal hint-internal
+          trap 'docker network rm hint-internal' EXIT
+          if docker run --rm --pull=never --network=hint-internal hint-network-test >"$RUNNER_TEMP/control.log" 2>&1; then
+            echo 'The probe accepted an additional network interface' >&2
+            exit 1
+          fi
+          grep -Fx 'run: expected only the loopback interface' "$RUNNER_TEMP/control.log"
+
   # User-controlled pull requests must never select a privileged self-hosted runner.
   mxc:
     needs: windows-package
@@ -252,7 +289,7 @@ jobs:
           go-version-file: go.mod
       - name: Require native KVM on x64
         run: test "$(uname -m)" = x86_64 && test "$(go env GOARCH)" = amd64 && test -w /dev/kvm
-      - name: Require offline guest build and detached container cancellation
+      - name: Verify guest, build and container networking, artifacts and cancellation
         env:
           HINT_TEST_DOCKER_VM: '1'
         run: go test -count=1 -timeout=12m -v -run '^TestDockerVM' ./internal/sandbox

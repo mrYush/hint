@@ -38,7 +38,17 @@ An interrupted job discards its temporary exports.
 {"runtime":"docker","command":"docker build --pull=false --network=none -t fixture . && docker run --rm --network=none fixture > \"$HINT_ARTIFACTS/report.txt\"","timeout":180}
 ```
 
+## Network checks and VM acceptance
+
+The [hosted Docker job](../../.github/workflows/native-shell.yml) runs on GitHub's Ubuntu runner for each pull request.
+It builds a static [probe](../../internal/sandbox/testdata/dockerprobe/main.go) and copies only the executable and Dockerfile into a scratch image.
+The uncached Dockerfile `RUN` step and the running container each require exactly one loopback interface named `lo`.
+The container also checks the success marker written during the build.
+A control run on an internal Docker network must reject the extra interface.
+These checks send no network requests and require no image pull.
+
 With a prepared image, run `HINT_TEST_DOCKER_VM=1 go test -count=1 -run TestDockerVM ./internal/sandbox`.
+The manual KVM job checks the guest's default route separately, then runs the same Dockerfile and probe with the preloaded BusyBox base inside the guest.
 The fixtures exercise a build from a filtered context, a container run, artifact import and both cancellation and timeout after starting a detached container.
 The lifetime checks require the original QEMU process to be reaped and the workspace to contain no partial exports.
 A separate unit test interrupts publication during path validation, including the last path before the final rename.
