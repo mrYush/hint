@@ -9,7 +9,12 @@ $ErrorActionPreference = 'Stop'
 if ([bool]$SigningThumbprint -ne [bool]$TimestampUrl) {
     throw 'Signing requires both a certificate thumbprint and an RFC 3161 timestamp service'
 }
-$runtime = (Get-Command node.exe -CommandType Application).Source
+# Hosted runners have both setup-node and a preinstalled Node on PATH.
+# Ask the active runtime for its own path so the MSI contains that exact binary.
+$runtime = node.exe -p process.execPath
+if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $runtime -PathType Leaf)) {
+    throw 'Cannot locate the active Node runtime'
+}
 $arch = & $runtime -p process.arch
 if ($arch -notin 'x64', 'arm64') { throw 'Expected native Windows x64 or ARM64 Node' }
 $stage = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid()))

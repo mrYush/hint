@@ -17,7 +17,7 @@ cargo build --locked --release --manifest-path "$manifest" \
   --target aarch64-apple-darwin --target x86_64-apple-darwin
 lipo -create "$CARGO_TARGET_DIR/"{aarch64,x86_64}"-apple-darwin/release/hint-seatbelt" \
   -output "$stage/root/hint-seatbelt"
-for arch in arm64 x86_64; do lipo -verify_arch "$arch" "$stage/root/hint-seatbelt"; done
+for arch in arm64 x86_64; do lipo "$stage/root/hint-seatbelt" -verify_arch "$arch"; done
 
 # Preserve notices from the exact crates used for this build.
 cargo metadata --locked --format-version 1 --manifest-path "$manifest" | python3 -c '
