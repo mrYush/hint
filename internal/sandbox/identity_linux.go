@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 const safeOpenFlags = syscall.O_NONBLOCK | syscall.O_NOFOLLOW
@@ -19,4 +21,8 @@ func identity(f *os.File) (name string, volume uint64, singleLink bool, err erro
 	}
 	name, err = os.Readlink(fmt.Sprintf("/proc/self/fd/%d", f.Fd()))
 	return name, st.Dev, st.Nlink == 1, err
+}
+
+func swapNames(fd uintptr, a, b string) error {
+	return unix.Renameat2(int(fd), a, int(fd), b, unix.RENAME_EXCHANGE)
 }

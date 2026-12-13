@@ -333,7 +333,6 @@ func (c *conn) sessionList(req request) {
 }
 
 func (c *conn) sessionOpen(req request) {
-	c.resetShell()
 	var opts OpenOptions
 	if err := unmarshalParams(req.Params, &opts); err != nil {
 		_ = c.writeError(req.ID, errCode(CodeInvalidParams, "%v", err))
@@ -345,18 +344,17 @@ func (c *conn) sessionOpen(req request) {
 		return
 	}
 	sess = c.srv.hold(sess)
-	_ = c.writeResult(req.ID, sessionView(sess))
+	c.sessionSelected(req, sess)
 }
 
 func (c *conn) sessionAttach(req request) {
-	c.resetShell()
 	var p sessionParams
 	if err := unmarshalParams(req.Params, &p); err != nil || p.ID == "" {
 		_ = c.writeError(req.ID, errCode(CodeInvalidParams, "id is required"))
 		return
 	}
 	if sess := c.srv.lookup(p.ID); sess != nil {
-		_ = c.writeResult(req.ID, sessionView(sess))
+		c.sessionSelected(req, sess)
 		return
 	}
 	sess, err := c.srv.Engine.Attach(c.ctx, p.ID)
@@ -365,6 +363,13 @@ func (c *conn) sessionAttach(req request) {
 		return
 	}
 	sess = c.srv.hold(sess)
+	c.sessionSelected(req, sess)
+}
+
+// Reset connection grants only after the core accepts the session switch.
+// A rejected open, attach or fork leaves the client on the previous session.
+func (c *conn) sessionSelected(req request, sess Session) {
+	c.resetShell()
 	_ = c.writeResult(req.ID, sessionView(sess))
 }
 
@@ -419,7 +424,6 @@ func (c *conn) sessionProfile(req request) {
 // source is read as it stands, so one with a turn in flight is busy:
 // the cut would hold half an answer.
 func (c *conn) sessionFork(req request) {
-	c.resetShell()
 	var opts ForkOptions
 	if err := unmarshalParams(req.Params, &opts); err != nil || opts.ID == "" || opts.Turn < 0 {
 		_ = c.writeError(req.ID, errCode(CodeInvalidParams, "id is required; turn is counted from 1, or 0 for the whole conversation"))
@@ -435,7 +439,7 @@ func (c *conn) sessionFork(req request) {
 		return
 	}
 	sess = c.srv.hold(sess)
-	_ = c.writeResult(req.ID, sessionView(sess))
+	c.sessionSelected(req, sess)
 }
 
 // complete runs beside the connection's loop: a completion waits on a

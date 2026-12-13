@@ -39,5 +39,8 @@ An interrupted job discards its temporary exports.
 ```
 
 With a prepared image, run `HINT_TEST_DOCKER_VM=1 go test -count=1 -run TestDockerVM ./internal/sandbox`.
-The fixtures exercise a build from a filtered context, a container run, artifact import and cancellation after starting a detached container.
-Both fixtures passed on Linux x86-64 with QEMU 6.2, KVM and an Ubuntu 24.04 guest running Docker Engine 29.1.3.
+The fixtures exercise a build from a filtered context, a container run, artifact import and both cancellation and timeout after starting a detached container.
+The lifetime checks require the original QEMU process to be reaped and the workspace to contain no partial exports.
+A separate unit test interrupts publication during path validation, including the last path before the final rename.
+The earlier Linux x86-64 run used QEMU 6.2, KVM and an Ubuntu 24.04 guest running Docker Engine 29.1.3.
+This revision still needs a fresh [KVM acceptance run](../../docs/plan/phase-2-memory-mcp.md#asap-backlog--2026-12-13).

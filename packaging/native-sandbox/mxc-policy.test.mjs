@@ -4,9 +4,11 @@ import { offlineRequest } from './mxc-policy.mjs'
 
 const root = 'C:\\Windows'
 const system = root + '\\System32'
-const work = 'D:\\Temp\\Hint Job'
+const dir = 'D:\\Temp\\Hint Job'
+const work = dir + '\\work'
+const scratch = dir + '\\scratch'
 const command = 'echo "ok" > result'
-const request = support => offlineRequest(support, root, work, command)
+const request = support => offlineRequest(support, root, dir, command)
 
 test('unsupported or ambiguous capabilities cannot select a fallback', () => {
   for (const support of [
@@ -16,15 +18,22 @@ test('unsupported or ambiguous capabilities cannot select a fallback', () => {
   ]) assert.equal(request(support), null)
 })
 
-test('only the filtered workspace is writable and network access is denied', () => {
+test('a relative path cannot select profile or workspace directories', () => {
+  const support = { isSupported: true, availableMethods: ['processcontainer'] }
+  for (const path of ['', 'work', 'D:work']) {
+    assert.throws(() => offlineRequest(support, root, path, command), /absolute private job path/)
+  }
+})
+
+test('the private profile stays outside the writable workspace and network access is denied', () => {
   const job = request({ isSupported: true, availableMethods: ['wslc', 'processcontainer'] })
   assert.deepEqual(job.containment, { type: 'processcontainer' })
-  assert.deepEqual(job.filesystem, { readwritePaths: [work], readonlyPaths: [system] })
+  assert.deepEqual(job.filesystem, { readwritePaths: [work, scratch], readonlyPaths: [system] })
   assert.deepEqual(job.network, { egress: { default: 'deny' }, ingress: { default: 'deny', hostLoopback: 'deny' } })
   assert.equal(job.inheritDefaultEnvironment, false)
   assert.deepEqual(job.environment, {
     SystemRoot: root, COMSPEC: system + '\\cmd.exe', PATH: system,
-    USERPROFILE: work, LOCALAPPDATA: work, TEMP: work, TMP: work
+    USERPROFILE: scratch, LOCALAPPDATA: scratch, APPDATA: scratch, TEMP: scratch, TMP: scratch
   })
   assert.equal(job.workingDirectory, work)
   assert.equal(job.command, '"' + system + '\\cmd.exe" /D /S /C "' + command + '"')

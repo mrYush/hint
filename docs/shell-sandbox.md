@@ -13,6 +13,10 @@ The experimental runtime runs shell commands on the core host in a private, filt
 The process keeps its native operating system and a restricted set of tools.
 The original project is never a writable sandbox mount.
 Ordinary commands do not require a filesystem driver, a virtualization service or the Docker workload setup.
+On the core host, install the matching [native backend](../packaging/native-sandbox/README.md) from the release archive.
+Homebrew and Scoop users also need that helper for isolated desktop shells.
+The profile and temporary files of a desktop command stay outside the synchronized project.
+The core removes the private job directory after completion or cancellation.
 
 | Core host | Required mechanism | Qualification |
 |---|---|---|
@@ -47,7 +51,13 @@ This is polling, with no promise of instantaneous visibility or a consistent mul
 A child can create temporary names in its private directory.
 The core rejects attempts to publish a protected path.
 If two sides edit the same file differently, the core reports a conflict and stops the command.
-The editor's existing version takes precedence over a conflicting unpublished job edit.
+The core defers a file that changes while it is being read, continues with other files and retries the busy file.
+At startup and completion it allows three retries before reporting an incomplete copy.
+When replacing an existing file, the core checks the displaced content and restores a conflicting editor save.
+If another save prevents restoration, keep the current file and compare it with the adjacent `.hint-recovery-*` file named in the error.
+After an unexpected core exit, check for these recovery files before resuming.
+On Windows or filesystems without native exchange support, the original name can briefly disappear during replacement.
+Open writers can still write to an older file after a rename.
 Use file tools for precise edits and undo.
 Deleting a file in the job does not delete the original.
 The destination of a rename may appear as an additional file.
@@ -57,6 +67,8 @@ Directories and ordinary files are the supported exchange format.
 Completed transfers survive a failed shell.
 The core makes a final pass on normal process completion, including nonzero exits.
 Cancellation stops further transfer and discards unpublished state.
+If the final copy fails or times out, the tool reports incomplete synchronization even if the command itself succeeded.
+Inspect the project before retrying a command with side effects.
 Changes already published by the shell are outside the file-tool undo journal.
 Files read before revocation cannot be recalled.
 Do not use this prototype with sensitive projects until qualification is complete.
@@ -74,7 +86,9 @@ Use `unavailable` on clean desktop hosts to verify the refusal path.
 On Linux also set `HINT_TEST_BWRAP=/usr/bin/bwrap` and `HINT_TEST_CORE_SANDBOX=1` for the extra namespace and compiler fixtures in [CI](../.github/workflows/ci.yml).
 [Native desktop CI](../.github/workflows/native-shell.yml) runs macOS and Windows 11 ARM64 acceptance and separate missing-helper checks.
 Use a trusted workflow dispatch for Windows 11 x64 and Linux KVM on disposable runners.
-The Windows runner needs the installed runtime and the label `hint-mxc-disposable`.
+The workflow must exist on the default branch before it can receive a manual dispatch.
+The Windows runner needs the label `hint-mxc-disposable` and a clean Windows 11 x64 installation.
+The job installs the MSI from the current workflow run.
 The KVM runner needs the [offline guest image](../packaging/docker-sandbox/README.md) and label `hint-kvm-disposable`.
 A skipped dispatch is an outstanding verification requirement.
 
@@ -92,6 +106,7 @@ A failed sandboxed command is never repeated automatically.
 | `/sandbox host` | Run native shell calls on the core host for this connection and session. |
 | `/sandbox on` | Cancel pending grants and restore the sandbox default. |
 | `hint --host-shell -p '…'` | Explicitly request host execution for an unattended invocation. |
+| `hint -r --host-shell` | Request host execution after the first successful selection in the session picker. |
 | `hint serve --allow-host-shell` | Permit authenticated clients to request host execution on this server. |
 
 Reading `/sandbox status` repeats a pending preview on its originating connection.
@@ -100,7 +115,9 @@ A host command can start services or detached work that continues after the fore
 Use the isolated runtime for a job whose descendants must end with the call.
 
 The default socket server refuses host grants.
-A new connection, session change or fork starts with sandboxed execution.
+A new connection, successful session change or fork starts with sandboxed execution.
+If session selection fails, the current session retains its shell mode.
+When a one-use grant expires while the operator reviews the command, Hint declines to launch it and requests fresh authorization.
 Explicit native sandbox and Docker calls both preserve the isolation requested by the agent.
 In an unattended harness already confined by its operator, select host execution explicitly when adopting this version of Hint.
 The existing Harbor adapter pins its baseline binary and arguments to a previous release.

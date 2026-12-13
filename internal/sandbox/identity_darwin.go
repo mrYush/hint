@@ -30,3 +30,7 @@ func identity(f *os.File) (string, uint64, bool, error) {
 	}
 	return unix.ByteSliceToString(path[:]), uint64(st.Dev), st.Nlink == 1, nil
 }
+
+func swapNames(fd uintptr, a, b string) error {
+	return unix.RenameatxNp(int(fd), a, int(fd), b, unix.RENAME_SWAP)
+}

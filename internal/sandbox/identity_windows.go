@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"strings"
@@ -35,4 +36,9 @@ func identity(f *os.File) (string, uint64, bool, error) {
 		}
 		path = make([]uint16, n+1)
 	}
+}
+
+// Windows does not provide an exchange on two names relative to a pinned directory.
+func swapNames(_ uintptr, _, _ string) error {
+	return errors.ErrUnsupported
 }

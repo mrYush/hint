@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"time"
 )
 
@@ -36,6 +37,9 @@ func run(action string) error {
 		}
 		return child("child")
 	case "live":
+		if err := writeScratch(); err != nil {
+			return err
+		}
 		// The host supplies the reply only after it observes the closed output file.
 		if err := os.WriteFile("generated", []byte("first edit"), 0600); err != nil {
 			return err
@@ -70,6 +74,33 @@ func run(action string) error {
 	default:
 		return fmt.Errorf("unknown probe action %q", action)
 	}
+}
+
+// Leave ordinary temporary files in place across a complete editor round trip.
+// The host checks both the live project and the final published files.
+func writeScratch() error {
+	var names []string
+	switch runtime.GOOS {
+	case "darwin":
+		names = []string{"HOME", "TMPDIR"}
+	case "windows":
+		names = []string{"USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP"}
+	}
+	for _, name := range names {
+		dir := os.Getenv(name)
+		if !filepath.IsAbs(dir) {
+			return fmt.Errorf("%s must be an absolute path", name)
+		}
+		f, err := os.CreateTemp(dir, "hint-private-scratch-"+name+"-*")
+		if err != nil {
+			return fmt.Errorf("create scratch file in %s: %w", name, err)
+		}
+		_, err = f.WriteString("private temporary data")
+		if err := errors.Join(err, f.Close()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func child(action string) error {

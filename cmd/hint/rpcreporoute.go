@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/mrYush/hint/internal/rpc"
-	"github.com/mrYush/hint/internal/sandbox"
 	"os"
 	"path/filepath"
 
+	"github.com/mrYush/hint/internal/agent"
+	"github.com/mrYush/hint/internal/rpc"
+	"github.com/mrYush/hint/internal/sandbox"
 	"github.com/mrYush/hint/internal/tool"
 	"github.com/mrYush/hint/internal/tool/builtin"
 	"github.com/mrYush/hint/internal/workspace"
@@ -261,6 +262,9 @@ func (t *repoRoutedTool) Run(ctx context.Context, id string, args json.RawMessag
 		}
 	}
 	if t.Name() == "bash" {
+		if approved, ok := agent.ReviewedScope(ctx); ok && approved != call.scope {
+			return agentapi.ErrorResult(id, t.Name(), "Shell approval expired or changed. Command did not start. Ask for fresh approval before retrying."), nil
+		}
 		release, err := call.lease.BeginShell()
 		if err != nil {
 			return agentapi.ErrorResult(id, t.Name(), "Workspace changed. Command did not start."), nil

@@ -168,6 +168,14 @@ func (t *bash) Run(ctx context.Context, callID string, args json.RawMessage) (ag
 
 	var exit *exec.ExitError
 	switch {
+	case errors.Is(runErr, sandbox.ErrIncompleteSync):
+		reason := ""
+		if errors.Is(context.Cause(ctx), errBashTimeout) {
+			reason = fmt.Sprintf("[timed out after %s] ", timeout)
+		} else if ctx.Err() != nil {
+			reason = "[canceled] "
+		}
+		return agentapi.ErrorResult(callID, bashName, note(reason+runErr.Error())), nil
 	case runErr == nil && exitCode != 0:
 		return agentapi.ErrorResult(callID, bashName, note(fmt.Sprintf("[exit code %d]", exitCode))), nil
 	case runErr == nil:
@@ -228,6 +236,9 @@ func (t *bash) runNative(ctx context.Context, args bashArgs, stdout, stderr io.W
 	runErr := runShellCommand(cmd)
 	if cleanup != nil {
 		if err := cleanup(); err != nil {
+			if errors.Is(err, sandbox.ErrIncompleteSync) {
+				return errors.Join(runErr, err)
+			}
 			return fmt.Errorf("sandbox cleanup after launch (avoid retrying): %w", err)
 		}
 	}

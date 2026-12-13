@@ -41,12 +41,18 @@ Keep that PR and its branch as a diagnostic baseline pending replacement qualifi
 A direct writable grant to the selected root cannot express all of Hint's dynamic path rules on every host.
 The core instead pins both trees, filters names and file identities, and compares SHA-256 content against the last synchronized version.
 A fresh file under the checked parent stages each transfer.
-Publication checks access again and detects diverging edits before replacement.
+Publication rechecks access and verifies the displaced file against the last synchronized digest.
+Linux and macOS exchange the two directory entries under a pinned parent when the filesystem supports it.
+On Windows and filesystems without exchange support, Hint moves the original to a private recovery name in the same directory and publishes with a no-replace hard link.
+If the original cannot safely be restored, the error identifies the retained recovery file.
+Private profile and temporary directories stay outside the synchronized tree.
 The host directory is never used as the sandbox working directory.
 The [user guide](../shell-sandbox.md) defines exclusions, limits, cancellation and the behavior of deletes.
 This tradeoff spends CPU and disk space on synchronization and does not provide filesystem-level consistency.
 Polling cannot establish that an observed file is closed.
-Atomic publication of one file does not prevent every concurrent editor race or preserve ACLs and extended attributes.
+Readers on filesystems without native exchange support can briefly observe a missing name during replacement.
+Writers that keep a descriptor open across replacement can still write to the old file.
+Synchronization does not preserve ACLs and extended attributes.
 Treat directory renames, concurrent changes and large repositories as release gates.
 The process still needs its OS sandbox even on a filtered copy.
 
@@ -60,7 +66,9 @@ The host fixture controls TCP over IPv4 and IPv6 and checks delivery to a UDP li
 Test platform IPC and external routes separately.
 Record runner version, filesystem and backend versions together with the test result.
 A cross-build verifies portability only.
-Keep Windows 11 x64 and KVM pending until their dispatch jobs succeed.
+The [ASAP backlog](phase-2-memory-mcp.md#asap-backlog--2026-12-13) tracks Windows 11 x64 and KVM runner acquisition and acceptance.
+The release workflow reuses the native jobs and downloads the installers tested in the same run.
+The archive check compares their contents byte for byte with the packages under test.
 Do not enable public outbound connections or delegated host execution through the shell policy.
 
 ## Platform boundaries

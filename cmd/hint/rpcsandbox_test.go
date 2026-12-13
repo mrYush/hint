@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/mrYush/hint/internal/permission"
 	"github.com/mrYush/hint/internal/rpc"
@@ -162,5 +164,96 @@ func TestNativeSandboxThroughAttachedClient(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(as.cwd, "result")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSandboxHostConsentExpiredWhileAwaitingPermission(t *testing.T) {
+	const command = "echo approved"
+	chat := &fakeChat{reply: func(int) string { return "done" }, call: bashCall(command)}
+	as, sio, _, _ := testAssembly(t, chat, "")
+	synctest.Test(t, func(t *testing.T) {
+		ctx := t.Context()
+		a, err := assemble(ctx, as, sio)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer a.close()
+		preview, err := shell.Sandbox(ctx, a.client, a.sessionID, "/sandbox once "+command, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := shell.Sandbox(ctx, a.client, a.sessionID, "/sandbox confirm", preview.Token); err != nil {
+			t.Fatal(err)
+		}
+		// Expire the one-use grant during the prompt, before the prompt times out.
+		time.Sleep(time.Minute)
+		turn, err := a.client.StartTurn(ctx, a.sessionID, "run it")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var prompted, rejected bool
+		for e := range turn.Events() {
+			if e.Permission != nil {
+				prompted = strings.Contains(e.Permission.Summary, "HOST")
+				time.Sleep(time.Minute)
+				if err := turn.Reply(ctx, e.Permission.CallID, permission.Allow); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if e.Result != nil {
+				rejected = e.Result.IsError && strings.Contains(e.Result.Text(), "Shell approval expired")
+			}
+		}
+		if turn.Err() != nil || !prompted || !rejected {
+			t.Fatalf("HOST preview=%v, refused launch=%v, turn error=%v", prompted, rejected, turn.Err())
+		}
+	})
+}
+
+func TestSandboxHostConsentSurvivesOnlyFailedSessionSwitch(t *testing.T) {
+	as, sio, _, _ := testAssembly(t, &fakeChat{}, "")
+	as.opts.hostShell = true
+	ctx := t.Context()
+	a, err := assemble(ctx, as, sio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.close()
+	check := func(want bool) {
+		t.Helper()
+		status, err := shell.Sandbox(ctx, a.client, a.sessionID, "/sandbox status", "")
+		if err != nil || status.Host != want {
+			t.Fatalf("expected host=%v, got %+v, %v", want, status, err)
+		}
+	}
+	check(true)
+	if _, err := a.client.AttachSession(ctx, "missing"); err == nil {
+		t.Fatal("attached to a missing session")
+	}
+	check(true)
+	if _, err := a.client.ForkSession(ctx, rpc.ForkOptions{ID: a.sessionID, Turn: -1}); err == nil {
+		t.Fatal("accepted a negative fork point")
+	}
+	check(true)
+	if _, err := a.client.Sandbox(ctx, rpc.SandboxRequest{SessionID: a.sessionID, Action: "preview", Repo: "missing", Command: "echo test"}); err == nil {
+		t.Fatal("accepted preview for an unknown repository")
+	}
+	check(true)
+	if _, err := a.client.OpenSession(ctx, rpc.OpenOptions{Ephemeral: true}); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}
+
+func TestSandboxHostConsentResumeDefersToTUI(t *testing.T) {
+	as, sio, _, _ := testAssembly(t, &fakeChat{}, "")
+	as.opts.hostShell, as.opts.tui, as.opts.session = true, true, sessionResume
+	a, err := assemble(t.Context(), as, sio)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.close()
+	if a.hostShell || a.sessionID != "" || !a.opts.hostShell {
+		t.Fatal("expected host request to wait for the initial picker")
 	}
 }

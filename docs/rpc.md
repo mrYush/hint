@@ -261,6 +261,9 @@ While the preview is valid, `status` on that connection and session repeats its 
 Policy changes require an idle session.
 Responses carry `host` and human-readable `text`.
 Ordinary `permission.reply` decisions never switch the executor.
+If the reviewed shell scope changes before execution, the tool returns an error and asks for fresh approval.
+A rejected open, attach or fork preserves the existing session and shell policy.
+A successful session selection clears previous grants.
 A `bash` tool call with `runtime: "sandbox"` always requires native isolation, including on a connection with a host grant.
 See [shell isolation](shell-sandbox.md) for the operator controls and lifetime.
 

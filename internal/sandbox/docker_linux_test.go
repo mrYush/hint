@@ -10,7 +10,9 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -53,7 +55,7 @@ func TestGuestArtifacts(t *testing.T) {
 			data := bytes.Join([][]byte{guestFrame('f', test.path), guestFrame('d', "result"), guestFrame('z', ""), guestFrame('x', "\x00")}, nil)
 			code, err := guestResult(bytes.NewReader(data), exporter, io.Discard, io.Discard)
 			if err == nil && code == 0 {
-				err = exporter.publish()
+				err = exporter.publish(t.Context())
 			}
 			if cleanupErr := exporter.close(); cleanupErr != nil {
 				t.Fatal(cleanupErr)
@@ -77,6 +79,43 @@ func TestGuestArtifacts(t *testing.T) {
 				if _, err := os.Stat(filepath.Join(dir, "hint-artifacts")); !errors.Is(err, os.ErrNotExist) {
 					t.Fatal(err)
 				}
+			}
+		})
+	}
+}
+
+func TestDockerCancelDuringPublication(t *testing.T) {
+	for _, cancelAt := range []string{"first", "last"} {
+		t.Run(cancelAt, func(t *testing.T) {
+			root := testRoot(t)
+			e := newExport(root)
+			for _, name := range []string{"first", "last"} {
+				if err := e.begin(name, false); err != nil {
+					t.Fatal(err)
+				}
+				if err := e.end(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			// Trigger cancellation inside publication, after the VM has exited.
+			e.root = root.WithAccessCheck(func(path string) error {
+				if filepath.Base(path) == cancelAt {
+					cancel()
+				} else if ctx.Err() != nil {
+					t.Errorf("validated another artifact after cancellation: %s", path)
+				}
+				return nil
+			})
+			if err := e.publish(ctx); !errors.Is(err, context.Canceled) {
+				t.Errorf("expected canceled publication, got %v", err)
+			}
+			if err := e.close(); err != nil {
+				t.Fatal(err)
+			}
+			if entries, err := os.ReadDir(root.Dir()); err != nil || len(entries) != 0 {
+				t.Fatalf("interrupted export left files: %v (%v)", entries, err)
 			}
 		})
 	}
@@ -175,7 +214,7 @@ func TestReplacedDockerStagingDirectory(t *testing.T) {
 	if err := os.Mkdir(replacement, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.publish(); err == nil {
+	if err := e.publish(t.Context()); err == nil {
 		t.Fatal("published a different directory")
 	}
 	if err := e.close(); err == nil {
@@ -190,45 +229,50 @@ func TestDockerVMCancel(t *testing.T) {
 	if os.Getenv("HINT_TEST_DOCKER_VM") != "1" {
 		t.Skip("requires a provisioned Linux KVM runner")
 	}
-	root, err := tool.NewRoot(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := root.Close(); err != nil {
-			t.Error(err)
-		}
-	}()
-	deadline, stop := context.WithTimeout(t.Context(), 3*time.Minute)
-	defer stop()
-	job, cancel := context.WithCancel(deadline)
-	defer cancel()
-	reader, writer := io.Pipe()
-	defer func() { _ = reader.Close() }()
-	done := make(chan error, 1)
-	var diagnostic bytes.Buffer
-	go func() {
-		_, err := Docker(job, root, `set -eu
-docker run -d --name hint-cancel busybox:hint-fixture sleep 120 >/dev/null
+	for _, test := range []struct {
+		name string
+		want error
+	}{
+		{"cancel", context.Canceled},
+		{"timeout", context.DeadlineExceeded},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := testRoot(t)
+			job, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+			defer cancel()
+			reader, writer := io.Pipe()
+			defer func() { _ = reader.Close() }()
+			done := make(chan error, 1)
+			var diagnostic bytes.Buffer
+			go func() {
+				_, err := Docker(job, root, `set -eu
+docker run -d --network=none --name hint-cancel busybox:hint-fixture sleep 240 >/dev/null
+test "$(docker inspect --format '{{.State.Running}}' hint-cancel)" = true
+echo partial > "$HINT_ARTIFACTS/result"
 echo ready
-sleep 120`, writer, &diagnostic)
-		_ = writer.CloseWithError(err)
-		done <- err
-	}()
-	line, readErr := bufio.NewReader(reader).ReadString('\n')
-	cancel()
-	if err := <-done; readErr != nil || line != "ready\n" || !errors.Is(err, context.Canceled) {
-		t.Fatalf("cancel detached container: %q, read %v, job %v (%s)", line, readErr, err, diagnostic.String())
-	}
-	diagnostic.Reset()
-	code, err := Docker(deadline, root, `set -eu
-docker info >/dev/null
-test -z "$(docker ps -aq --filter name=hint-cancel)"`, io.Discard, &diagnostic)
-	if err != nil || code != 0 {
-		t.Fatalf("next VM: exit %d: %v (%s)", code, err, diagnostic.String())
-	}
-	paths, err := os.ReadDir(root.Dir())
-	if err != nil || len(paths) != 0 {
-		t.Fatalf("unexpected workspace effects: %v (%v)", paths, err)
+sleep 240`, writer, &diagnostic)
+				_ = writer.CloseWithError(err)
+				done <- err
+			}()
+			line, readErr := bufio.NewReader(reader).ReadString('\n')
+			if errors.Is(test.want, context.Canceled) {
+				cancel()
+			}
+			err := <-done
+			if readErr != nil || line != "ready\n" || !errors.Is(err, test.want) {
+				t.Fatalf("stop detached container: %q, read %v, job %v (%s)", line, readErr, err, diagnostic.String())
+			}
+			// The wait status belongs to the original QEMU process that owns the guest.
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ProcessState == nil || exit.Pid() <= 0 {
+				t.Fatalf("missing QEMU wait result: %v", err)
+			}
+			if status, ok := exit.Sys().(syscall.WaitStatus); !ok || !status.Signaled() || status.Signal() != syscall.SIGKILL {
+				t.Fatalf("QEMU %d was not killed: %v", exit.Pid(), exit)
+			}
+			if paths, err := os.ReadDir(root.Dir()); err != nil || len(paths) != 0 {
+				t.Fatalf("unexpected workspace effects: %v (%v)", paths, err)
+			}
+		})
 	}
 }

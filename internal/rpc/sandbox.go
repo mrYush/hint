@@ -54,7 +54,7 @@ func HostScope(ctx context.Context, root, command string, timeoutSeconds int, co
 		return policy.owner, false
 	}
 	g := policy.once
-	if g == nil || timeoutSeconds < 0 || timeoutSeconds > 60 || root != g.root || command != g.command || time.Now().After(g.expires) || g.used.Load() || g.verify() != nil {
+	if g == nil || timeoutSeconds < 0 || timeoutSeconds > 60 || root != g.root || command != g.command || !time.Now().Before(g.expires) || g.used.Load() || g.verify() != nil {
 		return "", false
 	}
 	if consume && !g.used.CompareAndSwap(false, true) {
@@ -118,8 +118,6 @@ func (c *conn) sessionSandbox(req request) {
 			c.resetShell()
 			c.hostSession = p.SessionID
 		case "preview":
-			// Switching to a one-command grant revokes the broader session grant.
-			c.resetShell()
 			if strings.TrimSpace(p.Command) == "" {
 				_ = c.writeError(req.ID, errCode(CodeInvalidParams, "supply the exact shell command"))
 				return
@@ -130,13 +128,15 @@ func (c *conn) sessionSandbox(req request) {
 				return
 			}
 			g := &shellGrant{session: p.SessionID, root: id, path: path, command: p.Command, verify: verify, token: rand.Text(), expires: time.Now().Add(2 * time.Minute)}
+			// Only a successful preview replaces the previous session policy.
+			c.resetShell()
 			c.shellPreview = g
 			out.Token = g.token
 			out.Text = hostPreviewText(path, p.Command)
 		case "confirm":
 			g := c.shellPreview
 			c.shellPreview = nil
-			if g == nil || p.Token != g.token || g.session != p.SessionID || time.Now().After(g.expires) || g.verify() != nil {
+			if g == nil || p.Token != g.token || g.session != p.SessionID || !time.Now().Before(g.expires) || g.verify() != nil {
 				_ = c.writeError(req.ID, errCode(CodeInvalidParams, "host preview expired or changed"))
 				return
 			}

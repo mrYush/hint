@@ -34,6 +34,11 @@ amd64 and arm64 (a Raspberry Pi 4/5 runs the `linux_arm64` build) on the
 [Releases page](https://github.com/mrYush/hint/releases). `hint --version`
 tells which build you have.
 
+For isolated shell commands, see [native sandbox installation](packaging/native-sandbox/README.md).
+The macOS and Windows release archives include a separate installer for the helper.
+Install it on the machine that runs the core and check `hint sandbox status`.
+Chat, file tools and explicitly approved host commands can run without the helper.
+
 `hint` uses [ripgrep](https://github.com/BurntSushi/ripgrep) for its `grep`
 and `glob` tools when it is installed and falls back to a pure-Go search
 otherwise: recommended, not required. To answer anything it needs an
@@ -53,8 +58,9 @@ sudo apt install hint
 
 One `stable` suite serves every release of every apt-based distribution
 on amd64 and arm64: the binary is static and does not depend on the
-distribution's libraries. The package depends on `ripgrep`, so apt installs
-it too. Updates arrive with `sudo apt update && sudo apt upgrade`.
+distribution's libraries.
+The package also installs `ripgrep` and `bubblewrap`.
+Updates arrive with `sudo apt update && sudo apt upgrade`.
 The `Release` file is signed; `hint.gpg` is the public half of the key
 and `signed-by` limits it to this one repository. Pre-releases are not
 published to the repository. A single `.deb` is also attached to each

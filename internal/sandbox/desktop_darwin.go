@@ -13,7 +13,7 @@ import (
 	"github.com/mrYush/hint/internal/tool"
 )
 
-const supervisor = "/usr/local/libexec/hint-sandbox/hint-seatbelt"
+const supervisor = "/usr/local/libexec/hint-sandbox/private-job-v1/hint-seatbelt"
 
 // Status distinguishes an installed helper from a successfully applied profile.
 func Status() string {
@@ -36,9 +36,9 @@ func command(ctx context.Context, root tool.Root, script string) (*exec.Cmd, fun
 		return nil, nil, errors.Join(err, m.close())
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(ctx, supervisor, m.job.root.Dir(), script)
+	cmd := exec.CommandContext(ctx, supervisor, "--private-job", m.jobDir, script)
 	cmd.Dir = "/"
-	cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin"}
+	cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR=" + m.scratch}
 	cmd.Stdin = r
 	closeWriter := sync.OnceValue(w.Close)
 	cmd.Cancel = closeWriter

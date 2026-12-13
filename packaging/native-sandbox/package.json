@@ -1,0 +1,7 @@
+{
+  "name": "hint-mxc-helper",
+  "private": true,
+  "dependencies": {
+    "@microsoft/mxc-sdk": "1.1.0"
+  }
+}

@@ -4,7 +4,6 @@ package sandbox
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -36,7 +35,9 @@ type manifest map[string]version
 type mirror struct {
 	host, job *tree
 	base      manifest
+	jobDir    string
 	dir       string
+	scratch   string
 }
 
 func projectAllowed(project, home string) bool {
@@ -82,9 +83,22 @@ func newMirror(ctx context.Context, root tool.Root) (*mirror, error) {
 		return nil, err
 	}
 	m := &mirror{host: host, base: make(manifest)}
-	m.dir, err = os.MkdirTemp("", "hint-shell-")
+	tmp, err := filepath.EvalSymlinks(os.TempDir())
 	if err != nil {
 		return nil, errors.Join(err, host.anchor.Close())
+	}
+	m.jobDir, err = os.MkdirTemp(tmp, "hint-shell-")
+	if err != nil {
+		return nil, errors.Join(err, host.anchor.Close())
+	}
+	// Only work participates in synchronization. The desktop helpers also
+	// receive a private profile directory with the same lifetime as the job.
+	m.dir = filepath.Join(m.jobDir, "work")
+	m.scratch = filepath.Join(m.jobDir, "scratch")
+	for _, path := range []string{m.dir, m.scratch} {
+		if err = os.Mkdir(path, 0700); err != nil {
+			return nil, errors.Join(err, m.close())
+		}
 	}
 	work, err := tool.NewRoot(m.dir)
 	if err != nil {
@@ -107,7 +121,7 @@ func (m *mirror) close() error {
 	if m.job != nil {
 		err = errors.Join(m.job.anchor.Close(), m.job.root.Close())
 	}
-	return errors.Join(err, m.host.anchor.Close(), os.RemoveAll(m.dir))
+	return errors.Join(err, m.host.anchor.Close(), os.RemoveAll(m.jobDir))
 }
 
 func (t *tree) allowed(rel string) error {
@@ -132,6 +146,11 @@ func (t *tree) inspect(rel string, w io.Writer) (v version, size int64, err erro
 	if err = t.allowed(rel); err != nil {
 		return
 	}
+	return t.readVersion(rel, w)
+}
+
+// readVersion also handles the core's private recovery name under a pinned parent.
+func (t *tree) readVersion(rel string, w io.Writer) (v version, size int64, err error) {
 	f, i, err := t.open(rel, os.O_RDONLY, 0)
 	if err != nil {
 		return
@@ -154,7 +173,7 @@ func (t *tree) inspect(rel string, w io.Writer) (v version, size int64, err erro
 			return v, size, checkErr
 		}
 		if size != i.Size() || after.Size() != size || !after.ModTime().Equal(i.ModTime()) {
-			return v, size, conflict(rel)
+			return v, size, unstable(rel)
 		}
 	}
 	copy(v.Digest[:], h.Sum(nil))
@@ -194,6 +213,10 @@ func (t *tree) scan() (manifest, error) {
 				return nil, fmt.Errorf("sandbox refused a write to protected path %q", rel)
 			}
 			v, n, err := t.inspect(rel, io.Discard)
+			if onlyUnstable(err) {
+				v = version{Kind: '?'}
+				err = nil
+			}
 			if errors.Is(err, fs.ErrPermission) || errors.Is(err, fs.ErrNotExist) || errors.Is(err, tool.ErrDenied) || errors.Is(err, tool.ErrOutsideRoot) {
 				continue
 			}
@@ -214,82 +237,54 @@ func (t *tree) scan() (manifest, error) {
 }
 
 func conflict(rel string) error {
-	return fmt.Errorf("sandbox synchronization conflict at %q, check both edits", rel)
+	return fmt.Errorf("sandbox synchronization conflict at %q, check the project before retrying", rel)
 }
 
-// Copy to a fresh file under a pinned parent. A new file must never replace a
-// concurrently created name. Existing files are checked again before rename.
-func transfer(from, to *tree, rel string, want, old version) (err error) {
-	if err = to.allowed(rel); err != nil {
-		return err
-	}
-	parent, err := to.parent(rel)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, parent.Close()) }()
-	name := filepath.Base(rel)
-	if want.Kind == 'd' {
-		if old.Kind != 0 {
-			return conflict(rel)
+var errUnstable = errors.New("file changed while synchronizing")
+
+// Do not retry a transient read if rollback, close or cleanup also failed.
+func onlyUnstable(err error) bool {
+	for err != nil {
+		if joined, ok := err.(interface{ Unwrap() []error }); ok {
+			for _, cause := range joined.Unwrap() {
+				if !onlyUnstable(cause) {
+					return false
+				}
+			}
+			return true
 		}
-		return parent.Mkdir(name, 0700)
-	}
-	if old.Kind == 'd' {
-		return conflict(rel)
-	}
-	stage := ".hint-transfer-" + rand.Text()
-	perm := fs.FileMode(0600)
-	if want.Exec {
-		perm = 0700
-	}
-	if old.Kind == 'f' {
-		i, e := parent.Lstat(name)
-		if e != nil {
-			return e
+		cause := errors.Unwrap(err)
+		if cause == nil {
+			return errors.Is(err, errUnstable)
 		}
-		perm = i.Mode().Perm()
-		if !want.Exec {
-			perm &^= 0111
-		} else {
-			perm |= 0100
+		err = cause
+	}
+	return false
+}
+
+func unstable(rel string) error {
+	return fmt.Errorf("%w: %q", errUnstable, rel)
+}
+
+// Initial and final copies need a stable result. While the command runs the
+// next poll retries a busy file without holding up unrelated transfers.
+func (m *mirror) sync() error {
+	for attempt := 0; ; attempt++ {
+		err := m.syncPass()
+		if !onlyUnstable(err) || attempt >= 3 {
+			return err
+		}
+		select {
+		case <-m.host.ctx.Done():
+			return m.host.ctx.Err()
+		case <-time.After(25 * time.Millisecond):
 		}
 	}
-	dst, err := parent.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if stage != "" {
-			err = errors.Join(err, parent.Remove(stage))
-		}
-	}()
-	got, _, err := from.inspect(rel, dst)
-	if err = errors.Join(err, dst.Close()); err != nil {
-		return err
-	}
-	if got != want {
-		return conflict(rel)
-	}
-	if err = to.allowed(rel); err != nil {
-		return err
-	}
-	if old.Kind == 0 {
-		return parent.Link(stage, name)
-	}
-	current, _, err := to.inspect(rel, io.Discard)
-	if err != nil || current != old {
-		return errors.Join(err, conflict(rel))
-	}
-	if err = parent.Rename(stage, name); err == nil {
-		stage = ""
-	}
-	return err
 }
 
 // Only ordinary additions and edits cross the boundary. Removing a name in a
 // private build directory never authorizes recursive deletion on the host.
-func (m *mirror) sync() error {
+func (m *mirror) syncPass() error {
 	h, err := m.host.scan()
 	if err != nil {
 		return err
@@ -308,11 +303,16 @@ func (m *mirror) sync() error {
 		}
 	}
 	slices.Sort(names)
+	var pending error
 	for _, p := range names {
 		a, b, old := h[p], j[p], m.base[p]
 		switch {
+		case a.Kind == '?' || b.Kind == '?':
+			pending = unstable(p)
+			continue
 		case a == b:
 			m.base[p] = a
+			continue
 		case a != old && b != old:
 			return conflict(p)
 		case a.Kind == 0 && old.Kind != 0:
@@ -320,18 +320,21 @@ func (m *mirror) sync() error {
 		case b.Kind == 0 && old.Kind != 0:
 			continue
 		case b == old:
-			if err = transfer(m.host, m.job, p, a, b); err != nil {
-				return err
-			}
-			m.base[p] = a
+			err = transfer(m.host, m.job, p, a, b)
 		case a == old:
-			if err = transfer(m.job, m.host, p, b, a); err != nil {
-				return err
-			}
-			m.base[p] = b
+			err = transfer(m.job, m.host, p, b, a)
+			a = b
 		}
+		if onlyUnstable(err) {
+			pending = err
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		m.base[p] = a
 	}
-	return nil
+	return pending
 }
 
 // Synchronization failures revoke the running command. An ordinary nonzero
@@ -353,7 +356,7 @@ func (m *mirror) watch(cancel context.CancelFunc) func() error {
 				done <- m.host.ctx.Err()
 				return
 			case <-tick.C:
-				if err := m.sync(); err != nil {
+				if err := m.syncPass(); err != nil && !onlyUnstable(err) {
 					cancel()
 					done <- err
 					return
@@ -365,8 +368,8 @@ func (m *mirror) watch(cancel context.CancelFunc) func() error {
 	return func() error {
 		close(stop)
 		err := <-done
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			err = nil
+		if err != nil {
+			err = fmt.Errorf("%w: %w", ErrIncompleteSync, err)
 		}
 		cancel()
 		return errors.Join(err, m.close())

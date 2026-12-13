@@ -216,10 +216,8 @@ func newApp(ctx context.Context, cl *rpc.Client, opts options, sio stdio) (*app,
 		a.sessionID, a.recorded, a.history = view.ID, recorded, view.Messages
 		a.profile = rpc.ProfileRef{Profile: view.Profile, Model: view.Model}
 	}
-	if opts.hostShell {
-		if a.sessionID == "" {
-			return nil, errors.New("select a session before enabling host execution")
-		}
+	// With -r the TUI requests host execution only after its first selection.
+	if opts.hostShell && a.sessionID != "" {
 		status, err := cl.Sandbox(ctx, rpc.SandboxRequest{SessionID: a.sessionID, Action: "host"})
 		if err != nil {
 			return nil, err

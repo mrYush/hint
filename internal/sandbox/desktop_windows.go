@@ -19,7 +19,7 @@ func windowsBackend() (string, error) {
 	if err != nil {
 		return "", unavailable("cannot locate Program Files")
 	}
-	dir := filepath.Join(base, "Hint", "sandbox")
+	dir := filepath.Join(base, "Hint", "sandbox", "private-job-v1")
 	for _, name := range []string{"node.exe", "mxc.mjs", "mxc-policy.mjs", "node_modules/@microsoft/mxc-sdk/package.json"} {
 		if i, e := os.Stat(filepath.Join(dir, name)); e != nil || !i.Mode().IsRegular() {
 			return "", unavailable("install the Hint MXC package for Windows 11")
@@ -50,8 +50,8 @@ func command(ctx context.Context, root tool.Root, script string) (*exec.Cmd, fun
 		return nil, nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(ctx, filepath.Join(dir, "node.exe"), filepath.Join(dir, "mxc.mjs"), m.job.root.Dir(), script)
+	cmd := exec.CommandContext(ctx, filepath.Join(dir, "node.exe"), filepath.Join(dir, "mxc.mjs"), "--private-job", m.jobDir, script)
 	cmd.Dir = dir
-	cmd.Env = []string{"SystemRoot=" + filepath.Dir(system), "PATH=" + system, "TEMP=" + os.TempDir(), "TMP=" + os.TempDir()}
+	cmd.Env = []string{"SystemRoot=" + filepath.Dir(system), "PATH=" + system, "TEMP=" + m.scratch, "TMP=" + m.scratch}
 	return cmd, m.watch(cancel), nil
 }

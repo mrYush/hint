@@ -36,6 +36,7 @@ const help = "enter sends · shift+enter newline · ↑↓ pgup/pgdn scroll · e
 // (dialog, picker, renderer) are the state that outlives one Update.
 type model struct {
 	hostShell  bool
+	hostOnPick bool
 	shellToken string
 	undoToken  string
 	restore    *restorePicker
@@ -136,8 +137,10 @@ func newModel(ctx context.Context, opts Options, dark bool, send sender) model {
 	}
 
 	m := model{
-		ctx: ctx,
-		cl:  opts.Client, hostShell: opts.HostShell,
+		ctx:           ctx,
+		cl:            opts.Client,
+		hostShell:     opts.HostShell && opts.SessionID != "",
+		hostOnPick:    opts.HostShell && opts.PickSession && opts.SessionID == "",
 		send:          send,
 		sessionID:     opts.SessionID,
 		recorded:      opts.Recorded,
@@ -233,7 +236,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case sessionsMsg:
 		return m.sessionsLoaded(msg), nil
 	case attachedMsg:
-		return m.attached(msg), nil
+		m = m.attached(msg)
+		if msg.err == nil && m.hostOnPick {
+			m.hostOnPick = false
+			return m.sandboxCommand("/sandbox host")
+		}
+		return m, nil
 	case restorePreviewMsg:
 		return m.restorePreview(msg), nil
 	case undoMsg:

@@ -434,6 +434,11 @@ The design is experimental until verified on the target operating systems.
 
 - [x] Record the [platform decision, rejected alternatives and evidence](shell-sandbox-redesign.md).
 - [x] Implement the core-managed workspace exchange and explicit host consent scoped to the RPC session and connection.
+- [x] Preserve editor saves during replacement, retry unstable reads and report incomplete synchronization even when the process exits successfully.
+- [x] Separate the temporary profile from synchronized files and check both the live workspace and the final copy.
+- [x] Bind execution to the approved shell scope and exercise the default route in ask, auto-edit and yolo modes.
+- [x] Build native installer packages in CI and include them in the matching desktop release archives.
+- [x] Check cancellation during artifact publication and test the original VM's wait status for both timeout and cancellation.
 - [ ] Qualify the packaged helpers without manual per-project ACL changes or system extensions.
 - [ ] Verify new private files, aliases, concurrent edits, grant changes and bidirectional visibility under the native policy.
 - [ ] Compare Linux backends on desktop and Raspberry Pi, evaluate a macOS backend and Windows AppContainer, and record enforcement capabilities, runtime dependencies and unsupported configurations per platform. [bubblewrap](https://github.com/containers/bubblewrap) · [Landlock](https://docs.kernel.org/userspace-api/landlock.html) · [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation)
@@ -459,6 +464,21 @@ Run the same checks from an attached RPC client, verify cancellation stops desce
 On a supported Docker backend, build an image from a local fixture and a preloaded base image, then run its tests with the network disabled and write a result into the granted workspace.
 Verify that both build steps and running containers respect the filesystem and network restrictions, and that cancellation or timeout cleans up the job's containers.
 Record Docker support separately for each platform so a host with shell isolation alone reports that limitation before launch.
+
+#### ASAP backlog · 2026-12-13
+
+Runner acquisition is deferred for [#142](https://github.com/mrYush/hint/issues/142).
+Keep the two targets explicitly unqualified until these runs pass on the same revision as the release candidate.
+
+- [ ] Obtain an isolated, disposable Windows 11 x64 runner with the `hint-mxc-disposable` label and native ProcessContainer support.
+  Install the MSI built for that revision on a clean machine and run the attached-client checks, including child cancellation.
+- [ ] Obtain an isolated, disposable Linux x86-64 runner with the `hint-kvm-disposable` label, writable `/dev/kvm`, QEMU and the [offline guest image](../../packaging/docker-sandbox/README.md).
+  Run the build, artifact, cancellation and timeout fixtures.
+- [ ] Enable trusted dispatch from the default branch and record the commit, OS, architecture, tool versions and run links for both targets.
+  Keep untrusted pull request events off these machines.
+
+A skipped job leaves its target pending.
+The physical Raspberry Pi runs remain a separate qualification step before advertising Pi support.
 
 ## Workspace/index integration gates for v0.4
 

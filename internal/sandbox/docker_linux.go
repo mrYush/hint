@@ -99,7 +99,7 @@ func Docker(ctx context.Context, root tool.Root, script string, stdout, stderr i
 		return -1, fmt.Errorf("Docker VM stopped: %w", stopErr)
 	}
 	if exit == 0 && exporter.temp != "" {
-		if err := exporter.publish(); err != nil {
+		if err := exporter.publish(ctx); err != nil {
 			return -1, fmt.Errorf("Docker artifact import: %w", err)
 		}
 		if _, err := fmt.Fprintln(stdout, "Artifacts: hint-artifacts/"); err != nil {
@@ -247,14 +247,21 @@ func (e *artifactExport) checkStage() error {
 	return nil
 }
 
-func (e *artifactExport) publish() error {
-	if err := e.checkStage(); err != nil {
-		return err
-	}
+func (e *artifactExport) publish(ctx context.Context) error {
 	for _, path := range e.paths {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := e.check(path); err != nil {
 			return err
 		}
+	}
+	if err := e.checkStage(); err != nil {
+		return err
+	}
+	// Cancellation during the last grant check still discards the entire export.
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	fd := int(e.dir.Fd())
 	if err := unix.Renameat2(fd, filepath.Base(e.temp), fd, "hint-artifacts", unix.RENAME_NOREPLACE); err != nil {

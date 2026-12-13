@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -28,7 +29,7 @@ func TestNativeShellAcceptance(t *testing.T) {
 	case "":
 		t.Skip("set HINT_TEST_NATIVE_SHELL to required or unavailable on the target host")
 	case "unavailable":
-		t.Run("Unavailable", unavailableShell)
+		t.Run("Unavailable", func(t *testing.T) { testShellRoutes(t, unavailableShell) })
 	case "required":
 		project := t.TempDir()
 		probe := "./shellprobe"
@@ -43,8 +44,8 @@ func TestNativeShellAcceptance(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Run("LauncherEnvironment", func(t *testing.T) {
 				t.Setenv("HINT_TEST_HOST_ONLY", "host")
-				cl, id := attachedShell(t, project, "if defined HINT_TEST_HOST_ONLY (exit /b 1) else (set LOCALAPPDATA)")
-				res := shellResult(t, cl, id)
+				cl, id := explicitSandbox.attach(t, project, "if defined HINT_TEST_HOST_ONLY (exit /b 1) else (set LOCALAPPDATA)")
+				res := explicitSandbox.result(t, cl, id, permission.Allow)
 				name, path, _ := strings.Cut(strings.TrimSpace(res.Text()), "=")
 				if res.IsError || !strings.EqualFold(name, "LOCALAPPDATA") || !filepath.IsAbs(path) {
 					t.Fatalf("expected a sandboxed shell with a profile directory: %s", res.Text())
@@ -56,16 +57,20 @@ func TestNativeShellAcceptance(t *testing.T) {
 			if err := os.WriteFile(private, []byte("original"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			cl, id := attachedShell(t, project, "echo changed > reserved", private)
-			if res := shellResult(t, cl, id); !res.IsError || !strings.Contains(res.Text(), "protected") {
+			cl, id := explicitSandbox.attach(t, project, "echo changed > reserved", private)
+			if res := explicitSandbox.result(t, cl, id, permission.Allow); !res.IsError || !strings.Contains(res.Text(), "protected") || !strings.Contains(res.Text(), "synchronization incomplete") {
 				t.Fatalf("expected rejected publication, got %s", res.Text())
 			}
 			if data, err := os.ReadFile(private); err != nil || string(data) != "original" {
 				t.Fatalf("protected content %q: %v", data, err)
 			}
 		})
-		t.Run("Build", func(t *testing.T) { buildInShell(t, project) })
-		t.Run("Isolation", func(t *testing.T) { isolatedShell(t, project, probe) })
+		t.Run("Build", func(t *testing.T) { buildInShell(t, t.TempDir()) })
+		t.Run("Isolation", func(t *testing.T) {
+			testShellRoutes(t, func(t *testing.T, route shellRoute) {
+				isolatedShell(t, project, probe, route)
+			})
+		})
 		t.Run("LiveWorkspace", func(t *testing.T) { liveWorkspace(t, project, probe) })
 		// Desktop PIDs are visible to the host. Linux has a separate PID namespace
 		// and verifies tree lifetime in TestBubblewrapCancelReapsDetachedChild.
@@ -77,12 +82,48 @@ func TestNativeShellAcceptance(t *testing.T) {
 	}
 }
 
-// attachedShell starts a real core and requires the native sandbox even in yolo mode.
-func attachedShell(t *testing.T, project, command string, denied ...string) (*rpc.Client, string) {
+type shellRoute struct {
+	mode     permission.Mode
+	executor string
+}
+
+var explicitSandbox = shellRoute{mode: permission.ModeYolo, executor: "sandbox"}
+
+// Omitting the runtime exercises the model's normal command path.
+func testShellRoutes(t *testing.T, run func(*testing.T, shellRoute)) {
 	t.Helper()
-	chat := &fakeChat{reply: func(int) string { return "done" }, call: bashCallWithRuntime(command, "sandbox")}
+	for _, mode := range []permission.Mode{permission.ModeAsk, permission.ModeAutoEdit, permission.ModeYolo} {
+		t.Run(mode.String(), func(t *testing.T) {
+			run(t, shellRoute{mode: mode})
+		})
+	}
+	t.Run("explicit", func(t *testing.T) {
+		run(t, explicitSandbox)
+	})
+}
+
+func TestNativeShellAcceptanceDenied(t *testing.T) {
+	for _, mode := range []permission.Mode{permission.ModeAsk, permission.ModeAutoEdit} {
+		t.Run(mode.String(), func(t *testing.T) {
+			project := t.TempDir()
+			route := shellRoute{mode: mode}
+			cl, id := route.attach(t, project, "echo launched > started")
+			res := route.result(t, cl, id, permission.Deny)
+			if !res.IsError || !strings.Contains(res.Text(), "permission denied") {
+				t.Fatalf("expected refusal before execution, got %+v", res)
+			}
+			if _, err := os.Stat(filepath.Join(project, "started")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("unexpected file after denial: %v", err)
+			}
+		})
+	}
+}
+
+func (r shellRoute) attach(t *testing.T, project, command string, denied ...string) (*rpc.Client, string) {
+	t.Helper()
+	chat := &fakeChat{reply: func(int) string { return "done" }, call: bashCallWithRuntime(command, r.executor)}
 	as, _, _, _ := testAssembly(t, chat, "")
-	as.cwd, as.opts.mode = project, permission.ModeYolo
+	as.cwd, as.opts.mode = project, r.mode
 	as.denied = append(as.denied, denied...)
 	_, cl := testEngine(t, as)
 	session, err := cl.OpenSession(t.Context(), rpc.OpenOptions{Ephemeral: true})
@@ -95,17 +136,35 @@ func attachedShell(t *testing.T, project, command string, denied ...string) (*rp
 	return cl, session.ID
 }
 
-func shellResult(t *testing.T, cl *rpc.Client, session string) agentapi.ToolResult {
+func (r shellRoute) result(t *testing.T, cl *rpc.Client, session string, decision permission.Decision) agentapi.ToolResult {
 	t.Helper()
 	turn, err := cl.StartTurn(t.Context(), session, "run fixture")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var result *agentapi.ToolResult
+	prompted := false
 	for ev := range turn.Events() {
+		if ev.Kind == agentapi.EventPermission {
+			req := ev.Permission
+			if prompted || r.mode == permission.ModeYolo || req == nil || req.Tool != "bash" ||
+				req.Class != agentapi.ClassExecute || !strings.Contains(req.Summary, "· sandbox]") {
+				t.Fatalf("unexpected permission prompt in %s: %+v", r.mode, req)
+			}
+			prompted = true
+			if err := turn.Reply(t.Context(), req.CallID, decision); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if ev.Kind == agentapi.EventToolStart && (decision == permission.Deny || (!prompted && r.mode != permission.ModeYolo)) {
+			t.Fatal("command started without approval")
+		}
 		if ev.Kind == agentapi.EventToolEnd {
 			result = ev.Result
 		}
+	}
+	if !prompted && r.mode != permission.ModeYolo {
+		t.Fatalf("missing execute prompt in %s", r.mode)
 	}
 	if turn.Err() != nil || result == nil || result.Name != "bash" {
 		t.Fatalf("expected a bash result, got %+v (turn error %v)", result, turn.Err())
@@ -113,14 +172,14 @@ func shellResult(t *testing.T, cl *rpc.Client, session string) agentapi.ToolResu
 	return *result
 }
 
-func unavailableShell(t *testing.T) {
+func unavailableShell(t *testing.T, route shellRoute) {
 	project := t.TempDir()
-	cl, id := attachedShell(t, project, "echo launched > started")
+	cl, id := route.attach(t, project, "echo launched > started")
 	status, err := cl.Sandbox(t.Context(), rpc.SandboxRequest{SessionID: id, Action: "status"})
 	if err != nil || status.Host || !strings.Contains(strings.ToLower(status.Text), "unavailable") {
 		t.Fatalf("expected unavailable backend: %+v, %v", status, err)
 	}
-	res := shellResult(t, cl, id)
+	res := route.result(t, cl, id, permission.Allow)
 	if !res.IsError || !strings.Contains(res.Text(), "sandbox unavailable") || !strings.Contains(res.Text(), "did not start") {
 		t.Fatalf("expected refusal before execution, got %+v", res)
 	}
@@ -150,8 +209,8 @@ func buildInShell(t *testing.T, project string) {
 	if err = os.WriteFile(filepath.Join(project, "library.go"), []byte("package library\nfunc Answer() int { return 42 }\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cl, id := attachedShell(t, project, command+" -pack -o library.a library.go")
-	if res := shellResult(t, cl, id); res.IsError {
+	cl, id := explicitSandbox.attach(t, project, command+" -pack -o library.a library.go")
+	if res := explicitSandbox.result(t, cl, id, permission.Allow); res.IsError {
 		t.Fatal(res.Text())
 	}
 	artifact, err := os.ReadFile(filepath.Join(project, "library.a"))
@@ -160,7 +219,7 @@ func buildInShell(t *testing.T, project string) {
 	}
 }
 
-func isolatedShell(t *testing.T, project, probe string) {
+func isolatedShell(t *testing.T, project, probe string, route shellRoute) {
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -209,9 +268,11 @@ func isolatedShell(t *testing.T, project, probe string) {
 	}
 	private := filepath.Join(project, "private")
 	outside := filepath.Join(t.TempDir(), "outside")
+	// Each route must publish its own parent and child results.
+	input := t.Name()
 	for path, content := range map[string]string{
 		private: "protected", outside: "protected",
-		filepath.Join(project, "allowed"):        "workspace input",
+		filepath.Join(project, "allowed"):        input,
 		filepath.Join(project, "outside-path"):   outside,
 		filepath.Join(project, "protected-path"): private,
 		filepath.Join(project, ".env"):           "hidden",
@@ -223,8 +284,8 @@ func isolatedShell(t *testing.T, project, probe string) {
 			t.Fatal(err)
 		}
 	}
-	cl, id := attachedShell(t, project, probe+" check", private)
-	res := shellResult(t, cl, id)
+	cl, id := route.attach(t, project, probe+" check", private)
+	res := route.result(t, cl, id, permission.Allow)
 	if res.IsError {
 		t.Fatalf("native execution required: %s", res.Text())
 	}
@@ -236,8 +297,8 @@ func isolatedShell(t *testing.T, project, probe string) {
 	}
 	for path, want := range map[string]string{
 		private: "protected", outside: "protected",
-		filepath.Join(project, "check.result"): "workspace input",
-		filepath.Join(project, "child.result"): "workspace input",
+		filepath.Join(project, "check.result"): input,
+		filepath.Join(project, "child.result"): input,
 	} {
 		if got, err := os.ReadFile(path); err != nil || string(got) != want {
 			t.Errorf("%s: got %q, want %q (error %v)", path, got, want, err)
@@ -248,8 +309,17 @@ func isolatedShell(t *testing.T, project, probe string) {
 	}
 }
 
+func checkPrivateScratch(project string) error {
+	return filepath.WalkDir(project, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && strings.HasPrefix(entry.Name(), "hint-private-scratch-") {
+			return fmt.Errorf("private scratch file was published to %s", path)
+		}
+		return err
+	})
+}
+
 func liveWorkspace(t *testing.T, project, probe string) {
-	cl, id := attachedShell(t, project, probe+" live", filepath.Join(project, "late-private"))
+	cl, id := explicitSandbox.attach(t, project, probe+" live", filepath.Join(project, "late-private"))
 	generated := filepath.Join(project, "generated")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -269,6 +339,10 @@ func liveWorkspace(t *testing.T, project, probe string) {
 					return
 				}
 				if string(data) == "first edit" {
+					if err := checkPrivateScratch(project); err != nil {
+						editor <- err
+						return
+					}
 					if err := os.WriteFile(filepath.Join(project, "late-private"), []byte("new private data"), 0600); err != nil {
 						editor <- err
 						return
@@ -279,7 +353,7 @@ func liveWorkspace(t *testing.T, project, probe string) {
 			}
 		}
 	}()
-	result := shellResult(t, cl, id)
+	result := explicitSandbox.result(t, cl, id, permission.Allow)
 	cancel()
 	if err := <-editor; err != nil || !result.IsError || !strings.Contains(result.Text(), "fixture failed after the editor observed the write") {
 		t.Fatalf("live workspace exchange: editor %v, command %q", err, result.Text())
@@ -287,10 +361,13 @@ func liveWorkspace(t *testing.T, project, probe string) {
 	if data, err := os.ReadFile(generated); err != nil || string(data) != "first edit" {
 		t.Fatalf("completed write after command failure: %q, error %v", data, err)
 	}
+	if err := checkPrivateScratch(project); err != nil {
+		t.Error(err)
+	}
 }
 
 func canceledShell(t *testing.T, project, probe string) {
-	cl, id := attachedShell(t, project, probe+" wait")
+	cl, id := explicitSandbox.attach(t, project, probe+" wait")
 	startup, stopStartup := context.WithTimeout(t.Context(), 30*time.Second)
 	defer stopStartup()
 	turn, err := cl.StartTurn(startup, id, "start child and wait")

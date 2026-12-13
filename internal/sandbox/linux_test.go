@@ -148,8 +148,8 @@ func TestBubblewrapCancelReapsDetachedChild(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		if err := cleanup(); err != nil {
-			t.Error(err)
+		if err := cleanup(); !errors.Is(err, context.Canceled) || !errors.Is(err, ErrIncompleteSync) {
+			t.Errorf("expected interrupted synchronization on cancellation, got %v", err)
 		}
 	}()
 	if err := cmd.Start(); err != nil {

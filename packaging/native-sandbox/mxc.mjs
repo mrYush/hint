@@ -3,8 +3,12 @@ import { getPlatformSupport, spawn } from '@microsoft/mxc-sdk/v1'
 import { offlineRequest } from './mxc-policy.mjs'
 
 async function run() {
-  const [, , workspace, script] = process.argv
-  const request = offlineRequest(await getPlatformSupport(), process.env.SystemRoot, workspace, script)
+  const [, , mode, job, script] = process.argv
+  if (mode !== '--private-job' || process.argv.length !== 5) {
+    console.error('MXC requires a private job directory and a script')
+    return 125
+  }
+  const request = offlineRequest(await getPlatformSupport(), process.env.SystemRoot, job, script)
   if (!request) {
     console.error('MXC ProcessContainer unavailable on this Windows build')
     return 125

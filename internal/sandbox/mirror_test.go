@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -215,11 +216,221 @@ func TestMirrorCancelDiscardsUnpublishedFiles(t *testing.T) {
 	put(t, m.dir, "unpublished", "pending")
 	cancel()
 	finish := m.watch(cancel)
-	if err = finish(); err != nil {
-		t.Fatal(err)
+	if err = finish(); !errors.Is(err, ErrIncompleteSync) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancellation lost: %v", err)
 	}
 	missing(t, r.Dir(), "unpublished")
-	missing(t, filepath.Dir(m.dir), filepath.Base(m.dir))
+	missing(t, filepath.Dir(m.jobDir), filepath.Base(m.jobDir))
+}
+
+func TestMirrorFinalPassDeadline(t *testing.T) {
+	r := testRoot(t)
+	m, err := newMirror(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, m.dir, "result", "pending")
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	m.job.ctx, m.host.ctx = ctx, ctx
+	m.host.root = r.WithAccessCheck(func(path string) error {
+		if filepath.Base(path) == "result" {
+			// The process has exited. The deadline expires during publication.
+			<-ctx.Done()
+		}
+		return ctx.Err()
+	})
+	finish := m.watch(cancel)
+	if err = finish(); !errors.Is(err, ErrIncompleteSync) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("finalization reported the wrong result: %v", err)
+	}
+	missing(t, r.Dir(), "result")
+	missing(t, filepath.Dir(m.jobDir), filepath.Base(m.jobDir))
+}
+
+func TestMirrorPreservesEditorSaveAfterScan(t *testing.T) {
+	r := testRoot(t)
+	put(t, r.Dir(), "source", "initial")
+	m, err := newMirror(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := m.close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	put(t, m.dir, "source", "job")
+	current, _, err := m.job.inspect("source", io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Force an atomic save after staging but before publishing the replacement.
+	saved := false
+	m.host.root = r.WithAccessCheck(func(path string) error {
+		if filepath.Base(path) == "source" && !saved {
+			stages, err := filepath.Glob(filepath.Join(r.Dir(), ".hint-transfer-*"))
+			if err != nil {
+				return err
+			}
+			if len(stages) > 0 {
+				saved = true
+				put(t, r.Dir(), "editor-temp", "editor")
+				return os.Rename(filepath.Join(r.Dir(), "editor-temp"), path)
+			}
+		}
+		return nil
+	})
+	err = transfer(m.job, m.host, "source", current, m.base["source"])
+	if !saved || err == nil || !strings.Contains(err.Error(), "conflict") {
+		t.Fatalf("expected a late editor conflict, saved=%v, err=%v", saved, err)
+	}
+	checkFile(t, r.Dir(), "source", "editor")
+	if files, err := os.ReadDir(r.Dir()); err != nil || len(files) != 1 {
+		t.Fatalf("unexpected recovery files %v, %v", files, err)
+	}
+}
+
+func TestMirrorNeverOverwritesNewerSaveDuringRecovery(t *testing.T) {
+	r := testRoot(t)
+	put(t, r.Dir(), "source", "initial")
+	m, err := newMirror(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := m.close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	put(t, m.dir, "source", "job")
+	current, _, err := m.job.inspect("source", io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, r.Dir(), "source", "first save")
+	var saved string
+	m.host.root = r.WithAccessCheck(func(path string) error {
+		if strings.HasPrefix(filepath.Base(path), ".hint-recovery-") && saved == "" {
+			saved = filepath.Base(path)
+			put(t, r.Dir(), "editor-temp", "newest")
+			return os.Rename(filepath.Join(r.Dir(), "editor-temp"), filepath.Join(r.Dir(), "source"))
+		}
+		return nil
+	})
+	err = transfer(m.job, m.host, "source", current, m.base["source"])
+	if err == nil || saved == "" || !strings.Contains(err.Error(), saved) {
+		t.Fatalf("missing recovery location: %v", err)
+	}
+	checkFile(t, r.Dir(), "source", "newest")
+	checkFile(t, r.Dir(), saved, "first save")
+}
+
+func TestMirrorMixedErrorsStopTheJob(t *testing.T) {
+	busy := unstable("log")
+	if !onlyUnstable(errors.Join(busy, nil)) || onlyUnstable(errors.Join(busy, fs.ErrPermission)) {
+		t.Fatal("only a transient read without any cleanup errors can be retried")
+	}
+}
+
+func TestMirrorRestoresOnRevocationDuringPublication(t *testing.T) {
+	r := testRoot(t)
+	put(t, r.Dir(), "source", "initial")
+	m, err := newMirror(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := m.close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	put(t, m.dir, "source", "job")
+	displaced := false
+	m.host.root = r.WithAccessCheck(func(path string) error {
+		if strings.HasPrefix(filepath.Base(path), ".hint-recovery-") {
+			displaced = true
+		}
+		if displaced && filepath.Base(path) == "source" {
+			return fs.ErrPermission
+		}
+		return nil
+	})
+	if err = m.sync(); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("expected a revoked grant, got %v", err)
+	}
+	checkFile(t, r.Dir(), "source", "initial")
+	if files, err := os.ReadDir(r.Dir()); err != nil || len(files) != 1 {
+		t.Fatalf("unexpected recovery files %v, %v", files, err)
+	}
+}
+
+func TestMirrorRetriesFileModifiedDuringHash(t *testing.T) {
+	r := testRoot(t)
+	m, err := newMirror(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := m.close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	put(t, m.dir, "busy", "partial")
+	reads := 0
+	m.job.root = m.job.root.WithAccessCheck(func(path string) error {
+		if filepath.Base(path) == "busy" {
+			// Change size during the post-read handle verification.
+			reads++
+			if reads == 3 {
+				put(t, m.dir, "busy", "complete contents")
+			}
+		}
+		return nil
+	})
+	if err = m.syncPass(); !errors.Is(err, errUnstable) {
+		t.Fatalf("expected an unstable read, got %v", err)
+	}
+	missing(t, r.Dir(), "busy")
+	if err = m.sync(); err != nil {
+		t.Fatal(err)
+	}
+	checkFile(t, r.Dir(), "busy", "complete contents")
+}
+
+func TestMirrorRetriesBusyFileAndPublishesOtherFiles(t *testing.T) {
+	r := testRoot(t)
+	m, err := newMirror(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := m.close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	put(t, m.scratch, "temp", "private")
+	put(t, m.dir, "busy", "partial")
+	put(t, m.dir, "stable", "ready")
+	// Change the source between the scan and the staged copy.
+	changed := false
+	m.host.root = r.WithAccessCheck(func(path string) error {
+		if !changed && filepath.Base(path) == "busy" {
+			changed = true
+			put(t, m.dir, "busy", "complete")
+		}
+		return nil
+	})
+	if err = m.syncPass(); !errors.Is(err, errUnstable) {
+		t.Fatalf("expected a transient write: %v", err)
+	}
+	checkFile(t, r.Dir(), "stable", "ready")
+	missing(t, r.Dir(), "busy")
+	if err = m.sync(); err != nil {
+		t.Fatal(err)
+	}
+	checkFile(t, r.Dir(), "busy", "complete")
+	missing(t, r.Dir(), "temp")
 }
 
 func TestMirrorDeletionStaysPrivate(t *testing.T) {
