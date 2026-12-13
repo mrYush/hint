@@ -101,7 +101,8 @@ The workflow must exist on the default branch before it can receive a manual dis
 The Windows runner needs the label `hint-mxc-disposable` and a clean Windows 11 x64 installation.
 The job installs the MSI from the current workflow run.
 The KVM runner needs the [offline guest image](../packaging/docker-sandbox/README.md) and label `hint-kvm-disposable`.
-A skipped dispatch is an outstanding verification requirement.
+The [hardware qualification issue](https://github.com/mrYush/hint/issues/152) tracks these runs and physical Raspberry Pi acceptance.
+Each target remains experimental until its own run passes.
 
 ## Host commands
 

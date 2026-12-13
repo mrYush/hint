@@ -16,7 +16,7 @@ Windows passed both NTFS reads, failed both WinFsp reads and failed all four chi
 The Windows result separates child launch from filesystem visibility.
 The AppContainer control on NTFS could read its fixtures, but the child-start checks failed even there.
 Qualifying AppContainer would require demonstrating native child launch and cleanup with scoped access to the private copy on a Windows client.
-Keep that PR and its branch as a diagnostic baseline pending replacement qualification.
+The closed PR preserves the diagnostic baseline.
 
 ## Process boundary
 
@@ -68,7 +68,7 @@ The host fixture controls TCP over IPv4 and IPv6 and checks delivery to a UDP li
 Test platform IPC and external routes separately.
 Record runner version, filesystem and backend versions together with the test result.
 A cross-build verifies portability only.
-The [ASAP backlog](phase-2-memory-mcp.md#asap-backlog--2026-12-13) tracks Windows 11 x64 and KVM runner acquisition and acceptance.
+The [hardware qualification issue](https://github.com/mrYush/hint/issues/152) tracks Windows 11 x64, Linux KVM and physical Raspberry Pi runs independently of WP2.14.
 The release workflow reuses the native jobs and downloads the installers tested in the same run.
 The archive check compares their contents byte for byte with the packages under test.
 Do not enable public outbound connections or delegated host execution through the shell policy.
