@@ -104,6 +104,26 @@ func samePath(a, b string, insensitive bool) bool {
 	return a == b
 }
 
+// An editor can move or replace a file between OpenFile and the first
+// identity check. Retry only when the name no longer refers to this handle.
+func (v *tree) excludedOrRenamed(f *os.File, rel string) error {
+	current, err := v.anchor.Lstat(rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return unstable(rel)
+	}
+	if err != nil {
+		return err
+	}
+	opened, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(opened, current) {
+		return unstable(rel)
+	}
+	return errExcluded
+}
+
 // checkHandle verifies the kernel's spelling and identity before using an opened object.
 // Aliases, reparse points, other volumes and multiply linked files stay outside the view.
 func (v *tree) checkHandle(f *os.File, rel string) (os.FileInfo, error) {
@@ -112,7 +132,7 @@ func (v *tree) checkHandle(f *os.File, rel string) (os.FileInfo, error) {
 		return nil, err
 	}
 	if !samePath(name, filepath.Join(v.canonical, rel), v.caseInsensitive) {
-		return nil, errExcluded
+		return nil, v.excludedOrRenamed(f, rel)
 	}
 	if _, err = v.root.ResolveExact(rel); err != nil {
 		return nil, err
@@ -122,7 +142,7 @@ func (v *tree) checkHandle(f *os.File, rel string) (os.FileInfo, error) {
 		return nil, err
 	}
 	if !info.IsDir() && (!info.Mode().IsRegular() || !singleLink) {
-		return nil, errExcluded
+		return nil, v.excludedOrRenamed(f, rel)
 	}
 	if volume != v.volume {
 		return nil, errExcluded

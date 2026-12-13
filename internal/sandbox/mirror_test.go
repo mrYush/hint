@@ -453,6 +453,85 @@ func TestMirrorDeletionStaysPrivate(t *testing.T) {
 	}
 	missing(t, m.dir, "input")
 	checkFile(t, r.Dir(), "input", "keep")
+
+	// A temporary hard link hides the host file for one scan. When it
+	// becomes visible again the job's private deletion must still hold.
+	if err := os.Link(filepath.Join(r.Dir(), "input"), filepath.Join(r.Dir(), ".alias")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.sync(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(r.Dir(), ".alias")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.sync(); err != nil {
+		t.Fatal(err)
+	}
+	missing(t, m.dir, "input")
+	checkFile(t, r.Dir(), "input", "keep")
+}
+
+func TestMirrorRecreateAfterBothSidesDelete(t *testing.T) {
+	for _, tc := range []struct {
+		name, host, job string
+	}{
+		{"host original", "original", ""},
+		{"host changed", "changed", ""},
+		{"job original", "", "original"},
+		{"job changed", "", "changed"},
+		{"both agree", "changed", "changed"},
+		{"conflicting additions", "original", "changed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := testRoot(t)
+			put(t, r.Dir(), "input", "original")
+			m, err := newMirror(t.Context(), r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := m.close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			for _, dir := range []string{r.Dir(), m.dir} {
+				if err := os.Remove(filepath.Join(dir, "input")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := m.sync(); err != nil {
+				t.Fatal(err)
+			}
+			missing(t, r.Dir(), "input")
+			missing(t, m.dir, "input")
+
+			if tc.host != "" {
+				put(t, r.Dir(), "input", tc.host)
+			}
+			if tc.job != "" {
+				put(t, m.dir, "input", tc.job)
+			}
+			err = m.sync()
+			if tc.host != "" && tc.job != "" && tc.host != tc.job {
+				if err == nil || !strings.Contains(err.Error(), "conflict") {
+					t.Fatalf("expected conflicting additions, got %v", err)
+				}
+				checkFile(t, r.Dir(), "input", tc.host)
+				checkFile(t, m.dir, "input", tc.job)
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := tc.host
+			if want == "" {
+				want = tc.job
+			}
+			checkFile(t, r.Dir(), "input", want)
+			checkFile(t, m.dir, "input", want)
+		})
+	}
 }
 
 func TestMirrorWatchRejectsUnauthorisedPublication(t *testing.T) {

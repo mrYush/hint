@@ -137,6 +137,15 @@ func (t *tree) allowed(rel string) error {
 	return err
 }
 
+// A filtered or inaccessible entry can also be absent from a scan.
+func (t *tree) missing(rel string) bool {
+	if t.allowed(rel) != nil {
+		return false
+	}
+	_, err := t.anchor.Lstat(rel)
+	return errors.Is(err, fs.ErrNotExist)
+}
+
 // Bound cancellation latency while streaming large files.
 type checkedReader struct {
 	ctx context.Context
@@ -317,6 +326,13 @@ func (m *mirror) syncPass() error {
 	j, err := m.job.scan()
 	if err != nil {
 		return err
+	}
+	// Once both sides have removed a name, its next use is a new addition.
+	// Keep the baseline for one-sided deletions and temporarily hidden files.
+	for p := range m.base {
+		if h[p].Kind == 0 && j[p].Kind == 0 && m.host.missing(p) && m.job.missing(p) {
+			delete(m.base, p)
+		}
 	}
 	names := make([]string, 0, len(h)+len(j))
 	for name := range h {

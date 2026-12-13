@@ -11,6 +11,52 @@ import (
 	"testing"
 )
 
+func TestMirrorRenameBeforeFirstHandleCheck(t *testing.T) {
+	for _, action := range []string{"rename", "replace", "hard link"} {
+		t.Run(action, func(t *testing.T) {
+			r := testRoot(t)
+			put(t, r.Dir(), "src.go", "first")
+			m, err := newMirror(t.Context(), r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := m.close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			// Pause after opening the entry, before the first identity lookup.
+			f, err := m.host.anchor.OpenFile("src.go", os.O_RDONLY|safeOpenFlags, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := f.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			if action == "hard link" {
+				if err := m.host.anchor.Link("src.go", ".alias"); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := m.host.checkHandle(f, "src.go"); !onlyError(err, errExcluded) {
+					t.Fatalf("expected a stable exclusion, got %v", err)
+				}
+				return
+			}
+			if err := m.host.anchor.Rename("src.go", ".previous"); err != nil {
+				t.Fatal(err)
+			}
+			if action == "replace" {
+				put(t, r.Dir(), "src.go", "latest")
+			}
+			if _, err := m.host.checkHandle(f, "src.go"); !onlyUnstable(err) {
+				t.Fatalf("expected a rescan of the renamed file, got %v", err)
+			}
+		})
+	}
+}
+
 func TestMirrorEditorSaveDuringInitialRead(t *testing.T) {
 	r := testRoot(t)
 	put(t, r.Dir(), "src.go", "first")
