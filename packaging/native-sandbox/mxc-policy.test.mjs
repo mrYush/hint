@@ -36,5 +36,18 @@ test('the private profile stays outside the writable workspace and network acces
     USERPROFILE: scratch, LOCALAPPDATA: scratch, APPDATA: scratch, TEMP: scratch, TMP: scratch
   })
   assert.equal(job.workingDirectory, work)
-  assert.equal(job.command, '"' + system + '\\cmd.exe" /D /S /C "' + command + '"')
+  assert.ok(job.command.startsWith('"' + system + '\\cmd.exe" /D /E:ON /V:OFF /S /C "'))
+  assert.ok(job.command.endsWith(' & ' + command + '"'))
+})
+
+test('initialize the profile selected by Windows before running the exact user command', () => {
+  const support = { isSupported: true, availableMethods: ['processcontainer'] }
+  const input = 'echo "%LOCALAPPDATA%" && echo done > "a file.txt"'
+  const job = offlineRequest(support, root, dir, input)
+  const setup = job.command.slice(0, job.command.indexOf(input))
+  for (const name of ['LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP']) {
+    assert.ok(setup.includes(`if not exist "%${name}%\\." (md "%${name}%" || exit /b 125)`))
+  }
+  assert.ok(!setup.includes(dir))
+  assert.ok(job.command.endsWith(' & ' + input + '"'))
 })
