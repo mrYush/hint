@@ -26,9 +26,13 @@ type allowList struct {
 
 type commandGrant struct{ tool, scope, prefix string }
 
+func canRemember(req agentapi.PermissionRequest) bool {
+	return req.Class == agentapi.ClassExecute && !req.OneShot
+}
+
 // allows reports whether an earlier grant covers req.
 func (l *allowList) allows(req agentapi.PermissionRequest) bool {
-	if req.Class != agentapi.ClassExecute {
+	if !canRemember(req) {
 		return false
 	}
 	l.mu.Lock()
@@ -45,7 +49,7 @@ func (l *allowList) allows(req agentapi.PermissionRequest) bool {
 // request has nothing rememberable — a write, or a command that yields
 // no scope — in which case the answer counts as a one-off allow.
 func (l *allowList) grant(req agentapi.PermissionRequest) bool {
-	if req.Class != agentapi.ClassExecute {
+	if !canRemember(req) {
 		return false
 	}
 	scope := CommandScope(req.Detail)

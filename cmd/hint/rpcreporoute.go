@@ -143,13 +143,14 @@ func (t *repoRoutedTool) InputSchema() json.RawMessage {
 }
 
 type routedCall struct {
-	tool   agentapi.Tool
-	args   json.RawMessage
-	info   workspace.RootInfo
-	lease  workspace.Lease
-	target string
-	scope  string
-	host   bool
+	tool     agentapi.Tool
+	args     json.RawMessage
+	info     workspace.RootInfo
+	lease    workspace.Lease
+	target   string
+	scope    string
+	executor string
+	oneShot  bool
 }
 
 func (t *repoRoutedTool) route(ctx context.Context, args json.RawMessage, execute bool) (routedCall, error) {
@@ -219,8 +220,8 @@ func (t *repoRoutedTool) route(ctx context.Context, args json.RawMessage, execut
 			return routedCall{}, fmt.Errorf("inspect root Git boundary: %w", err)
 		}
 	}
-	scope := ""
-	host := false
+	var scope, executor string
+	var oneShot bool
 	if t.Name() == "bash" {
 		var shell struct {
 			Command, Runtime string
@@ -229,26 +230,32 @@ func (t *repoRoutedTool) route(ctx context.Context, args json.RawMessage, execut
 		if err := json.Unmarshal(raw, &shell); err != nil {
 			return routedCall{}, err
 		}
-		scope = info.ID + "/sandbox/offline/shell"
+		scope, executor = info.ID+"/sandbox/offline/shell", "native sandbox"
 		switch shell.Runtime {
 		case "", "shell":
 			if owner, once := rpc.HostScope(ctx, info.ID, shell.Command, int(shell.Timeout), execute); owner != "" {
 				if once {
 					options = append(options, builtin.WithOneHostCommand())
+					executor, oneShot = "HOST once", true
 				} else {
 					options = append(options, builtin.WithHostShell())
+					executor = "HOST"
 				}
 				scope = info.ID + "/host/" + owner
-				host = true
 			}
 		case "sandbox":
 			// Explicit isolation leaves any one-command host grant available for this turn.
+		case "docker":
+			scope, executor = info.ID+"/sandbox/offline/docker", "Docker VM"
 		default:
-			scope = info.ID + "/sandbox/offline/" + shell.Runtime
+			scope, executor = info.ID+"/sandbox/offline/"+shell.Runtime, "unsupported runtime"
 		}
 	}
 	selected := t.factory(root, options...)
-	return routedCall{tool: selected, args: raw, info: info, lease: lease, target: path, scope: scope, host: host}, nil
+	return routedCall{
+		tool: selected, args: raw, info: info, lease: lease, target: path,
+		scope: scope, executor: executor, oneShot: oneShot,
+	}, nil
 }
 
 func (t *repoRoutedTool) Run(ctx context.Context, id string, args json.RawMessage) (agentapi.ToolResult, error) {
@@ -298,14 +305,14 @@ func (t *repoRoutedTool) Describe(ctx context.Context, args json.RawMessage) (to
 	}
 	req := tool.Describe(ctx, agentapi.ToolCall{Name: t.Name(), Arguments: call.args}, call.tool)
 	label := call.info.Alias
-	if t.Name() == "bash" {
-		if call.host {
-			label += " · HOST"
-		} else {
-			label += " · sandbox"
-		}
+	if call.executor != "" {
+		label += " · " + call.executor
 	}
-	return tool.Description{Scope: call.scope, Summary: fmt.Sprintf("[%s] %s", label, req.Summary), Detail: req.Detail, Path: fmt.Sprintf("%s:%s", call.info.Alias, req.Path)}, nil
+	return tool.Description{
+		Scope: call.scope, OneShot: call.oneShot,
+		Summary: fmt.Sprintf("[%s] %s", label, req.Summary),
+		Detail:  req.Detail, Path: fmt.Sprintf("%s:%s", call.info.Alias, req.Path),
+	}, nil
 }
 
 func (t *repoRoutedTool) Touches(args json.RawMessage) []string {

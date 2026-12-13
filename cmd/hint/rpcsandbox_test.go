@@ -167,6 +167,61 @@ func TestNativeSandboxThroughAttachedClient(t *testing.T) {
 	}
 }
 
+func TestSandboxHostConsentShowsExecutor(t *testing.T) {
+	const command = "go test ./..."
+	const always = `commands starting with "go test"`
+	for _, tc := range []struct {
+		name, runtime, executor, always string
+		host, once                      bool
+	}{
+		{"default", "", "native sandbox", always, false, false},
+		{"explicit isolation", "sandbox", "native sandbox", always, true, false},
+		{"docker", "docker", "Docker VM", always, true, false},
+		{"unknown", "unknown", "unsupported runtime", always, false, false},
+		{"session host", "shell", "HOST", always, true, false},
+		{"one command", "", "HOST once", "", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chat := &fakeChat{reply: func(int) string { return "done" }, call: bashCallWithRuntime(command, tc.runtime)}
+			as, sio, _, _ := testAssembly(t, chat, "")
+			as.opts.hostShell = tc.host
+			ctx := t.Context()
+			a, err := assemble(ctx, as, sio)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer a.close()
+			if tc.once {
+				preview, err := shell.Sandbox(ctx, a.client, a.sessionID, "/sandbox once "+command, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := shell.Sandbox(ctx, a.client, a.sessionID, "/sandbox confirm", preview.Token); err != nil {
+					t.Fatal(err)
+				}
+			}
+			turn, err := a.client.StartTurn(ctx, a.sessionID, "run it")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var prompt *agentapi.PermissionRequest
+			for ev := range turn.Events() {
+				if ev.Permission != nil {
+					prompt = ev.Permission
+					if err := turn.Reply(ctx, prompt.CallID, permission.Deny); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			if turn.Err() != nil || prompt == nil || prompt.OneShot || prompt.Scope != "" ||
+				!strings.Contains(prompt.Summary, "· "+tc.executor+"]") ||
+				prompt.Detail != command || prompt.Always != tc.always {
+				t.Fatalf("unexpected permission prompt %+v (turn error %v)", prompt, turn.Err())
+			}
+		})
+	}
+}
+
 func TestSandboxHostConsentExpiredWhileAwaitingPermission(t *testing.T) {
 	const command = "echo approved"
 	chat := &fakeChat{reply: func(int) string { return "done" }, call: bashCall(command)}

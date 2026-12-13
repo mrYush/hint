@@ -258,6 +258,8 @@ func (e Event) Validate() error {
 type PermissionRequest struct {
 	// Scope is a core-local key for remembered approvals.
 	Scope string `json:"-"`
+	// OneShot prevents the core from using or recording remembered approvals for this call.
+	OneShot bool `json:"-"`
 	// CallID is the [ToolCall.ID] the request is about.
 	CallID string `json:"call_id"`
 	// Tool is the tool that wants to act.

@@ -16,7 +16,8 @@ Ordinary commands do not require a filesystem driver, a virtualization service o
 On the core host, install the matching [native backend](../packaging/native-sandbox/README.md) from the release archive.
 Homebrew and Scoop users also need that helper for isolated desktop shells.
 The profile and temporary files of a desktop command stay outside the synchronized project.
-The core removes the private job directory after completion or cancellation.
+The core removes the working copy and temporary profile after completion or cancellation.
+If an output remains unreadable at completion, check the [recovery instructions](#project-changes).
 
 | Core host | Required mechanism | Qualification |
 |---|---|---|
@@ -39,6 +40,8 @@ Use [the qualification plan](plan/shell-sandbox-redesign.md) to review exactly w
 The core pins both roots, checks the session grant, copies ordinary files and directories and rechecks access during synchronization.
 It skips dot-prefixed entries, protected paths, symbolic links, files with multiple hard links, special files and other volumes.
 For example, the default shell has no project `.git` metadata.
+Linux and macOS preserve literal colons, backslashes, trailing spaces and trailing periods in ordinary file names.
+Windows rejects these spellings within a path component to avoid aliases and alternate data streams.
 Do not place secrets in otherwise readable project files.
 An offline process can return file contents as command output to the model.
 The current limit is 100,000 visible entries and 2 GiB per tree.
@@ -52,6 +55,7 @@ A child can create temporary names in its private directory.
 The core rejects attempts to publish a protected path.
 If two sides edit the same file differently, the core reports a conflict and stops the command.
 The core defers a file that changes while it is being read, continues with other files and retries the busy file.
+If a producer renames a temporary file between scanning and copying, the core scans again to pick up the new name.
 At startup and completion it allows three retries before reporting an incomplete copy.
 When replacing an existing file, the core checks the displaced content and restores a conflicting editor save.
 If another save prevents restoration, keep the current file and compare it with the adjacent `.hint-recovery-*` file named in the error.
@@ -68,6 +72,10 @@ Completed transfers survive a failed shell.
 The core makes a final pass on normal process completion, including nonzero exits.
 Cancellation stops further transfer and discards unpublished state.
 If the final copy fails or times out, the tool reports incomplete synchronization even if the command itself succeeded.
+If a regular output is still unreadable after the retries, Hint reports the affected name and tries to retain the file in a private `recovery` directory on the core host.
+The error gives the temporary directory path when recovery succeeds.
+Inspect the retained files promptly, restore read permission if needed, copy the files you want to keep and remove the recovery directory.
+The core keeps the original file permissions and never imports these files automatically.
 Inspect the project before retrying a command with side effects.
 Changes already published by the shell are outside the file-tool undo journal.
 Files read before revocation cannot be recalled.
@@ -97,6 +105,8 @@ A skipped dispatch is an outstanding verification requirement.
 A host shell runs with the core user's OS privileges and the existing filtered process environment.
 It can access the user's files, credentials and local services.
 The execute confirmation mode still applies.
+When a prompt is required, it identifies the executor as `native sandbox`, `Docker VM`, `HOST` or `HOST once`.
+Only the exact one-use command can consume a `HOST once` grant, and it cannot use or create a remembered command approval.
 A failed sandboxed command is never repeated automatically.
 
 | Operator action | Effect |

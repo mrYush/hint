@@ -148,7 +148,7 @@ func (r shellRoute) result(t *testing.T, cl *rpc.Client, session string, decisio
 		if ev.Kind == agentapi.EventPermission {
 			req := ev.Permission
 			if prompted || r.mode == permission.ModeYolo || req == nil || req.Tool != "bash" ||
-				req.Class != agentapi.ClassExecute || !strings.Contains(req.Summary, "· sandbox]") {
+				req.Class != agentapi.ClassExecute || !strings.Contains(req.Summary, "· native sandbox]") {
 				t.Fatalf("unexpected permission prompt in %s: %+v", r.mode, req)
 			}
 			prompted = true

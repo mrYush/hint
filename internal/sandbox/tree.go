@@ -8,10 +8,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/mrYush/hint/internal/tool"
 )
+
+// An intentional exclusion is different from failing to read an ordinary output.
+var errExcluded = errors.New("entry excluded from the sandbox view")
 
 // Pin both sides before transferring data. Never follow a job-provided path on the host.
 type tree struct {
@@ -75,7 +79,12 @@ func (v *tree) resolve(path string) (string, error) {
 		}
 		path = path[1:]
 		for _, name := range strings.Split(path, "/") {
-			if name == "" || strings.HasPrefix(name, ".") || strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") || strings.ContainsAny(name, "\\:\x00") || !filepath.IsLocal(name) {
+			if name == "" || strings.HasPrefix(name, ".") || strings.ContainsRune(name, 0) || !filepath.IsLocal(name) {
+				return "", fs.ErrPermission
+			}
+			// On Unix these are literal filename bytes. Windows can interpret
+			// them as separators, alternate streams or aliases of another name.
+			if runtime.GOOS == "windows" && (strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") || strings.ContainsAny(name, "\\:")) {
 				return "", fs.ErrPermission
 			}
 		}
@@ -103,7 +112,7 @@ func (v *tree) checkHandle(f *os.File, rel string) (os.FileInfo, error) {
 		return nil, err
 	}
 	if !samePath(name, filepath.Join(v.canonical, rel), v.caseInsensitive) {
-		return nil, fs.ErrPermission
+		return nil, errExcluded
 	}
 	if _, err = v.root.ResolveExact(rel); err != nil {
 		return nil, err
@@ -113,10 +122,10 @@ func (v *tree) checkHandle(f *os.File, rel string) (os.FileInfo, error) {
 		return nil, err
 	}
 	if !info.IsDir() && (!info.Mode().IsRegular() || !singleLink) {
-		return nil, fs.ErrPermission
+		return nil, errExcluded
 	}
 	if volume != v.volume {
-		return nil, fs.ErrPermission
+		return nil, errExcluded
 	}
 	return info, nil
 }
@@ -157,7 +166,7 @@ func (v *tree) open(rel string, flags int, mode fs.FileMode) (f *os.File, info o
 			return nil, nil, e
 		}
 		if !i.IsDir() && !i.Mode().IsRegular() {
-			return nil, nil, fs.ErrPermission
+			return nil, nil, errExcluded
 		}
 	}
 	f, err = p.OpenFile(name, flags|safeOpenFlags, mode.Perm())

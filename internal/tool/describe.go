@@ -31,6 +31,8 @@ type Describer interface {
 type Description struct {
 	// Scope binds remembered approval to the core-selected execution environment.
 	Scope string
+	// OneShot requires a fresh decision that cannot be reused.
+	OneShot bool
 	// Summary is a one-line account of the action, e.g. `edit main.go`.
 	Summary string
 	// Detail is the evidence: a unified diff for a write, the exact command
@@ -77,6 +79,7 @@ func Describe(ctx context.Context, call agentapi.ToolCall, t agentapi.Tool) agen
 			break
 		}
 		req.Scope = desc.Scope
+		req.OneShot = desc.OneShot
 		req.Summary, req.Detail, req.Path = desc.Summary, desc.Detail, desc.Path
 		break
 	}

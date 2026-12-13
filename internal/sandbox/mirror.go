@@ -117,11 +117,19 @@ func newMirror(ctx context.Context, root tool.Root) (*mirror, error) {
 }
 
 func (m *mirror) close() error {
+	return m.cleanup(false)
+}
+
+func (m *mirror) cleanup(keepRecovery bool) error {
 	var err error
 	if m.job != nil {
 		err = errors.Join(m.job.anchor.Close(), m.job.root.Close())
 	}
-	return errors.Join(err, m.host.anchor.Close(), os.RemoveAll(m.jobDir))
+	err = errors.Join(err, m.host.anchor.Close())
+	if keepRecovery {
+		return errors.Join(err, os.RemoveAll(m.dir), os.RemoveAll(m.scratch))
+	}
+	return errors.Join(err, os.RemoveAll(m.jobDir))
 }
 
 func (t *tree) allowed(rel string) error {
@@ -191,6 +199,9 @@ func (t *tree) scan() (manifest, error) {
 			return nil, err
 		}
 		f, _, err := t.open(dir, os.O_RDONLY, 0)
+		if dir != "." && onlyError(err, fs.ErrNotExist) {
+			return nil, unstable(dir)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -213,15 +224,19 @@ func (t *tree) scan() (manifest, error) {
 				return nil, fmt.Errorf("sandbox refused a write to protected path %q", rel)
 			}
 			v, n, err := t.inspect(rel, io.Discard)
-			if onlyUnstable(err) {
-				v = version{Kind: '?'}
-				err = nil
-			}
-			if errors.Is(err, fs.ErrPermission) || errors.Is(err, fs.ErrNotExist) || errors.Is(err, tool.ErrDenied) || errors.Is(err, tool.ErrOutsideRoot) {
+			switch {
+			case err == nil:
+			case onlyError(err, errExcluded):
 				continue
-			}
-			if err != nil {
-				return nil, err
+			case onlyUnstable(err), onlyError(err, fs.ErrNotExist):
+				v = version{Kind: '?'}
+			case !t.private && (onlyError(err, fs.ErrPermission) || onlyError(err, tool.ErrDenied) || onlyError(err, tool.ErrOutsideRoot)):
+				continue
+			case t.private && !entry.IsDir() && onlyError(err, fs.ErrPermission):
+				// A producer may grant read access only after completing a file.
+				v = version{Kind: '!'}
+			default:
+				return nil, fmt.Errorf("inspect %q: %w", rel, err)
 			}
 			bytes += n
 			if bytes > maxBytes || len(out) >= maxFiles {
@@ -242,12 +257,16 @@ func conflict(rel string) error {
 
 var errUnstable = errors.New("file changed while synchronizing")
 
-// Do not retry a transient read if rollback, close or cleanup also failed.
 func onlyUnstable(err error) bool {
+	return onlyError(err, errUnstable)
+}
+
+// Do not retry a transient read if rollback, close or cleanup also failed.
+func onlyError(err, target error) bool {
 	for err != nil {
 		if joined, ok := err.(interface{ Unwrap() []error }); ok {
 			for _, cause := range joined.Unwrap() {
-				if !onlyUnstable(cause) {
+				if !onlyError(cause, target) {
 					return false
 				}
 			}
@@ -255,7 +274,7 @@ func onlyUnstable(err error) bool {
 		}
 		cause := errors.Unwrap(err)
 		if cause == nil {
-			return errors.Is(err, errUnstable)
+			return errors.Is(err, target)
 		}
 		err = cause
 	}
@@ -304,9 +323,13 @@ func (m *mirror) syncPass() error {
 	}
 	slices.Sort(names)
 	var pending error
+	var unreadable unreadableOutputs
 	for _, p := range names {
 		a, b, old := h[p], j[p], m.base[p]
 		switch {
+		case b.Kind == '!':
+			unreadable = append(unreadable, p)
+			continue
 		case a.Kind == '?' || b.Kind == '?':
 			pending = unstable(p)
 			continue
@@ -333,6 +356,9 @@ func (m *mirror) syncPass() error {
 			return err
 		}
 		m.base[p] = a
+	}
+	if len(unreadable) != 0 {
+		return errors.Join(unreadable, pending)
 	}
 	return pending
 }
@@ -368,10 +394,17 @@ func (m *mirror) watch(cancel context.CancelFunc) func() error {
 	return func() error {
 		close(stop)
 		err := <-done
+		var unreadable unreadableOutputs
+		var keep bool
+		if errors.As(err, &unreadable) && m.host.ctx.Err() == nil {
+			var recoveryErr error
+			keep, recoveryErr = m.recoverOutputs(unreadable)
+			err = errors.Join(err, recoveryErr)
+		}
 		if err != nil {
 			err = fmt.Errorf("%w: %w", ErrIncompleteSync, err)
 		}
 		cancel()
-		return errors.Join(err, m.close())
+		return errors.Join(err, m.cleanup(keep))
 	}
 }

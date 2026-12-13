@@ -59,6 +59,11 @@ func transfer(from, to *tree, rel string, want, old version) (err error) {
 	}
 	defer func() { err = errors.Join(err, parent.Remove(stage)) }()
 	got, _, err := from.inspect(rel, dst)
+	// A producer may rename a temporary file or change its permissions
+	// after the scan. Retry only before copying, never on a staging error.
+	if got.Kind == 0 && (onlyError(err, fs.ErrNotExist) || (from.private && onlyError(err, fs.ErrPermission))) {
+		err = unstable(rel)
+	}
 	if err = errors.Join(err, dst.Close()); err != nil {
 		return err
 	}

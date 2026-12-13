@@ -226,14 +226,19 @@ The default is 25.
 Hint has no overall wall-clock timeout.
 With `--max-turns 0`, press Ctrl-C to interrupt a running turn or set an external deadline for unattended runs.
 
-Answering `a` to a command remembers its program and subcommand for the
-rest of the run: `go test` covers `go test ./...` but not `go build`, and
-it is offered only for programs with subcommands (`go`, `git`, `npm`,
-`cargo`, `docker`, …); anything else, and every edit, is confirmed each
-time. File tools never leave the working directory in any mode; `bash` is
-not confined, which is why `--auto-edit` keeps asking for it. Without a
-terminal on stdin (a script, `< /dev/null`) anything that needs an answer
-is denied.
+Shell commands default to the experimental offline [native sandbox](docs/shell-sandbox.md).
+If isolation is unavailable, the command stops before launch.
+Use `/sandbox once <command>` followed by `/sandbox confirm` for one host command, or `/sandbox host` for the current connection and session.
+Use `/sandbox on` to restore isolation.
+Host commands run with your OS permissions on the machine running the core.
+The confirmation identifies the executor as `native sandbox`, `Docker VM`, `HOST` or `HOST once`.
+The approval mode controls prompting independently of isolation, so `--auto-edit` still asks about commands and `--yolo` keeps the sandbox default.
+
+When offered, `a` remembers a program and subcommand for the current session, workspace root and execution scope.
+For example, approving `go test` in the native sandbox covers `go test ./...` there, but `go build` and the same test in a Docker VM need separate approval.
+One-time host commands never offer or reuse an `always` approval.
+File tools stay within the authorized workspace, and each edit in `--ask` mode requires confirmation.
+Without a terminal on stdin, Hint denies any request that needs an answer.
 
 ### One core, several shells
 
@@ -863,7 +868,7 @@ first, with the error as a suffix when the two differ.
 
 **Current limitations**
 
-- Shell commands run with the current user's permissions. [Shell and key access](#api-keys-and-what-the-agent-can-see)
+- Explicitly authorized host commands run with the core user's permissions. [Shell and key access](#api-keys-and-what-the-agent-can-see)
 - Automatic background code indexing stays paused pending Pi 4 resource and model measurements. [Workspace indexing](docs/workspaces.md)
 - You can resume a saved session today. Per-turn file restoration and opt-in recall across separate sessions are tracked in [#141](https://github.com/mrYush/hint/issues/141) and [#143](https://github.com/mrYush/hint/issues/143).
 - Input completion defaults to off because each request sends the current draft and the previous question to the provider, and the [quality and cost evaluation](docs/plan/phase-1-core-service-tui.md#completion-quality-and-cost-evaluation) remains open.

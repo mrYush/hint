@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/windows"
@@ -20,7 +21,7 @@ func identity(f *os.File) (string, uint64, bool, error) {
 		return "", 0, false, err
 	}
 	if st.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-		return "", 0, false, fs.ErrPermission
+		return "", 0, false, errExcluded
 	}
 	path := make([]uint16, 512)
 	for {
@@ -36,6 +37,29 @@ func identity(f *os.File) (string, uint64, bool, error) {
 		}
 		path = make([]uint16, n+1)
 	}
+}
+
+// Query metadata without requesting access to the file contents.
+func (t *tree) verifyRecoveryFile(rel string) error {
+	path := filepath.Join(t.canonical, rel)
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	h, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return err
+	}
+	f := os.NewFile(uintptr(h), path)
+	actual, volume, single, err := identity(f)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	if !single || actual != path || volume != t.volume {
+		return errExcluded
+	}
+	return nil
 }
 
 // Windows does not provide an exchange on two names relative to a pinned directory.
