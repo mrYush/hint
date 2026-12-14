@@ -39,6 +39,7 @@ Use [the qualification plan](plan/shell-sandbox-redesign.md) to review exactly w
 
 The core pins both roots, checks the session grant, copies ordinary files and directories and rechecks access during synchronization.
 It skips dot-prefixed entries, protected paths, symbolic links, files with multiple hard links, special files and other volumes.
+The parent project also skips nested Git repositories and separately registered workspace roots.
 For example, the default shell has no project `.git` metadata.
 Linux and macOS preserve literal colons, backslashes, trailing spaces and trailing periods in ordinary file names.
 Windows rejects these spellings within a path component to avoid aliases and alternate data streams.
@@ -68,6 +69,7 @@ Deleting a file in the job does not delete the original.
 If the editor deletes a previously synchronized file while the job still has its copy, synchronization reports a conflict.
 Once a scan observes the file missing on both sides, a later creation at that name is treated as a new file.
 The destination of a rename may appear as an additional file.
+On Unix, content edits preserve the destination file's permission bits, with execute bits adjusted when executability changes.
 File ownership, extended attributes and ACLs are not synchronized.
 Directories and ordinary files are the supported exchange format.
 

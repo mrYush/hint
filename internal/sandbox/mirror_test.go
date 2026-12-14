@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mrYush/hint/internal/tool"
+	"github.com/mrYush/hint/internal/workspace"
 )
 
 func testRoot(t *testing.T) tool.Root {
@@ -141,6 +142,60 @@ func TestMirrorLiveExchange(t *testing.T) {
 	}
 	exchange(m.dir, r.Dir(), "generated")
 	exchange(r.Dir(), m.dir, "editor-reply")
+}
+
+func TestMirrorSkipsNestedWorkspaceRoots(t *testing.T) {
+	r := testRoot(t)
+	registry, err := workspace.New(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := registry.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	session := registry.NewSession()
+	for _, name := range []string{"repo/.git", "submodule", "attached"} {
+		if err := os.MkdirAll(filepath.Join(r.Dir(), name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, r.Dir(), "submodule/.git", "gitdir: ../modules/submodule")
+	if _, err := session.AttachLocal(filepath.Join(r.Dir(), "attached"), "attached"); err != nil {
+		t.Fatal(err)
+	}
+	root, _, err := session.ToolRoot("primary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, r.Dir(), "sibling", "initial")
+	m, err := newMirror(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := m.close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	for _, name := range []string{"repo", "submodule", "attached"} {
+		missing(t, m.dir, name)
+	}
+	checkFile(t, m.dir, "sibling", "initial")
+	put(t, m.dir, "sibling", "edited")
+	if err := m.sync(); err != nil {
+		t.Fatal(err)
+	}
+	checkFile(t, r.Dir(), "sibling", "edited")
+	if err := os.Mkdir(filepath.Join(m.dir, "repo"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, m.dir, "repo/output", "pending")
+	if err := m.sync(); !errors.Is(err, workspace.ErrBoundary) {
+		t.Fatalf("expected a refusal to publish into a nested root, got %v", err)
+	}
+	missing(t, r.Dir(), "repo/output")
 }
 
 func TestMirrorRevocation(t *testing.T) {

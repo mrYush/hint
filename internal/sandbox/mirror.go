@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/mrYush/hint/internal/tool"
+	"github.com/mrYush/hint/internal/workspace"
 )
 
 const maxFiles = 100000
@@ -245,6 +246,9 @@ func (t *tree) scan() (manifest, error) {
 				continue
 			case onlyUnstable(err), onlyError(err, fs.ErrNotExist):
 				v = version{Kind: '?'}
+			case !t.private && onlyError(err, workspace.ErrBoundary):
+				// Leave nested roots to their own grant and keep scanning their siblings.
+				continue
 			case !t.private && (onlyError(err, fs.ErrPermission) || onlyError(err, tool.ErrDenied) || onlyError(err, tool.ErrOutsideRoot)):
 				continue
 			case t.private && !entry.IsDir() && onlyError(err, fs.ErrPermission):

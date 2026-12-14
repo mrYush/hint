@@ -34,10 +34,11 @@ func transfer(from, to *tree, rel string, want, old version) (err error) {
 		return conflict(rel)
 	}
 	stage := ".hint-transfer-" + rand.Text()
-	perm := fs.FileMode(0600)
+	createMode := fs.FileMode(0600)
 	if want.Exec {
-		perm = 0700
+		createMode = 0700
 	}
+	var oldPerm fs.FileMode
 	if old.Kind == 'f' {
 		i, e := parent.Lstat(name)
 		if e != nil {
@@ -46,14 +47,9 @@ func transfer(from, to *tree, rel string, want, old version) (err error) {
 		if !i.Mode().IsRegular() {
 			return conflict(rel)
 		}
-		perm = i.Mode().Perm()
-		if !want.Exec {
-			perm &^= 0111
-		} else {
-			perm |= 0100
-		}
+		oldPerm = i.Mode().Perm()
 	}
-	dst, err := parent.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	dst, err := parent.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, createMode)
 	if err != nil {
 		return err
 	}
@@ -64,14 +60,25 @@ func transfer(from, to *tree, rel string, want, old version) (err error) {
 	if got.Kind == 0 && (onlyError(err, fs.ErrNotExist) || (from.private && onlyError(err, fs.ErrPermission))) {
 		err = unstable(rel)
 	}
+	if err == nil && got != want {
+		err = unstable(rel)
+	}
+	if err == nil && old.Kind == 'f' {
+		// Apply the destination mode after copying so umask only affects new files.
+		perm := oldPerm
+		if want.Exec != old.Exec {
+			perm &^= 0111
+			if want.Exec {
+				perm |= 0100
+			}
+		}
+		err = dst.Chmod(perm)
+	}
 	if err = errors.Join(err, dst.Close()); err != nil {
 		return err
 	}
-	if got != want {
-		return unstable(rel)
-	}
 	if old.Kind != 0 {
-		return to.replace(parent, rel, stage, old)
+		return to.replace(parent, rel, stage, old, oldPerm)
 	}
 	if err = to.allowed(rel); err != nil {
 		return err
@@ -84,7 +91,7 @@ func transfer(from, to *tree, rel string, want, old version) (err error) {
 
 // Reserve a unique recovery name and verify hard link support before touching
 // the original. The transfer name always belongs to the staged file.
-func (t *tree) replace(parent *os.Root, rel, stage string, old version) (err error) {
+func (t *tree) replace(parent *os.Root, rel, stage string, old version, oldPerm fs.FileMode) (err error) {
 	name := filepath.Base(rel)
 	backup := ".hint-recovery-" + rand.Text()
 	saved := filepath.Join(filepath.Dir(rel), backup)
@@ -124,7 +131,7 @@ func (t *tree) replace(parent *os.Root, rel, stage string, old version) (err err
 	if err != nil {
 		return err
 	}
-	err = t.verifyDisplaced(parent, rel, saved, old)
+	err = t.verifyDisplaced(parent, rel, saved, old, oldPerm)
 	if err == nil && !exchanged {
 		err = parent.Link(stage, name)
 	}
@@ -155,11 +162,14 @@ func (t *tree) replace(parent *os.Root, rel, stage string, old version) (err err
 	return err
 }
 
-func (t *tree) verifyDisplaced(parent *os.Root, rel, saved string, old version) error {
+func (t *tree) verifyDisplaced(parent *os.Root, rel, saved string, old version, oldPerm fs.FileMode) error {
 	name := filepath.Base(saved)
 	before, err := parent.Lstat(name)
 	if err != nil {
 		return err
+	}
+	if before.Mode().Perm() != oldPerm {
+		return conflict(rel)
 	}
 	current, _, err := t.readVersion(saved, io.Discard)
 	if err != nil {

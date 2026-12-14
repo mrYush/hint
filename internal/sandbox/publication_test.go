@@ -8,8 +8,66 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
+
+func TestMirrorPreservesDestinationPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires POSIX permission bits")
+	}
+	for _, mode := range []fs.FileMode{0664, 0650} {
+		t.Run(mode.String(), func(t *testing.T) {
+			r := testRoot(t)
+			put(t, r.Dir(), "shared", "initial")
+			path := filepath.Join(r.Dir(), "shared")
+			if err := os.Chmod(path, mode); err != nil {
+				t.Fatal(err)
+			}
+			m, err := newMirror(t.Context(), r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := m.close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			put(t, m.dir, "shared", "edited")
+			if err := m.sync(); err != nil {
+				t.Fatal(err)
+			}
+			checkFile(t, r.Dir(), "shared", "edited")
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := info.Mode().Perm(); got != mode {
+				t.Fatalf("published mode %o, want %o", got, mode)
+			}
+			// A later chmod on the destination must survive a conflicting publication.
+			put(t, m.dir, "shared", "second edit")
+			m.host.root = r.WithAccessCheck(func(abs string) error {
+				if abs != path {
+					return nil
+				}
+				stages, err := filepath.Glob(filepath.Join(r.Dir(), ".hint-transfer-*"))
+				if err != nil || len(stages) == 0 {
+					return err
+				}
+				return os.Chmod(path, mode&^0070)
+			})
+			if err := m.sync(); err == nil || !strings.Contains(err.Error(), "conflict") {
+				t.Fatalf("expected a conflict after permissions changed, got %v", err)
+			}
+			checkFile(t, r.Dir(), "shared", "edited")
+			info, err = os.Stat(path)
+			if err != nil || info.Mode().Perm() != mode&^0070 {
+				t.Fatalf("expected the editor's permissions, got %v (%v)", info, err)
+			}
+		})
+	}
+}
 
 func TestMirrorRenameBeforeFirstHandleCheck(t *testing.T) {
 	for _, action := range []string{"rename", "replace", "hard link"} {
