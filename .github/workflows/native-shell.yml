@@ -1,0 +1,295 @@
+name: Native shell acceptance
+
+on:
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      windows11:
+        description: Run on a disposable Windows 11 MXC runner
+        type: boolean
+        default: false
+      docker_vm:
+        description: Run on a disposable KVM runner with the offline image
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  refusal:
+    name: Refuse without packaged helpers (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2022]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Require refusal and exercise file synchronization
+        env:
+          HINT_TEST_NATIVE_SHELL: unavailable
+        run: go test -count=1 -run 'Test(Mirror|NativeShellAcceptance|SandboxHostConsent|SandboxServerOwner|Bash_ExplicitSandbox)' ./cmd/hint ./internal/sandbox ./internal/tool/builtin
+
+  mac-package:
+    name: Build universal Seatbelt installer
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify the universal package
+        run: |
+          export RUSTUP_TOOLCHAIN=1.100.1
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target x86_64-apple-darwin
+          version=0.0.1
+          if [[ $GITHUB_REF_TYPE == tag ]]; then
+            [[ $GITHUB_REF_NAME =~ ^v([0-9]+\.[0-9]+\.[0-9]+)([-+].*)?$ ]]
+            version=${BASH_REMATCH[1]}
+          fi
+          packaging/native-sandbox/build-macos.sh "$RUNNER_TEMP/package" "$version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hint-sandbox-darwin
+          path: ${{ runner.temp }}/package/hint-sandbox.pkg
+          if-no-files-found: error
+          retention-days: 2
+
+  seatbelt:
+    needs: mac-package
+    name: Seatbelt through an attached core (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: hint-sandbox-darwin
+          path: ${{ runner.temp }}/package
+      - name: Install the release package on a clean runner
+        run: |
+          sw_vers
+          uname -m
+          helper=/usr/local/libexec/hint-sandbox/private-job-v1/hint-seatbelt
+          test ! -e "$helper"
+          sudo installer -pkg "$RUNNER_TEMP/package/hint-sandbox.pkg" -target /
+          test -x "$helper"
+      - name: Require native execution and cancellation
+        env:
+          HINT_TEST_NATIVE_SHELL: required
+        run: go test -count=1 -timeout=4m -v -run 'Test(NativeShellAcceptance|SandboxHostConsent|Bash_ExplicitSandbox)' ./cmd/hint ./internal/tool/builtin
+
+  windows-package:
+    name: Build Windows installer (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, arch: x64, goarch: amd64 }
+          - { os: windows-11-arm, arch: arm64, goarch: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+          architecture: ${{ matrix.arch }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: node --test packaging/native-sandbox/mxc-policy.test.mjs
+      - name: Build an offline per-machine MSI
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          if ((node -p process.arch) -ne '${{ matrix.arch }}') { throw 'Wrong Node architecture' }
+          $version = '0.0.1'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -notmatch '^v(\d+\.\d+\.\d+)([-+].*)?$') { throw 'Invalid release tag' }
+            $version = $Matches[1]
+          }
+          ./packaging/native-sandbox/build-windows.ps1 -OutputDirectory "$env:RUNNER_TEMP/package" -Version $version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hint-sandbox-windows_${{ matrix.goarch }}
+          path: ${{ runner.temp }}/package/hint-sandbox.msi
+          if-no-files-found: error
+          retention-days: 2
+
+  mxc-package:
+    name: Validate Windows MXC package on Server
+    needs: windows-package
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: hint-sandbox-windows_amd64
+          path: ${{ runner.temp }}/package
+      - name: Check that the installed SDK loads and refuses an unsupported system
+        run: ./packaging/native-sandbox/install-windows.ps1 -Package "$env:RUNNER_TEMP/package/hint-sandbox.msi" -Architecture x64 -ExpectUnavailable
+
+  mxc-arm64:
+    needs: windows-package
+    name: ProcessContainer through an attached core (Windows 11 ARM64)
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          architecture: arm64
+      - uses: actions/download-artifact@v4
+        with:
+          name: hint-sandbox-windows_arm64
+          path: ${{ runner.temp }}/package
+      - name: Install the ARM64 MSI and check ProcessContainer independently of RPC
+        run: |
+          Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' | Select-Object DisplayVersion, CurrentBuild, UBR
+          if ((go env GOARCH) -ne 'arm64') { throw 'Expected native arm64 Go' }
+          ./packaging/native-sandbox/install-windows.ps1 -Package "$env:RUNNER_TEMP/package/hint-sandbox.msi" -Architecture arm64
+      - name: Require ProcessContainer execution and cancellation
+        env:
+          HINT_TEST_NATIVE_SHELL: required
+        run: go test -count=1 -timeout=4m -v -run 'Test(NativeShellAcceptance|Mirror|SandboxHostConsent|Bash_ExplicitSandbox)' ./cmd/hint ./internal/sandbox ./internal/tool/builtin
+
+  archives:
+    name: Verify native installers in release archives
+    needs: [mac-package, windows-package]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hint-sandbox-*
+          path: .tmp/packages
+      - uses: goreleaser/goreleaser-action@v6
+        with:
+          distribution: goreleaser
+          version: v2.19.0
+          args: release --snapshot --clean --skip=publish
+      - name: Compare each installer with the package under test
+        shell: bash
+        run: |
+          for arch in amd64 arm64; do
+            tar -xOzf dist/hint_*_darwin_${arch}.tar.gz hint-sandbox.pkg |
+              cmp - .tmp/packages/hint-sandbox-darwin/hint-sandbox.pkg
+            unzip -p dist/hint_*_windows_${arch}.zip hint-sandbox.msi |
+              cmp - ".tmp/packages/hint-sandbox-windows_$arch/hint-sandbox.msi"
+            dpkg-deb --field dist/hint_*_linux_${arch}.deb Depends | grep -w bubblewrap
+          done
+
+  # Exercise the same probe as the offline VM on a disposable hosted runner.
+  # Only the manual KVM job below exercises Hint's VM and artifact transport.
+  docker-network:
+    name: Docker network isolation during build and run (hosted Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Prepare a standalone probe and a minimal build context
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          go test -count=1 ./internal/sandbox/testdata/dockerprobe
+          mkdir "$RUNNER_TEMP/docker-context"
+          cp internal/sandbox/testdata/dockerprobe/Dockerfile "$RUNNER_TEMP/docker-context/"
+          go build -buildvcs=false -o "$RUNNER_TEMP/docker-context/probe" ./internal/sandbox/testdata/dockerprobe
+      - name: Require only loopback inside Dockerfile RUN
+        run: docker build --pull=false --no-cache --network=none --progress=plain -t hint-network-test "$RUNNER_TEMP/docker-context"
+      - name: Require only loopback inside the running container
+        run: |
+          result=$(docker run --rm --pull=never --network=none hint-network-test)
+          test "$result" = 'run verified'
+      - name: Confirm the probe rejects an extra interface
+        run: |
+          docker network create --internal hint-internal
+          trap 'docker network rm hint-internal' EXIT
+          if docker run --rm --pull=never --network=hint-internal hint-network-test >"$RUNNER_TEMP/control.log" 2>&1; then
+            echo 'The probe accepted an additional network interface' >&2
+            exit 1
+          fi
+          grep -Fx 'run: expected only the loopback interface' "$RUNNER_TEMP/control.log"
+
+  # User-controlled pull requests must never select a privileged self-hosted runner.
+  mxc:
+    needs: windows-package
+    if: github.event_name == 'workflow_dispatch' && inputs.windows11
+    runs-on: [self-hosted, Windows, X64, hint-mxc-disposable]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          architecture: x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: hint-sandbox-windows_amd64
+          path: ${{ runner.temp }}/package
+      - name: Install this revision on Windows 11 x64
+        shell: pwsh
+        run: |
+          $os = Get-CimInstance Win32_OperatingSystem
+          if ($os.ProductType -ne 1 -or $os.BuildNumber -lt 26100 -or (go env GOARCH) -ne 'amd64') {
+            throw 'Windows 11 x64 24H2 or newer and native Go are required'
+          }
+          ./packaging/native-sandbox/install-windows.ps1 -Package "$env:RUNNER_TEMP/package/hint-sandbox.msi" -Architecture x64
+      - name: Require native ProcessContainer and process-tree cleanup
+        env:
+          HINT_TEST_NATIVE_SHELL: required
+        run: go test -count=1 -timeout=4m -v -run 'Test(NativeShellAcceptance|Mirror|SandboxHostConsent|Bash_ExplicitSandbox)' ./cmd/hint ./internal/sandbox ./internal/tool/builtin
+
+  docker:
+    if: github.event_name == 'workflow_dispatch' && inputs.docker_vm
+    runs-on: [self-hosted, Linux, X64, hint-kvm-disposable]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Require native KVM on x64
+        run: test "$(uname -m)" = x86_64 && test "$(go env GOARCH)" = amd64 && test -w /dev/kvm
+      - name: Verify guest, build and container networking, artifacts and cancellation
+        env:
+          HINT_TEST_DOCKER_VM: '1'
+        run: go test -count=1 -timeout=12m -v -run '^TestDockerVM' ./internal/sandbox

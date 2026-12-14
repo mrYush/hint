@@ -103,7 +103,7 @@ The release target for a stable public SDK is [Phase 7](phase-7-feature-store.md
    the user sees what a fallback would send. Both sit on the WP0.3 router and
    would make "offline as a first-class mode" (PLAN.md §1.4) a concrete
    guarantee instead of a positioning claim.
-3. Shell commands currently run with the user's OS permissions and a filtered environment. WP2.14 extends isolation to subprocesses and Docker workloads. [Shell sandbox](phase-2-memory-mcp.md#wp214--shell-sandbox)
+3. The RPC core routes shell commands through the [shell execution policy](../shell-sandbox.md). [Shell sandbox](phase-2-memory-mcp.md#wp214--shell-sandbox)
 4. Harbor exercises the production headless loop and records verifier outcomes. The real GLM run and the broader task-quality scorecard remain open. [Harbor acceptance](phase-2r-review.md#wp2r3--harbor-benchmark-integration)
 5. WP2.13 restores files by turn or message through the core, with conflict detection and explicit confirmation.
    WP2.3 plans opt-in vector search and a local graph database for source-backed relationships across sessions. [Phase 2 and 2R register](phase-2r-review.md#phase-2-and-2r-decisions)

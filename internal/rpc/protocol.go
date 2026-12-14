@@ -105,6 +105,7 @@ type helloParams struct {
 }
 
 type helloResult struct {
+	ShellPolicy     bool   `json:"shell_policy,omitempty"`
 	ProtocolVersion int    `json:"protocol_version"`
 	Server          string `json:"server"`
 	Version         string `json:"version,omitempty"`

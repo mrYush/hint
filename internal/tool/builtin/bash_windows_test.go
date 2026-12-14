@@ -116,7 +116,7 @@ func TestWindowsBashQuotesAndOperators(t *testing.T) {
 	}
 	for _, path := range []string{executable, copied} {
 		t.Run(filepath.Base(path), func(t *testing.T) {
-			tl := builtin.NewBash(newRoot(t, map[string]string{"input with spaces.txt": "from-file\r\n"}))
+			tl := builtin.NewBash(newRoot(t, map[string]string{"input with spaces.txt": "from-file\r\n"}), builtin.WithHostShell())
 			helper := windowsBashCommand(path)
 			for _, tt := range []struct {
 				name, command, want string
@@ -149,7 +149,7 @@ func TestWindowsBashContracts(t *testing.T) {
 	}
 	helper := windowsBashCommand(executable)
 	root := newRoot(t, nil)
-	tl := builtin.NewBash(root)
+	tl := builtin.NewBash(root, builtin.WithHostShell())
 	if !strings.Contains(tl.Description(), "cmd.exe syntax") {
 		t.Fatalf("shell syntax missing from description: %q", tl.Description())
 	}
@@ -185,13 +185,13 @@ func TestWindowsBashContracts(t *testing.T) {
 		}
 		return append(out, "KEEP_ME=yes")
 	}
-	tl = builtin.NewBash(root, builtin.WithEnviron(env))
+	tl = builtin.NewBash(root, builtin.WithHostShell(), builtin.WithEnviron(env))
 	if got := strings.TrimSpace(ok(t, command(tl, helper+"env"))); got != `["yes",""]` {
 		t.Fatalf("filtered environment = %q", got)
 	}
 	// cmd.exe emits CRLF; the helper emits LF, exercising bounded output
 	// independently of the shell's own line-ending convention.
-	tl = builtin.NewBash(root, builtin.WithLimits(tool.Limits{MaxOutput: 3000}))
+	tl = builtin.NewBash(root, builtin.WithHostShell(), builtin.WithLimits(tool.Limits{MaxOutput: 3000}))
 	got = ok(t, command(tl, helper+"output"))
 	if len(got) > 3000 || !strings.HasPrefix(got, "head\n") || !strings.HasSuffix(got, "tail\n") || !strings.Contains(got, "[output truncated:") {
 		t.Fatalf("bounded output lost its contract: %q", got)
@@ -236,7 +236,7 @@ func TestWindowsBashProcessTree(t *testing.T) {
 			}
 			done := make(chan outcome, 1)
 			go func() {
-				res, err := builtin.NewBash(root).Run(ctx, "tree", args)
+				res, err := builtin.NewBash(root, builtin.WithHostShell()).Run(ctx, "tree", args)
 				done <- outcome{res, err}
 			}()
 			// The leaf is a grandchild of the shell and does not inherit its

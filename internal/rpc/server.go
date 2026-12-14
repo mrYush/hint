@@ -27,6 +27,8 @@ const DefaultPermissionWait = 2 * time.Minute
 // the pipe is the credential.
 type Server struct {
 	Engine Engine
+	// AllowHostShell is the core owner's ceiling for all attached clients.
+	AllowHostShell bool
 	// Token, when set, must match hello's token.
 	Token string
 	// Version is reported by hello. Empty is fine.
@@ -191,14 +193,17 @@ func (s *Server) cancelOwned(c *conn) {
 }
 
 type conn struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	nc      net.Conn
-	dec     *json.Decoder
-	enc     *json.Encoder
-	srv     *Server
-	wmu     sync.Mutex
-	helloed bool
+	ctx                     context.Context
+	cancel                  context.CancelFunc
+	nc                      net.Conn
+	dec                     *json.Decoder
+	enc                     *json.Encoder
+	srv                     *Server
+	wmu                     sync.Mutex
+	helloed                 bool
+	hostSession             string
+	shellOwner              string
+	shellPreview, shellOnce *shellGrant
 	// completes are the complete requests in flight on this connection,
 	// by the client's id, so complete.cancel and a newer complete can
 	// end them. cmu guards it.
@@ -247,6 +252,14 @@ func (c *conn) dispatch(req request) {
 		c.sessionOpen(req)
 	case "session.attach":
 		c.sessionAttach(req)
+	case "core.sandbox":
+		if core, ok := c.srv.Engine.(interface{ ShellBackend() string }); ok {
+			_ = c.writeResult(req.ID, SandboxStatus{Text: core.ShellBackend()})
+		} else {
+			_ = c.writeError(req.ID, errCode(CodeMethodNotFound, "sandbox diagnostics unavailable"))
+		}
+	case "session.sandbox":
+		c.sessionSandbox(req)
 	case "session.undo":
 		c.sessionUndo(req)
 	case "session.repos.cancel", "session.undo.cancel":
@@ -303,7 +316,8 @@ func (c *conn) hello(req request) {
 		return
 	}
 	c.helloed = true
-	_ = c.writeResult(req.ID, helloResult{ProtocolVersion: ProtocolVersion, Server: "hint", Version: c.srv.Version})
+	_, shellPolicy := c.srv.Engine.(interface{ ShellBackend() string })
+	_ = c.writeResult(req.ID, helloResult{ShellPolicy: shellPolicy, ProtocolVersion: ProtocolVersion, Server: "hint", Version: c.srv.Version})
 }
 
 func (c *conn) sessionList(req request) {
@@ -330,7 +344,7 @@ func (c *conn) sessionOpen(req request) {
 		return
 	}
 	sess = c.srv.hold(sess)
-	_ = c.writeResult(req.ID, sessionView(sess))
+	c.sessionSelected(req, sess)
 }
 
 func (c *conn) sessionAttach(req request) {
@@ -340,7 +354,7 @@ func (c *conn) sessionAttach(req request) {
 		return
 	}
 	if sess := c.srv.lookup(p.ID); sess != nil {
-		_ = c.writeResult(req.ID, sessionView(sess))
+		c.sessionSelected(req, sess)
 		return
 	}
 	sess, err := c.srv.Engine.Attach(c.ctx, p.ID)
@@ -349,6 +363,13 @@ func (c *conn) sessionAttach(req request) {
 		return
 	}
 	sess = c.srv.hold(sess)
+	c.sessionSelected(req, sess)
+}
+
+// Reset connection grants only after the core accepts the session switch.
+// A rejected open, attach or fork leaves the client on the previous session.
+func (c *conn) sessionSelected(req request, sess Session) {
+	c.resetShell()
 	_ = c.writeResult(req.ID, sessionView(sess))
 }
 
@@ -418,7 +439,7 @@ func (c *conn) sessionFork(req request) {
 		return
 	}
 	sess = c.srv.hold(sess)
-	_ = c.writeResult(req.ID, sessionView(sess))
+	c.sessionSelected(req, sess)
 }
 
 // complete runs beside the connection's loop: a completion waits on a
@@ -565,6 +586,13 @@ func (c *conn) turnStart(req request) {
 		_ = c.writeError(req.ID, errCode(CodeBusy, "session %s already has a turn in flight", sess.ID()))
 		return
 	}
+	if c.hostSession == sess.ID() || (c.shellOnce != nil && c.shellOnce.session == sess.ID()) {
+		if c.shellOwner == "" {
+			c.shellOwner = rand.Text()
+		}
+		ctx = context.WithValue(ctx, shellKey{}, turnShell{host: c.hostSession == sess.ID(), once: c.shellOnce, owner: c.shellOwner})
+	}
+	c.shellOnce = nil
 	events, err := sess.RunTurn(ctx, p.Text, box)
 	if err != nil {
 		c.srv.finishTurn(turnID)

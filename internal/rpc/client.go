@@ -82,6 +82,9 @@ func Dial(ctx context.Context, rw io.ReadWriteCloser, token string) (*Client, er
 // ServerVersion is the build the server reported in hello.
 func (c *Client) ServerVersion() string { return c.hello.Version }
 
+// HasShellPolicy reports whether the core supports explicit shell isolation.
+func (c *Client) HasShellPolicy() bool { return c.hello.ShellPolicy }
+
 // Close ends the connection. Calls in flight fail with ErrClosed and
 // open turns see their event channel closed.
 func (c *Client) Close() error {

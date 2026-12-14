@@ -29,7 +29,7 @@ func TestBash_RunsWithoutTheKeys(t *testing.T) {
 		}
 		return out
 	}
-	got := ok(t, run(t, builtin.NewBash(root, builtin.WithEnviron(env)), `{"command":"env"}`))
+	got := ok(t, run(t, builtin.NewBash(root, builtin.WithHostShell(), builtin.WithEnviron(env)), `{"command":"env"}`))
 	if strings.Contains(got, "sk-env-1234567890abcdef") || strings.Contains(got, "APIBAR_KEY=") {
 		t.Errorf("the key reached the subprocess:\n%s", got)
 	}
@@ -37,7 +37,7 @@ func TestBash_RunsWithoutTheKeys(t *testing.T) {
 		t.Errorf("the rest of the environment was lost:\n%s", got)
 	}
 	// Without the option the process environment is passed as it is.
-	got = ok(t, run(t, builtin.NewBash(root), `{"command":"env"}`))
+	got = ok(t, run(t, builtin.NewBash(root, builtin.WithHostShell()), `{"command":"env"}`))
 	if !strings.Contains(got, "APIBAR_KEY=") {
 		t.Errorf("the default environment lost a variable:\n%s", got)
 	}

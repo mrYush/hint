@@ -59,7 +59,7 @@ func (g *Gate) Authorize(ctx context.Context, req agentapi.PermissionRequest) (b
 	if g.prompter == nil {
 		return false, nil
 	}
-	if req.Always == "" {
+	if req.Always == "" || req.OneShot {
 		// Review labels every request it asks about; a caller that built
 		// the request itself gets the same policy applied here.
 		req.Always = g.alwaysLabel(req)
@@ -85,10 +85,10 @@ func (g *Gate) Authorize(ctx context.Context, req agentapi.PermissionRequest) (b
 }
 
 // alwaysLabel describes what "always" would remember for req, or "" when
-// the option is not offered — every write, and a command without a
-// scope (see [CommandScope]).
+// the option is not offered — every write, a one-shot approval, or a
+// command without a scope (see [CommandScope]).
 func (g *Gate) alwaysLabel(req agentapi.PermissionRequest) string {
-	if req.Class != agentapi.ClassExecute {
+	if !canRemember(req) {
 		return ""
 	}
 	scope := CommandScope(req.Detail)

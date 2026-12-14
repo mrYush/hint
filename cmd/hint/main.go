@@ -107,6 +107,7 @@ const (
 
 // options are the choices of one invocation, as read from the flags.
 type options struct {
+	hostShell     bool
 	env           environment
 	flags         config.Flags
 	mode          permission.Mode
@@ -137,7 +138,7 @@ func newRootCommand() *cobra.Command {
 
 func newRootCommandWithEnvironment(env environment) *cobra.Command {
 	var flags config.Flags
-	var ask, autoEdit, yolo bool
+	var ask, autoEdit, yolo, hostShell bool
 	var continueLast, resume, noSession bool
 	var sessionID, prompt, output, rpcMode, connect string
 	var debug, tuiMode, plain bool
@@ -186,16 +187,16 @@ keeps the line REPL.`,
 				return err
 			}
 			opts := options{
-				indexMaxBytes: indexMaxBytes,
-				env:           env,
-				flags:         flags,
-				mode:          runMode(ask, autoEdit, yolo),
-				session:       sessionModeOf(continueLast, resume, noSession, sessionID),
-				sessionID:     sessionID,
-				debug:         debug,
-				connect:       connect,
-				tui:           useTUI(tuiMode, plain, os.Stdout),
-				maxTurns:      turns,
+				indexMaxBytes: indexMaxBytes, hostShell: hostShell,
+				env:       env,
+				flags:     flags,
+				mode:      runMode(ask, autoEdit, yolo),
+				session:   sessionModeOf(continueLast, resume, noSession, sessionID),
+				sessionID: sessionID,
+				debug:     debug,
+				connect:   connect,
+				tui:       useTUI(tuiMode, plain, os.Stdout),
+				maxTurns:  turns,
 			}
 			if rpcMode != "" && rpcMode != "rpc" {
 				return fmt.Errorf("%w: --mode must be rpc, not %q", errFlagUsage, rpcMode)
@@ -260,6 +261,7 @@ keeps the line REPL.`,
 	// so they are plain flags rather than config.Flags. --ask exists so
 	// that a script can spell the default out; the three are exclusive
 	// and cobra rejects two at once.
+	rootCmd.Flags().BoolVar(&hostShell, "host-shell", false, "Explicitly allow this session to execute shell commands on the core host")
 	rootCmd.Flags().BoolVar(&ask, "ask", false, "Confirm every file edit and shell command (the default)")
 	rootCmd.Flags().BoolVar(&autoEdit, "auto-edit", false, "Apply file edits without asking; still confirm shell commands")
 	rootCmd.Flags().BoolVar(&yolo, "yolo", false, "Run every edit and command without asking (dangerous)")
@@ -318,7 +320,7 @@ keeps the line REPL.`,
 		return nil
 	}
 
-	rootCmd.AddCommand(newSessionsCommand(env), newModelsCommand(&flags, env), newServeCommand(&flags, &indexMaxBytes, env), newSetupCommand(&flags, env), newConfigCommand(&flags, env), newMCPCommand(&flags), extractionCommand())
+	rootCmd.AddCommand(newSandboxCommand(env), newSessionsCommand(env), newModelsCommand(&flags, env), newServeCommand(&flags, &indexMaxBytes, env), newSetupCommand(&flags, env), newConfigCommand(&flags, env), newMCPCommand(&flags), extractionCommand())
 	wrapUsageValidation(rootCmd)
 	return rootCmd
 }

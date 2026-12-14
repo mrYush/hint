@@ -66,7 +66,7 @@ already exist:
   a delegated change needs.
 
 Local delegation depends on the planned [shell sandbox](phase-2-memory-mcp.md#wp214--shell-sandbox).
-An approved `bash` command can access resources available to the user outside the attached roots.
+An explicitly authorized host shell can access resources outside the attached roots.
 A child harness inherits that access unless Hint can confine its process tree.
 
 ## What "manage" means

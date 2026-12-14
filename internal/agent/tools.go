@@ -131,6 +131,15 @@ func (b *batch) runPar(ctx context.Context, group par) error {
 	return first
 }
 
+type reviewedScopeKey struct{}
+
+// ReviewedScope returns the core-local scope of this call's approval.
+// Tools whose executor depends on a live grant can reject a changed route.
+func ReviewedScope(ctx context.Context) (string, bool) {
+	scope, ok := ctx.Value(reviewedScopeKey{}).(string)
+	return scope, ok
+}
+
 // runCall runs calls[i] and fills its slot. It returns nil for every
 // outcome the model gets to read about, ctx's error if ctx ended before the
 // call could start, and whatever the machinery failed with otherwise.
@@ -159,6 +168,10 @@ func (b *batch) runCall(ctx context.Context, i int) error {
 				b.finish(i, agentapi.ErrorResult(c.ID, c.Name, deniedMessage(req)))
 				return nil
 			}
+		}
+		// A remembered approval has a scope even when no prompt was shown.
+		if tool.Class() == agentapi.ClassExecute && (ask || req.Scope != "") {
+			ctx = context.WithValue(ctx, reviewedScopeKey{}, req.Scope)
 		}
 	}
 

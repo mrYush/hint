@@ -218,7 +218,7 @@ func newRPCEngine(ctx context.Context, opts options, notices io.Writer) (*rpcEng
 // config file the loader reads, under its current or legacy name and
 // whether it exists yet, the global config directory, and the sessions.
 func deniedPaths(home, cwd string, lookupEnv func(string) (string, bool), sessions string) []string {
-	return append(config.Paths(home, cwd, lookupEnv), config.GlobalDir(home, lookupEnv), sessions)
+	return append(config.Paths(home, cwd, lookupEnv), config.GlobalDir(home, lookupEnv), sessions, rpc.RuntimeDir(home, lookupEnv), debuglog.DefaultDir(home, lookupEnv))
 }
 
 // newEngine builds the stack for as: the working-directory root, the

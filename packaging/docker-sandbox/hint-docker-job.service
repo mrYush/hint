@@ -1,0 +1,15 @@
+[Unit]
+Description=Run the ephemeral Hint Docker job
+Requires=docker.service
+After=docker.service
+ConditionPathExists=/sys/firmware/qemu_fw_cfg/by_name/opt/hint/command/raw
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/lib/hint/docker-job.py
+ExecStopPost=/usr/bin/systemctl --no-block poweroff
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

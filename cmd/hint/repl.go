@@ -18,6 +18,7 @@ import (
 const replHelp = `Commands:
   /help                    show this help
   /repos                   list roots; add/remove/tree/clone/next; index controls process-wide indexing
+  /sandbox                 inspect shell isolation; host | on | once <exact command> | confirm
   /undo [turn]             preview file edits to undo; confirm with the displayed command
   /new                     start a fresh session; the current one stays
   /profile                 list the provider profiles; the one in use is marked
@@ -49,7 +50,11 @@ func (a *app) repl(ctx context.Context, sigs <-chan os.Signal) error {
 			return nil //nolint:nilerr // a finished context ends the session normally, not as a failure
 		}
 		drain(sigs)
-		fmt.Fprint(a.io.err, "\n> ")
+		if a.hostShell {
+			fmt.Fprint(a.io.err, "\nHOST> ")
+		} else {
+			fmt.Fprint(a.io.err, "\n> ")
+		}
 		line, err := readLine(ctx, a.lines, sigs)
 		switch {
 		case errors.Is(err, errPromptInterrupted):
@@ -84,6 +89,16 @@ func (a *app) repl(ctx context.Context, sigs <-chan os.Signal) error {
 					continue
 				}
 				a.newSession(ctx)
+				continue
+			case "/sandbox":
+				status, err := shell.Sandbox(ctx, a.client, a.sessionID, line, a.shellToken)
+				a.shellToken = status.Token
+				if err != nil {
+					fmt.Fprintln(a.io.err, "hint:", err)
+				} else {
+					a.hostShell = status.Host
+					fmt.Fprintln(a.io.err, status.Text)
+				}
 				continue
 			case "/undo":
 				opCtx, stop := interruptibleOperation(ctx, sigs)
@@ -160,6 +175,8 @@ func (a *app) newSession(ctx context.Context) {
 		return
 	}
 	a.sessionID = view.ID
+	a.shellToken = ""
+	a.hostShell = false
 	a.undoToken = ""
 	a.history = nil
 	a.profile = rpc.ProfileRef{Profile: view.Profile, Model: view.Model}

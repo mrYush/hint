@@ -278,9 +278,9 @@ func (r Root) Close() error {
 // Deny returns a copy of the root that refuses paths — files or
 // directories, each with everything below it. A path outside the root
 // is kept too: it costs nothing and the root may be a parent of it the
-// next time the same list is applied. Symlinks in a denied path are
-// resolved when it exists, so a denied directory reached by another name
-// is still denied.
+// next time the same list is applied. Resolve the existing prefix too,
+// so a future file is covered even when the editor uses an alias for
+// the parent directory (such as /var on macOS).
 func (r Root) Deny(paths ...string) Root {
 	out := r
 	out.denied = append([]string(nil), r.denied...)
@@ -294,8 +294,18 @@ func (r Root) Deny(paths ...string) Root {
 		}
 		abs = filepath.Clean(abs)
 		out.denied = append(out.denied, abs)
-		if real, err := filepath.EvalSymlinks(abs); err == nil && real != abs {
-			out.denied = append(out.denied, real)
+		for ancestor := abs; ; ancestor = filepath.Dir(ancestor) {
+			if resolved, err := filepath.EvalSymlinks(ancestor); err == nil {
+				if suffix, err := filepath.Rel(ancestor, abs); err == nil {
+					if real := filepath.Join(resolved, suffix); real != abs {
+						out.denied = append(out.denied, real)
+					}
+				}
+				break
+			}
+			if filepath.Dir(ancestor) == ancestor {
+				break
+			}
 		}
 	}
 	return out

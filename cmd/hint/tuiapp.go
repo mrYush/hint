@@ -14,6 +14,7 @@ import (
 func (a *app) tui(ctx context.Context) error {
 	out, err := tui.Run(ctx, tui.Options{
 		Client:        a.client,
+		HostShell:     a.hostShell || (a.sessionID == "" && a.opts.hostShell),
 		SessionID:     a.sessionID,
 		Recorded:      a.recorded,
 		Ephemeral:     a.opts.session == sessionOff,

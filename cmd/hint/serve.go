@@ -19,7 +19,7 @@ import (
 
 func newServeCommand(flags *config.Flags, indexMaxBytes *int64, env environment) *cobra.Command {
 	var listen string
-	var ask, autoEdit, yolo, debug bool
+	var ask, autoEdit, yolo, debug, allowHost bool
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Serve the agent on a local socket for other clients",
@@ -45,7 +45,7 @@ this process's stdin. Another terminal joins with hint --connect.`,
 				return err
 			}
 			opts := options{
-				env:           env,
+				env: env, hostShell: allowHost,
 				indexMaxBytes: *indexMaxBytes,
 				flags:         *flags,
 				mode:          runMode(ask, autoEdit, yolo),
@@ -57,6 +57,7 @@ this process's stdin. Another terminal joins with hint --connect.`,
 			return cancellationError(ctx, serveListen(ctx, opts, listen))
 		},
 	}
+	cmd.Flags().BoolVar(&allowHost, "allow-host-shell", false, "Permit connected users to explicitly select host shell execution")
 	cmd.Flags().StringVar(&listen, "listen", "", "Address to listen on, as unix:/path or tcp:localhost:port (loopback only)")
 	cmd.Flags().BoolVar(&ask, "ask", false, "Confirm every file edit and shell command (the default)")
 	cmd.Flags().BoolVar(&autoEdit, "auto-edit", false, "Apply file edits without asking; still confirm shell commands")
@@ -78,7 +79,7 @@ func serveStdio(ctx context.Context, opts options) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	fmt.Fprintln(os.Stderr, "hint: rpc on stdio")
-	srv := &rpc.Server{Engine: eng, Version: buildVersion(), Stop: cancel}
+	srv := &rpc.Server{Engine: eng, Version: buildVersion(), AllowHostShell: opts.hostShell, Stop: cancel}
 	defer srv.Close()
 	// An inherited stdin can block even when closed from another goroutine.
 	// The pipe lets cancellation release the decoder before engine cleanup.
@@ -115,7 +116,7 @@ func serveListen(ctx context.Context, opts options, listen string) error {
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	srv := &rpc.Server{Engine: eng, Token: token, Version: buildVersion(), Stop: cancel}
+	srv := &rpc.Server{Engine: eng, Token: token, Version: buildVersion(), AllowHostShell: opts.hostShell, Stop: cancel}
 	return srv.Serve(ctx, lis)
 }
 

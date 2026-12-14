@@ -399,7 +399,7 @@ The restart and Git-index acceptance test lives in [rpcundo_test.go](../../cmd/h
 
 ### WP2.14 — Shell sandbox
 
-**Branch:** `dev/wp2.14-shell-sandbox`
+**Branch:** `dev/wp2.14-native-sandbox`
 
 Implementation issue: [#142](https://github.com/mrYush/hint/issues/142).
 
@@ -408,21 +408,77 @@ This is the sandbox prerequisite recorded in [WP1.7](phase-1-core-service-tui.md
 The existing execute prompt, environment filtering, timeout and process-tree cancellation remain part of the command path. [Shell tool](../../internal/tool/builtin/bash.go)
 Claude Code documents separate filesystem and network controls alongside command approval. [Sandboxed shell](https://code.claude.com/docs/en/sandboxing)
 
-- [ ] Compare Linux backends on desktop and Raspberry Pi, evaluate a macOS backend and Windows AppContainer, and record enforcement capabilities, runtime dependencies and unsupported configurations per platform. [bubblewrap](https://github.com/containers/bubblewrap) · [Landlock](https://docs.kernel.org/userspace-api/landlock.html) · [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation)
+#### Decision on 2026-12-12
+
+Replace the mandatory filesystem drivers from [PR #150](https://github.com/mrYush/hint/pull/150) with native process isolation and a per-command, filtered workspace managed by the core.
+The closed PR preserves the driver-based implementation and historical results.
+
+The macOS FSKit test retained a negative lookup after the editor created a file.
+The alternative kernel extension requires approval and a restart.
+In the [desktop run](https://github.com/mrYush/hint/actions/runs/48868680538), Windows failed to start a child even on NTFS alone.
+Removing WinFsp cannot qualify Windows by itself.
+
+- Linux uses bubblewrap namespaces, seccomp and ABI-aware Landlock write restrictions.
+- macOS uses a packaged Seatbelt supervisor that owns the command lifetime.
+- Windows targets MXC ProcessContainer with a Job Object on compatible Windows 11 hosts.
+  Keep AppContainer as a separate evaluation, with no automatic downgrade.
+- Keep the existing Linux KVM Docker workload distinct from ordinary shell execution.
+
+A writable host directory would expose nested private files.
+The first implementation synchronizes allowed regular files in both directions and checks the current workspace grant before publishing.
+Test editor updates after a missing lookup, conflicting edits, failed commands and cancellation.
+Record synchronization latency, deletion semantics and supported filesystem restrictions before release.
+The design is experimental until verified on the target operating systems.
+
+#### Delivery gates
+
+- [x] Record the [platform decision, rejected alternatives and evidence](shell-sandbox-redesign.md).
+- [x] Implement the core-managed workspace exchange and explicit host consent scoped to the RPC session and connection.
+- [x] Preserve editor saves during replacement, retry unstable reads and report incomplete synchronization even when the process exits successfully.
+- [x] Separate the temporary profile from synchronized files and check both the live workspace and the final copy.
+- [x] Bind execution to the approved shell scope and exercise the default route in ask, auto-edit and yolo modes.
+- [x] Build native installer packages in CI and include them in the matching desktop release archives.
+- [x] Check cancellation during artifact publication and test the original VM's wait status for both timeout and cancellation.
+- [ ] Qualify the packaged helpers without manual per-project ACL changes or system extensions.
+- [ ] Verify new private files, aliases, concurrent edits, grant changes and bidirectional visibility under the native policy.
+- [ ] Compare Linux backends on desktop, evaluate a macOS backend and Windows AppContainer, and record enforcement capabilities, runtime dependencies and unsupported configurations per platform. [bubblewrap](https://github.com/containers/bubblewrap) · [Landlock](https://docs.kernel.org/userspace-api/landlock.html) · [AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation)
 - [ ] Derive the policy from trusted core settings and current workspace grants, with explicit readable inputs, writable roots, private scratch space and network access disabled by default.
 - [ ] Protect credentials, Hint state and file-undo snapshots from the shell, and keep the same boundary for child processes in every permission mode.
 - [ ] Expose the effective policy and backend status to the user, and refuse to start a sandboxed command if the required restrictions cannot be enforced.
-- [ ] Support Docker builds and runs inside the sandbox on at least one documented platform, alongside ordinary compilers, test runners and shell utilities.
-- [ ] Evaluate a dedicated rootless engine or an isolated VM for Docker workloads, and keep the host Docker socket and credentials inaccessible.
-- [ ] Apply workspace, network and lifetime restrictions to image builds and running containers, including work that outlives the Docker CLI process.
+- [ ] Verify ordinary compilers, test runners and shell utilities on the hosted native targets.
+- [x] Evaluate a dedicated rootless engine or an isolated VM for Docker workloads, and keep the host Docker socket and credentials inaccessible.
+- [ ] Exercise the Docker build and run network checks on hosted Linux and report platform-specific Docker availability before launch.
 - [ ] Exercise the actual backend on every platform advertised as supported, including child processes, cancellation and a missing or disabled backend, while retaining the CGO-free core builds.
+
+The earlier Linux FUSE and KVM results on #150 are historical controls.
+Repeat the hardware runs under [#152](https://github.com/mrYush/hint/issues/152).
+The [user guide](../shell-sandbox.md) lists the limits of polling and file publication.
+Run the [ordinary CI jobs](../../.github/workflows/ci.yml) and [desktop and guest checks](../../.github/workflows/native-shell.yml) before declaring support.
+A required backend that cannot start fails its job.
+Keep local delegation isolated even if the parent has a host grant.
+Outbound network support remains separate and must require trusted core settings.
 
 Acceptance: a shell and its child can build a local fixture inside the granted workspace.
 Both are denied access to a private test file, writes outside the grant and a network endpoint under the default policy.
 Run the same checks from an attached RPC client, verify cancellation stops descendants, and show a clear unavailable result on unsupported hosts.
-On a supported Docker backend, build an image from a local fixture and a preloaded base image, then run its tests with the network disabled and write a result into the granted workspace.
-Verify that both build steps and running containers respect the filesystem and network restrictions, and that cancellation or timeout cleans up the job's containers.
+End-to-end Docker build, run, artifact and lifetime qualification in the offline KVM guest is tracked in [#152](https://github.com/mrYush/hint/issues/152).
 Record Docker support separately for each platform so a host with shell isolation alone reports that limitation before launch.
+
+#### Deferred hardware qualification
+
+[#152](https://github.com/mrYush/hint/issues/152) owns runner acquisition and acceptance for Windows 11 x64 ProcessContainer, Linux x86-64 KVM and physical Raspberry Pi 4/5.
+These targets remain experimental pending their results.
+WP2.14 acceptance uses hosted Linux amd64/arm64, macOS 15/26 and Windows 11 ARM64.
+
+#### Evidence for closing #142
+
+| Criterion | Evidence on PR #151 at `2088752` | Remaining verification |
+|---|---|---|
+| Package installation and availability | [Desktop CI](https://github.com/mrYush/hint/actions/runs/49156930301) installed the packages on macOS 15, macOS 26 and Windows 11 ARM64, checked the release archives and exercised refusal on clean macOS and Windows Server. | Repeat installation and refusal checks on the hosted targets for the candidate revision. |
+| Shell policy and process lifetime | [Linux CI](https://github.com/mrYush/hint/actions/runs/49156930291) and desktop CI exercised the compiler, child process, protected paths, network controls and permission modes. | Repeat on the release candidate for the hosted targets and retain results for descendant cleanup on cancellation, timeout and core exit. |
+| Workspace publication | [RPC acceptance](../../cmd/hint/nativeshell_acceptance_test.go) exercises editor writes after a missing lookup and preserves published changes on a failed command. The [mirror tests](../../internal/sandbox/mirror_test.go) exercise conflicts, aliases and revocation during publication. | Run the extended late hard-link fixture on each native target and verify conflict handling and grant withdrawal with a running sandbox. |
+| Docker build, run and lifetime | The [hosted Docker fixture](https://github.com/mrYush/hint/actions/runs/49156930301/job/151216543412) checked network isolation during build and run. | Repeat the hosted build and run checks. The KVM guest fixtures belong to #152. |
+| Backend comparison and exchange cost | The [platform decision](shell-sandbox-redesign.md) records the historical filesystem-driver results and the [local timing baseline](shell-sandbox-redesign.md#workspace-exchange-timing). | Retain the Linux desktop and Windows AppContainer evaluation. The physical board comparison belongs to #152. |
 
 ## Workspace/index integration gates for v0.4
 

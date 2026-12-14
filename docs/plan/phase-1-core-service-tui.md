@@ -342,7 +342,7 @@ Decisions (2026-10-19):
 
 Limits to state, not to hide: a process running as the same user can ask the secret store itself (`secret-tool lookup`, `security find-generic-password`), and a determined model can transform a value before printing it, which defeats redaction.
 [WP2.14](phase-2-memory-mcp.md#wp214--shell-sandbox) tracks OS-level confinement for shell commands and Docker workloads.
-With the file fallback (`secrets.store: file`, or `auto` without a store) `cat ~/.config/hint/config.yaml` still works through `bash`, and the save message says so.
+An explicitly authorized host shell can access the user's file-backed configuration.
 
 ## Acceptance criteria
 
