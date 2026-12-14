@@ -18,6 +18,68 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func TestMirrorLinuxExchangeFallback(t *testing.T) {
+	// Override only the exchange syscall; all publication and recovery use the filesystem.
+	for _, tc := range []struct {
+		name        string
+		syscallErr  error
+		editorSaved bool
+		wantContent string
+	}{
+		{"publish edit", unix.EINVAL, false, "job"},
+		{"preserve editor save", unix.EINVAL, true, "editor"},
+		{"propagate permission error", unix.EACCES, false, "initial"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := testRoot(t)
+			put(t, r.Dir(), "notes", "initial")
+			m, err := newMirror(t.Context(), r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := m.close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			put(t, m.dir, "notes", "job")
+			original := renameat2
+			t.Cleanup(func() { renameat2 = original })
+			calls := 0
+			renameat2 = func(from int, name string, to int, backup string, flags uint) error {
+				calls++
+				if from != to || name != "notes" || !strings.HasPrefix(backup, ".hint-recovery-") || flags != unix.RENAME_EXCHANGE {
+					t.Fatalf("unexpected exchange of %q and %q with flags %d", name, backup, flags)
+				}
+				if tc.editorSaved {
+					put(t, r.Dir(), name, "editor")
+				}
+				return tc.syscallErr
+			}
+			err = m.sync()
+			switch {
+			case tc.editorSaved:
+				if err == nil || !strings.Contains(err.Error(), "conflict") {
+					t.Fatalf("expected a publication conflict, got %v", err)
+				}
+			case errors.Is(tc.syscallErr, unix.EACCES):
+				if !errors.Is(err, unix.EACCES) {
+					t.Fatalf("expected permission error, got %v", err)
+				}
+			case err != nil:
+				t.Fatal(err)
+			}
+			if calls != 1 {
+				t.Fatalf("expected one exchange attempt, got %d", calls)
+			}
+			checkFile(t, r.Dir(), "notes", tc.wantContent)
+			if entries, err := os.ReadDir(r.Dir()); err != nil || len(entries) != 1 {
+				t.Fatalf("unexpected files after publication: %v, %v", entries, err)
+			}
+		})
+	}
+}
+
 func TestLandlockPolicy(t *testing.T) {
 	t.Parallel()
 	for _, abi := range []uintptr{1, 2, 3, 4, 5, 6, 9} {
