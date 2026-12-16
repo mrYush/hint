@@ -1,10 +1,8 @@
 # Delegation: `hint` among other harnesses
 
-> Status: **Design spike — nothing here is implemented.** Not scheduled.
-> Tracked as Q11 in [`../../PLAN.md`](../../PLAN.md).
-> This is a concept, not a scope document: if it disagrees with `PLAN.md` or
-> the phase files, those win. It may move to another repository or become an
-> article; nothing below is a commitment until a work package names a branch.
+> Status: Design spike for [Q11](../../PLAN.md#open-questions).
+> [WP2.15](phase-2-memory-mcp.md#wp215--delegate-independent-checks-to-local-hint-workers) schedules the local Hint runner and a two-worker experiment after v0.5.0 ships.
+> The phase file defines implementation scope and acceptance.
 
 ## The question
 
