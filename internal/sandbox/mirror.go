@@ -25,17 +25,23 @@ const maxBytes = 2 << 30
 const workspaceStatus = "Shell network blocked. Filtered copy. Edits sync to the project without undo, even on failure. Deletions stay in the copy."
 
 type version struct {
-	Digest [sha256.Size]byte
-	Kind   byte
-	Exec   bool
+	Digest   [sha256.Size]byte
+	Kind     byte
+	Exec     bool
+	Modified time.Time
 }
 
 type manifest map[string]version
 
+// A destination filesystem can round the modification time during transfer.
+type syncedPair struct {
+	host, job version
+}
+
 // A job never receives the original path as a writable directory.
 type mirror struct {
 	host, job *tree
-	base      manifest
+	base      map[string]syncedPair
 	jobDir    string
 	dir       string
 	scratch   string
@@ -83,7 +89,7 @@ func newMirror(ctx context.Context, root tool.Root) (*mirror, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &mirror{host: host, base: make(manifest)}
+	m := &mirror{host: host, base: make(map[string]syncedPair)}
 	tmp, err := filepath.EvalSymlinks(os.TempDir())
 	if err != nil {
 		return nil, errors.Join(err, host.anchor.Close())
@@ -179,6 +185,7 @@ func (t *tree) readVersion(rel string, w io.Writer) (v version, size int64, err 
 		return
 	}
 	v.Kind = 'f'
+	v.Modified = i.ModTime()
 	v.Exec = i.Mode()&0111 != 0
 	h := sha256.New()
 	size, err = io.Copy(io.MultiWriter(w, h), io.LimitReader(checkedReader{t.ctx, f}, maxBytes+1))
@@ -352,6 +359,7 @@ func (m *mirror) syncPass() error {
 	var unreadable unreadableOutputs
 	for _, p := range names {
 		a, b, old := h[p], j[p], m.base[p]
+		var transferErr error
 		switch {
 		case b.Kind == '!':
 			unreadable = append(unreadable, p)
@@ -359,29 +367,30 @@ func (m *mirror) syncPass() error {
 		case a.Kind == '?' || b.Kind == '?':
 			pending = unstable(p)
 			continue
-		case a == b:
-			m.base[p] = a
+		case a == old.host && b == old.job:
 			continue
-		case a != old && b != old:
+		case a != old.host && b != old.job:
+			// Independent writes of identical contents may have different timestamps.
+			if a.Kind != b.Kind || a.Digest != b.Digest || a.Exec != b.Exec {
+				return conflict(p)
+			}
+		case a.Kind == 0 && old.host.Kind != 0:
 			return conflict(p)
-		case a.Kind == 0 && old.Kind != 0:
-			return conflict(p)
-		case b.Kind == 0 && old.Kind != 0:
+		case b.Kind == 0 && old.job.Kind != 0:
 			continue
-		case b == old:
-			err = transfer(m.host, m.job, p, a, b)
-		case a == old:
-			err = transfer(m.job, m.host, p, b, a)
-			a = b
+		case b == old.job:
+			b, transferErr = transfer(m.host, m.job, p, a, b)
+		case a == old.host:
+			a, transferErr = transfer(m.job, m.host, p, b, a)
 		}
-		if onlyUnstable(err) {
-			pending = err
+		if onlyUnstable(transferErr) {
+			pending = transferErr
 			continue
 		}
-		if err != nil {
-			return err
+		if transferErr != nil {
+			return transferErr
 		}
-		m.base[p] = a
+		m.base[p] = syncedPair{host: a, job: b}
 	}
 	if len(unreadable) != 0 {
 		return errors.Join(unreadable, pending)

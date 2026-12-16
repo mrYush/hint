@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -65,4 +66,9 @@ func (t *tree) verifyRecoveryFile(rel string) error {
 // Windows does not provide an exchange on two names relative to a pinned directory.
 func swapNames(_ uintptr, _, _ string) error {
 	return errors.ErrUnsupported
+}
+
+func setFileModTime(f *os.File, modified time.Time) error {
+	stamp := windows.NsecToFiletime(modified.UnixNano())
+	return windows.SetFileTime(windows.Handle(f.Fd()), nil, nil, &stamp)
 }

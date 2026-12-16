@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -112,6 +113,97 @@ func TestMirrorPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkFile(t, r.Dir(), "normal", "editor")
+}
+
+func TestMirrorModificationTimes(t *testing.T) {
+	r := testRoot(t)
+	stamp := time.Unix(1600000000, 123456000)
+	setTime := func(dir string) {
+		t.Helper()
+		if err := os.Chtimes(filepath.Join(dir, "source"), stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkTime := func(dir string) {
+		t.Helper()
+		info, err := os.Stat(filepath.Join(dir, "source"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !info.ModTime().Equal(stamp) {
+			t.Fatalf("mtime = %v, want %v", info.ModTime(), stamp)
+		}
+	}
+	put(t, r.Dir(), "source", "initial")
+	setTime(r.Dir())
+	m, err := newMirror(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := m.close(); err != nil {
+			t.Error(err)
+		}
+	})
+	checkTime(m.dir)
+	// A touch changes build dependencies even when the digest stays the same.
+	stamp = stamp.Add(time.Hour)
+	setTime(r.Dir())
+	if err := m.sync(); err != nil {
+		t.Fatal(err)
+	}
+	checkTime(m.dir)
+	stamp = stamp.Add(time.Hour)
+	put(t, m.dir, "source", "updated")
+	setTime(m.dir)
+	if err := m.sync(); err != nil {
+		t.Fatal(err)
+	}
+	checkTime(r.Dir())
+	checkFile(t, r.Dir(), "source", "updated")
+}
+
+func TestMirrorIncrementalMake(t *testing.T) {
+	makePath, err := exec.LookPath("make")
+	if err != nil {
+		t.Skip("requires make")
+	}
+	r := testRoot(t)
+	put(t, r.Dir(), "Makefile", "main.o: main.c\n\tcp main.c main.o\n")
+	put(t, r.Dir(), "main.c", "new")
+	put(t, r.Dir(), "main.o", "old")
+	stamp := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(filepath.Join(r.Dir(), "main.o"), stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	m, err := newMirror(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := m.close(); err != nil {
+			t.Error(err)
+		}
+	})
+	checkMake := func(want int) {
+		t.Helper()
+		for _, dir := range []string{r.Dir(), m.dir} {
+			cmd := exec.CommandContext(t.Context(), makePath, "-q", "main.o")
+			cmd.Dir = dir
+			out, err := cmd.CombinedOutput()
+			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != want {
+				t.Fatalf("make -q in %s: want exit %d, got %v: %s", dir, want, err, out)
+			}
+		}
+	}
+	checkMake(1)
+	if err := os.Chtimes(filepath.Join(r.Dir(), "main.c"), stamp.Add(-time.Hour), stamp.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.sync(); err != nil {
+		t.Fatal(err)
+	}
+	checkMake(0)
 }
 
 func TestMirrorLiveExchange(t *testing.T) {
@@ -336,7 +428,7 @@ func TestMirrorPreservesEditorSaveAfterScan(t *testing.T) {
 		}
 		return nil
 	})
-	err = transfer(m.job, m.host, "source", current, m.base["source"])
+	_, err = transfer(m.job, m.host, "source", current, m.base["source"].host)
 	if !saved || err == nil || !strings.Contains(err.Error(), "conflict") {
 		t.Fatalf("expected a late editor conflict, saved=%v, err=%v", saved, err)
 	}
@@ -373,7 +465,7 @@ func TestMirrorNeverOverwritesNewerSaveDuringRecovery(t *testing.T) {
 		}
 		return nil
 	})
-	err = transfer(m.job, m.host, "source", current, m.base["source"])
+	_, err = transfer(m.job, m.host, "source", current, m.base["source"].host)
 	if err == nil || saved == "" || !strings.Contains(err.Error(), saved) {
 		t.Fatalf("missing recovery location: %v", err)
 	}

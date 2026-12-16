@@ -225,13 +225,13 @@ func TestMirrorMissingSourceDoesNotMaskOtherErrors(t *testing.T) {
 	m.job.root = m.job.root.WithAccessCheck(func(string) error {
 		return fs.ErrPermission
 	})
-	if err = transfer(m.job, m.host, "program", old, old); !onlyUnstable(err) {
+	if _, err = transfer(m.job, m.host, "program", old.job, old.host); !onlyUnstable(err) {
 		t.Fatalf("expected a rescan after a private file changed permissions: %v", err)
 	}
 	m.job.root = m.job.root.WithAccessCheck(func(string) error {
 		return errors.Join(fs.ErrNotExist, fs.ErrPermission)
 	})
-	if err = transfer(m.job, m.host, "program", old, old); !errors.Is(err, fs.ErrPermission) {
+	if _, err = transfer(m.job, m.host, "program", old.job, old.host); !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("lost the permission error: %v", err)
 	}
 	checkFile(t, r.Dir(), "program", "original")
@@ -240,7 +240,7 @@ func TestMirrorMissingSourceDoesNotMaskOtherErrors(t *testing.T) {
 	if err = os.Remove(filepath.Join(r.Dir(), "program")); err != nil {
 		t.Fatal(err)
 	}
-	if err = transfer(m.job, m.host, "program", old, old); !errors.Is(err, fs.ErrNotExist) || onlyUnstable(err) {
+	if _, err = transfer(m.job, m.host, "program", old.job, old.host); !errors.Is(err, fs.ErrNotExist) || onlyUnstable(err) {
 		t.Fatalf("expected a missing destination error: %v", err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -34,4 +35,8 @@ func swapNames(fd uintptr, a, b string) error {
 		return errors.Join(errors.ErrUnsupported, err)
 	}
 	return err
+}
+
+func setFileModTime(f *os.File, modified time.Time) error {
+	return os.Chtimes(fmt.Sprintf("/proc/self/fd/%d", f.Fd()), time.Time{}, modified)
 }

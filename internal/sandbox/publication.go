@@ -10,28 +10,29 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // Copy to a fresh file under a pinned parent. A new file must never replace a
 // concurrently created name. Keep the displaced file until publication succeeds.
-func transfer(from, to *tree, rel string, want, old version) (err error) {
+func transfer(from, to *tree, rel string, want, old version) (published version, err error) {
 	if err = to.allowed(rel); err != nil {
-		return err
+		return published, err
 	}
 	parent, err := to.parent(rel)
 	if err != nil {
-		return err
+		return published, err
 	}
 	defer func() { err = errors.Join(err, parent.Close()) }()
 	name := filepath.Base(rel)
 	if want.Kind == 'd' {
 		if old.Kind != 0 {
-			return conflict(rel)
+			return published, conflict(rel)
 		}
-		return parent.Mkdir(name, 0700)
+		return want, parent.Mkdir(name, 0700)
 	}
 	if old.Kind == 'd' {
-		return conflict(rel)
+		return published, conflict(rel)
 	}
 	stage := ".hint-transfer-" + rand.Text()
 	createMode := fs.FileMode(0600)
@@ -42,16 +43,16 @@ func transfer(from, to *tree, rel string, want, old version) (err error) {
 	if old.Kind == 'f' {
 		i, e := parent.Lstat(name)
 		if e != nil {
-			return e
+			return published, e
 		}
 		if !i.Mode().IsRegular() {
-			return conflict(rel)
+			return published, conflict(rel)
 		}
 		oldPerm = i.Mode().Perm()
 	}
 	dst, err := parent.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, createMode)
 	if err != nil {
-		return err
+		return published, err
 	}
 	defer func() { err = errors.Join(err, parent.Remove(stage)) }()
 	got, _, err := from.inspect(rel, dst)
@@ -74,19 +75,35 @@ func transfer(from, to *tree, rel string, want, old version) (err error) {
 		}
 		err = dst.Chmod(perm)
 	}
+	if err == nil {
+		published = want
+		published.Modified, err = stampFile(dst, want.Modified)
+	}
 	if err = errors.Join(err, dst.Close()); err != nil {
-		return err
+		return published, err
 	}
 	if old.Kind != 0 {
-		return to.replace(parent, rel, stage, old, oldPerm)
+		return published, to.replace(parent, rel, stage, old, oldPerm)
 	}
 	if err = to.allowed(rel); err != nil {
-		return err
+		return published, err
 	}
 	if err = to.ctx.Err(); err != nil {
-		return err
+		return published, err
 	}
-	return parent.Link(stage, name)
+	return published, parent.Link(stage, name)
+}
+
+// Stamp the open stage before publication and retain the time the filesystem stored.
+func stampFile(f *os.File, modified time.Time) (time.Time, error) {
+	if err := setFileModTime(f, modified); err != nil {
+		return time.Time{}, fmt.Errorf("set modification time: %w", err)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return time.Time{}, err
+	}
+	return info.ModTime(), nil
 }
 
 // Reserve a unique recovery name and verify hard link support before touching

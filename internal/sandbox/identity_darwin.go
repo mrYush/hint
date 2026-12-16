@@ -5,6 +5,7 @@ package sandbox
 import (
 	"fmt"
 	"os"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -33,4 +34,19 @@ func identity(f *os.File) (string, uint64, bool, error) {
 
 func swapNames(fd uintptr, a, b string) error {
 	return unix.RenameatxNp(int(fd), a, int(fd), b, unix.RENAME_SWAP)
+}
+
+func setFileModTime(f *os.File, modified time.Time) error {
+	ts, err := unix.TimeToTimespec(modified)
+	if err != nil {
+		return err
+	}
+	// The descriptor form preserves nanoseconds and addresses only the open stage.
+	attrs := unix.Attrlist{Bitmapcount: unix.ATTR_BIT_MAP_COUNT, Commonattr: unix.ATTR_CMN_MODTIME}
+	_, _, errno := unix.Syscall6(unix.SYS_FSETATTRLIST, f.Fd(), uintptr(unsafe.Pointer(&attrs)),
+		uintptr(unsafe.Pointer(&ts)), unsafe.Sizeof(ts), 0, 0)
+	if errno != 0 {
+		return errno
+	}
+	return nil
 }

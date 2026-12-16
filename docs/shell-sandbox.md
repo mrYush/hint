@@ -48,6 +48,7 @@ An offline process can return file contents as command output to the model.
 The current limit is 100,000 visible entries and 2 GiB per tree.
 A command may require additional temporary disk space.
 
+The initial copy and subsequent transfers preserve regular-file modification times to the precision of the destination filesystem, including changes made by `touch`.
 During the command the core waits 250 ms before the first synchronization pass and between completed passes.
 Scanning and hashing large trees can take longer.
 The [workspace timing table](plan/shell-sandbox-redesign.md#workspace-exchange-timing) shows the cost of publishing one changed file at three project sizes.
