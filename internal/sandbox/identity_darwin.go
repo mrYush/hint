@@ -34,3 +34,14 @@ func identity(f *os.File) (string, uint64, bool, error) {
 func swapNames(fd uintptr, a, b string) error {
 	return unix.RenameatxNp(int(fd), a, int(fd), b, unix.RENAME_SWAP)
 }
+
+func setFileTimespec(f *os.File, ts unix.Timespec) error {
+	// The descriptor form preserves nanoseconds and addresses only the open file.
+	attrs := unix.Attrlist{Bitmapcount: unix.ATTR_BIT_MAP_COUNT, Commonattr: unix.ATTR_CMN_MODTIME}
+	_, _, errno := unix.Syscall6(unix.SYS_FSETATTRLIST, f.Fd(), uintptr(unsafe.Pointer(&attrs)),
+		uintptr(unsafe.Pointer(&ts)), unsafe.Sizeof(ts), 0, 0)
+	if errno != 0 {
+		return errno
+	}
+	return nil
+}

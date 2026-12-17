@@ -434,6 +434,7 @@ The design is experimental until verified on the target operating systems.
 
 - [x] Record the [platform decision, rejected alternatives and evidence](shell-sandbox-redesign.md).
 - [x] Implement the core-managed workspace exchange and explicit host consent scoped to the RPC session and connection.
+- [x] Preserve regular-file modification times in both directions so incremental builds agree with the project. [#160](https://github.com/mrYush/hint/issues/160)
 - [x] Preserve editor saves during replacement, retry unstable reads and report incomplete synchronization even when the process exits successfully.
 - [x] Separate the temporary profile from synchronized files and check both the live workspace and the final copy.
 - [x] Bind execution to the approved shell scope and exercise the default route in ask, auto-edit and yolo modes.

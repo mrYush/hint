@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -112,6 +113,232 @@ func TestMirrorPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkFile(t, r.Dir(), "normal", "editor")
+}
+
+func startTestMirror(t *testing.T, r tool.Root) *mirror {
+	t.Helper()
+	m, err := newMirror(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := m.close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return m
+}
+
+func touchFile(t testing.TB, dir, name string, stamp time.Time) {
+	t.Helper()
+	if err := os.Chtimes(filepath.Join(dir, name), stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Platform fixtures set dates outside the range of UnixNano using their native API.
+func checkMirrorStoredTime(t *testing.T, r tool.Root, want fileTime) {
+	t.Helper()
+	info, err := os.Stat(filepath.Join(r.Dir(), "source"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if modificationTime(info) != want {
+		t.Skip("test filesystem cannot store this timestamp")
+	}
+	m := startTestMirror(t, r)
+	info, err = os.Stat(filepath.Join(m.dir, "source"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := modificationTime(info); got != want {
+		t.Fatalf("copied timestamp = %v, want %v", got, want)
+	}
+}
+
+func TestMirrorModificationTimes(t *testing.T) {
+	r := testRoot(t)
+	stamp := time.Unix(1600000000, 123456000)
+	checkTime := func(from, to string) {
+		t.Helper()
+		src, err := os.Stat(filepath.Join(from, "source"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Let the destination filesystem round the time of a separate reference file.
+		put(t, to, ".mtime-reference", "")
+		touchFile(t, to, ".mtime-reference", src.ModTime())
+		ref, err := os.Stat(filepath.Join(to, ".mtime-reference"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dst, err := os.Stat(filepath.Join(to, "source"))
+		if err != nil || !dst.ModTime().Equal(ref.ModTime()) {
+			t.Fatalf("copied timestamp: got %v (%v), want %v", dst, err, ref.ModTime())
+		}
+	}
+	put(t, r.Dir(), "source", "initial")
+	touchFile(t, r.Dir(), "source", stamp)
+	m := startTestMirror(t, r)
+	checkTime(r.Dir(), m.dir)
+	// A touch changes build dependencies even when the digest stays the same.
+	stamp = stamp.Add(time.Hour)
+	touchFile(t, r.Dir(), "source", stamp)
+	if err := m.sync(); err != nil {
+		t.Fatal(err)
+	}
+	checkTime(r.Dir(), m.dir)
+	stamp = stamp.Add(time.Hour)
+	put(t, m.dir, "source", "updated")
+	touchFile(t, m.dir, "source", stamp)
+	if err := m.sync(); err != nil {
+		t.Fatal(err)
+	}
+	checkTime(m.dir, r.Dir())
+	checkFile(t, r.Dir(), "source", "updated")
+}
+
+func TestMirrorIncrementalMake(t *testing.T) {
+	makePath, err := exec.LookPath("make")
+	if err != nil {
+		t.Skip("requires make")
+	}
+	r := testRoot(t)
+	put(t, r.Dir(), "Makefile", "main.o: main.c\n\tcp main.c main.o\n")
+	put(t, r.Dir(), "main.c", "new")
+	put(t, r.Dir(), "main.o", "old")
+	stamp := time.Now().Add(-time.Hour)
+	touchFile(t, r.Dir(), "main.o", stamp)
+	m := startTestMirror(t, r)
+	checkMake := func(want int) {
+		t.Helper()
+		for _, dir := range []string{r.Dir(), m.dir} {
+			cmd := exec.CommandContext(t.Context(), makePath, "-q", "main.o")
+			cmd.Dir = dir
+			out, err := cmd.CombinedOutput()
+			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != want {
+				t.Fatalf("make -q in %s: want exit %d, got %v: %s", dir, want, err, out)
+			}
+		}
+	}
+	checkMake(1)
+	touchFile(t, r.Dir(), "main.c", stamp.Add(-time.Hour))
+	if err := m.sync(); err != nil {
+		t.Fatal(err)
+	}
+	checkMake(0)
+
+	// Conflicting touches put the source on opposite sides of its target time.
+	touchFile(t, r.Dir(), "main.c", stamp.Add(time.Minute))
+	touchFile(t, m.dir, "main.c", stamp.Add(-time.Minute))
+	for range 2 {
+		if err := m.sync(); err != nil {
+			t.Fatal(err)
+		}
+		checkMake(1)
+	}
+}
+
+func TestMirrorTouchPreservesOpenWriter(t *testing.T) {
+	for _, side := range []string{"host", "job"} {
+		t.Run(side, func(t *testing.T) {
+			r := testRoot(t)
+			put(t, r.Dir(), "out", "first")
+			m := startTestMirror(t, r)
+			from, to := r.Dir(), m.dir
+			if side == "job" {
+				from, to = to, from
+			}
+			f, err := os.OpenFile(filepath.Join(to, "out"), os.O_WRONLY|os.O_APPEND, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			touchFile(t, from, "out", time.Unix(1600000000, 0))
+			err = m.sync()
+			if err == nil {
+				_, err = f.WriteString("-second")
+			}
+			if err := errors.Join(err, f.Close()); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.sync(); err != nil {
+				t.Fatal(err)
+			}
+			checkFile(t, from, "out", "first-second")
+			checkFile(t, to, "out", "first-second")
+		})
+	}
+}
+
+func TestMirrorTouchPreservesLateContentEdit(t *testing.T) {
+	r := testRoot(t)
+	put(t, r.Dir(), "out", "initial")
+	m := startTestMirror(t, r)
+	old := m.base["out"].host
+	touchFile(t, m.dir, "out", time.Unix(1600000000, 0))
+	want, _, err := m.job.inspect("out", io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, r.Dir(), "out", "editor save")
+	if _, err := transfer(m.job, m.host, "out", want, old); err == nil || !strings.Contains(err.Error(), "conflict") {
+		t.Fatalf("expected a conflict, got %v", err)
+	}
+	checkFile(t, r.Dir(), "out", "editor save")
+}
+
+func TestMirrorTouchRevokedAtCommit(t *testing.T) {
+	const original = "original"
+	old := time.Unix(1600000000, 0)
+	want := old.Add(time.Hour)
+	for _, tc := range []struct {
+		name, edit string
+		expected   time.Time
+	}{
+		{"restore timestamp", "", old},
+		{"preserve subsequent edit", "later editor save", want.Add(time.Hour)},
+		{"preserve same-size edit with same timestamp", "modified", want},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := testRoot(t)
+			const name = "out"
+			put(t, r.Dir(), name, original)
+			touchFile(t, r.Dir(), name, old)
+			m := startTestMirror(t, r)
+			touchFile(t, m.dir, name, want)
+			denied := false
+			path := filepath.Join(r.Dir(), name)
+			m.host.root = r.WithAccessCheck(func(abs string) error {
+				if abs != path {
+					return nil
+				}
+				info, err := os.Stat(path)
+				if err != nil || !info.ModTime().Equal(want) {
+					return err
+				}
+				denied = true
+				if tc.edit != "" {
+					put(t, r.Dir(), name, tc.edit)
+					touchFile(t, r.Dir(), name, tc.expected)
+				}
+				return fs.ErrPermission
+			})
+			err := m.sync()
+			if !denied || !errors.Is(err, fs.ErrPermission) {
+				t.Fatalf("expected revoked grant, denied=%v, got %v", denied, err)
+			}
+			if tc.edit != "" {
+				checkFile(t, r.Dir(), name, tc.edit)
+				if !strings.Contains(err.Error(), "conflict") {
+					t.Fatalf("expected an edit conflict, got %v", err)
+				}
+			}
+			info, err := os.Stat(path)
+			if err != nil || !info.ModTime().Equal(tc.expected) {
+				t.Fatalf("after revocation: got %v (%v), want mtime %v", info, err, tc.expected)
+			}
+		})
+	}
 }
 
 func TestMirrorLiveExchange(t *testing.T) {
@@ -336,7 +563,7 @@ func TestMirrorPreservesEditorSaveAfterScan(t *testing.T) {
 		}
 		return nil
 	})
-	err = transfer(m.job, m.host, "source", current, m.base["source"])
+	_, err = transfer(m.job, m.host, "source", current, m.base["source"].host)
 	if !saved || err == nil || !strings.Contains(err.Error(), "conflict") {
 		t.Fatalf("expected a late editor conflict, saved=%v, err=%v", saved, err)
 	}
@@ -373,7 +600,7 @@ func TestMirrorNeverOverwritesNewerSaveDuringRecovery(t *testing.T) {
 		}
 		return nil
 	})
-	err = transfer(m.job, m.host, "source", current, m.base["source"])
+	_, err = transfer(m.job, m.host, "source", current, m.base["source"].host)
 	if err == nil || saved == "" || !strings.Contains(err.Error(), saved) {
 		t.Fatalf("missing recovery location: %v", err)
 	}

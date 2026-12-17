@@ -35,3 +35,8 @@ func swapNames(fd uintptr, a, b string) error {
 	}
 	return err
 }
+
+func setFileTimespec(f *os.File, ts unix.Timespec) error {
+	times := []unix.Timespec{{Nsec: unix.UTIME_OMIT}, ts}
+	return unix.UtimesNanoAt(unix.AT_FDCWD, fmt.Sprintf("/proc/self/fd/%d", f.Fd()), times, 0)
+}

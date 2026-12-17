@@ -25,17 +25,34 @@ const maxBytes = 2 << 30
 const workspaceStatus = "Shell network blocked. Filtered copy. Edits sync to the project without undo, even on failure. Deletions stay in the copy."
 
 type version struct {
-	Digest [sha256.Size]byte
-	Kind   byte
-	Exec   bool
+	Digest   [sha256.Size]byte
+	Kind     byte
+	Exec     bool
+	Modified fileTime
+}
+
+func (v version) sameContents(other version) bool {
+	return v.Kind == other.Kind && v.Digest == other.Digest && v.Exec == other.Exec
 }
 
 type manifest map[string]version
 
+// A destination filesystem can round the modification time during transfer.
+type syncedPair struct {
+	host    version
+	jobTime fileTime
+}
+
+func (p syncedPair) jobVersion() version {
+	v := p.host
+	v.Modified = p.jobTime
+	return v
+}
+
 // A job never receives the original path as a writable directory.
 type mirror struct {
 	host, job *tree
-	base      manifest
+	base      map[string]syncedPair
 	jobDir    string
 	dir       string
 	scratch   string
@@ -83,7 +100,7 @@ func newMirror(ctx context.Context, root tool.Root) (*mirror, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &mirror{host: host, base: make(manifest)}
+	m := &mirror{host: host, base: make(map[string]syncedPair)}
 	tmp, err := filepath.EvalSymlinks(os.TempDir())
 	if err != nil {
 		return nil, errors.Join(err, host.anchor.Close())
@@ -174,17 +191,19 @@ func (t *tree) readVersion(rel string, w io.Writer) (v version, size int64, err 
 		return
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
+	return t.hashOpened(rel, f, i, w)
+}
+
+// hashOpened checks that the same file stayed stable while its contents were read.
+func (t *tree) hashOpened(rel string, f *os.File, i fs.FileInfo, w io.Writer) (v version, size int64, err error) {
 	if i.IsDir() {
 		v.Kind = 'd'
 		return
 	}
 	v.Kind = 'f'
+	v.Modified = modificationTime(i)
 	v.Exec = i.Mode()&0111 != 0
-	h := sha256.New()
-	size, err = io.Copy(io.MultiWriter(w, h), io.LimitReader(checkedReader{t.ctx, f}, maxBytes+1))
-	if size > maxBytes {
-		err = errors.New("sandbox file too large")
-	}
+	v.Digest, size, err = digestContents(checkedReader{t.ctx, f}, w)
 	if err == nil {
 		after, checkErr := t.checkHandle(f, rel)
 		// The handle passed the initial checks. An editor or compiler may
@@ -196,11 +215,20 @@ func (t *tree) readVersion(rel string, w io.Writer) (v version, size int64, err 
 		if checkErr != nil {
 			return v, size, checkErr
 		}
-		if size != i.Size() || after.Size() != size || !after.ModTime().Equal(i.ModTime()) {
+		if size != i.Size() || after.Size() != size || modificationTime(after) != v.Modified {
 			return v, size, unstable(rel)
 		}
 	}
-	copy(v.Digest[:], h.Sum(nil))
+	return
+}
+
+func digestContents(r io.Reader, w io.Writer) (digest [sha256.Size]byte, size int64, err error) {
+	h := sha256.New()
+	size, err = io.Copy(io.MultiWriter(w, h), io.LimitReader(r, maxBytes+1))
+	if size > maxBytes {
+		err = errors.New("sandbox file too large")
+	}
+	copy(digest[:], h.Sum(nil))
 	return
 }
 
@@ -351,7 +379,10 @@ func (m *mirror) syncPass() error {
 	var pending error
 	var unreadable unreadableOutputs
 	for _, p := range names {
-		a, b, old := h[p], j[p], m.base[p]
+		a, b := h[p], j[p]
+		base := m.base[p]
+		oldHost, oldJob := base.host, base.jobVersion()
+		var transferErr error
 		switch {
 		case b.Kind == '!':
 			unreadable = append(unreadable, p)
@@ -359,29 +390,30 @@ func (m *mirror) syncPass() error {
 		case a.Kind == '?' || b.Kind == '?':
 			pending = unstable(p)
 			continue
+		case a == oldHost && b == oldJob:
+			continue
 		case a == b:
-			m.base[p] = a
-			continue
-		case a != old && b != old:
+			// Both sides independently reached the same version.
+		case a != oldHost && b != oldJob && !a.sameContents(b):
 			return conflict(p)
-		case a.Kind == 0 && old.Kind != 0:
+		case a.Kind == 0 && oldHost.Kind != 0:
 			return conflict(p)
-		case b.Kind == 0 && old.Kind != 0:
+		case b.Kind == 0 && oldJob.Kind != 0:
 			continue
-		case b == old:
-			err = transfer(m.host, m.job, p, a, b)
-		case a == old:
-			err = transfer(m.job, m.host, p, b, a)
-			a = b
+		case a != oldHost:
+			// The project timestamp wins when both sides agree on the contents.
+			b, transferErr = transfer(m.host, m.job, p, a, b)
+		default:
+			a, transferErr = transfer(m.job, m.host, p, b, a)
 		}
-		if onlyUnstable(err) {
-			pending = err
+		if onlyUnstable(transferErr) {
+			pending = transferErr
 			continue
 		}
-		if err != nil {
-			return err
+		if transferErr != nil {
+			return transferErr
 		}
-		m.base[p] = a
+		m.base[p] = syncedPair{host: a, jobTime: b.Modified}
 	}
 	if len(unreadable) != 0 {
 		return errors.Join(unreadable, pending)

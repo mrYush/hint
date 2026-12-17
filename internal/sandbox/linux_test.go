@@ -18,6 +18,317 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func TestMirrorLinuxFutureModificationTime(t *testing.T) {
+	r := testRoot(t)
+	put(t, r.Dir(), "source", "initial")
+	source := filepath.Join(r.Dir(), "source")
+	stamp := time.Date(2300, 1, 1, 0, 0, 0, 0, time.UTC)
+	ts, err := unix.TimeToTimespec(stamp)
+	if errors.Is(err, unix.ERANGE) {
+		t.Skip("platform cannot represent this timestamp")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.UtimesNanoAt(unix.AT_FDCWD, source, []unix.Timespec{ts, ts}, 0); err != nil {
+		t.Fatal(err)
+	}
+	checkMirrorStoredTime(t, r, stamp)
+}
+
+func TestStampAtPrecisionDistinguishesRoundingFromDateLimits(t *testing.T) {
+	lo := time.Unix(1600000000, 0).UTC()
+	hi := lo.Add(10 * time.Second)
+	const tick = 2 * time.Second
+	for _, tc := range []struct {
+		name      string
+		requested time.Time
+		stored    time.Time
+		rangeErr  bool
+	}{
+		{"round down", lo.Add(time.Millisecond), lo, false},
+		{"round up", hi.Add(-time.Millisecond), hi, false},
+		{"exact upper limit", hi, hi, false},
+		{"just below minimum", lo.Add(-time.Millisecond), lo, true},
+		{"just above maximum", hi.Add(time.Millisecond), hi, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var onDisk time.Time
+			got, err := stampAtPrecision(tc.requested, func(ts fileTime) (fileTime, error) {
+				onDisk = ts.Round(tick)
+				if onDisk.Before(lo) {
+					onDisk = lo
+				}
+				if onDisk.After(hi) {
+					onDisk = hi
+				}
+				return onDisk, nil
+			})
+			if !got.Equal(tc.stored) || !onDisk.Equal(tc.stored) || errors.Is(err, errTimeRange) != tc.rangeErr || (err != nil) != tc.rangeErr {
+				t.Fatalf("got %v, on disk %v, err %v", got, onDisk, err)
+			}
+		})
+	}
+}
+
+func TestStampAtPrecisionNearRejectingLimit(t *testing.T) {
+	lo := time.Unix(1600000000, 0).UTC()
+	hi := lo.Add(10 * time.Second)
+	for _, tc := range []struct {
+		name      string
+		requested time.Time
+		want      time.Time
+		tick      time.Duration
+		roundUp   bool
+	}{
+		{"two-second tick at upper limit", hi.Add(-500 * time.Millisecond), hi.Add(-2 * time.Second), 2 * time.Second, false},
+		{"millisecond tick at upper limit", hi.Add(-time.Microsecond), hi.Add(-time.Millisecond), time.Millisecond, false},
+		{"millisecond tick at lower limit", lo.Add(time.Microsecond), lo.Add(time.Millisecond), time.Millisecond, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var onDisk time.Time
+			got, err := stampAtPrecision(tc.requested, func(ts fileTime) (fileTime, error) {
+				if ts.Before(lo) || ts.After(hi) {
+					return onDisk, unix.ERANGE
+				}
+				if tc.roundUp {
+					ts = ts.Add(tc.tick - time.Nanosecond)
+				}
+				onDisk = ts.Truncate(tc.tick)
+				return onDisk, nil
+			})
+			if err != nil || !got.Equal(tc.want) || !onDisk.Equal(tc.want) {
+				t.Fatalf("got %v, on disk %v, want %v: %v", got, onDisk, tc.want, err)
+			}
+		})
+	}
+}
+
+func TestStampAtPrecisionPropagatesProbeIOError(t *testing.T) {
+	stored := time.Unix(1600000000, 0).UTC()
+	requested := stored.Add(time.Millisecond)
+	_, err := stampAtPrecision(requested, func(ts fileTime) (fileTime, error) {
+		if ts.Equal(requested) {
+			return stored, nil
+		}
+		return stored, unix.EIO
+	})
+	if !errors.Is(err, unix.EIO) {
+		t.Fatalf("expected probe I/O error, got %v", err)
+	}
+}
+
+// A tmpfs source can store dates beyond the range of an ext4 destination.
+func TestMirrorLinuxRejectsClampedTime(t *testing.T) {
+	r := testRoot(t)
+	const old = "original"
+	stamp := time.Unix(1600000000, 0)
+	target := time.Date(2500, 1, 1, 0, 0, 0, 0, time.UTC)
+	ts, err := unix.TimeToTimespec(target)
+	if errors.Is(err, unix.ERANGE) {
+		t.Skip("platform cannot represent the test timestamp")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	setFuture := func(path string) time.Time {
+		t.Helper()
+		if err := unix.UtimesNanoAt(unix.AT_FDCWD, path, []unix.Timespec{ts, ts}, 0); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.ModTime().UTC()
+	}
+
+	put(t, r.Dir(), ".range-check", "")
+	clamped := setFuture(filepath.Join(r.Dir(), ".range-check"))
+	if clamped.Equal(target) {
+		t.Skip("destination can store this timestamp")
+	}
+	scratch, err := os.MkdirTemp("/dev/shm", "hint-mtime-test-")
+	if err != nil {
+		t.Skipf("tmpfs fixture unavailable: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(scratch); err != nil {
+			t.Error(err)
+		}
+	})
+	probeDir := t.TempDir()
+	t.Setenv("TMPDIR", scratch)
+	for _, change := range []string{"touch", "touch in read-only directory", "touch without probe", "replace", "create"} {
+		t.Run(change, func(t *testing.T) {
+			const name = "out"
+			if change != "create" {
+				put(t, r.Dir(), name, old)
+				touchFile(t, r.Dir(), name, stamp)
+				t.Cleanup(func() {
+					if err := os.Remove(filepath.Join(r.Dir(), name)); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			m := startTestMirror(t, r)
+			if change == "replace" || change == "create" {
+				put(t, m.dir, name, "new")
+			}
+			if !setFuture(filepath.Join(m.dir, name)).Equal(target) {
+				t.Skip("source filesystem cannot store this timestamp")
+			}
+			switch change {
+			case "touch in read-only directory":
+				makeDirReadOnly(t, r.Dir())
+				t.Setenv("TMPDIR", probeDir)
+			case "touch without probe":
+				if os.Geteuid() == 0 {
+					t.Skip("requires directory permissions to be enforced")
+				}
+				makeDirReadOnly(t, r.Dir())
+			}
+			expectedTime := stamp
+			err := m.sync()
+			if change == "touch without probe" {
+				if !errors.Is(err, os.ErrPermission) || errors.Is(err, errTimeRange) {
+					t.Fatalf("expected an unavailable probe, got %v", err)
+				}
+				expectedTime = clamped
+			} else if !errors.Is(err, errTimeRange) {
+				t.Fatalf("expected destination range error, got %v", err)
+			}
+			if change == "create" {
+				missing(t, r.Dir(), name)
+				return
+			}
+			checkFile(t, r.Dir(), name, old)
+			info, err := os.Stat(filepath.Join(r.Dir(), name))
+			if err != nil || !info.ModTime().Equal(expectedTime) {
+				t.Fatalf("after failed synchronization: got %v (%v), want mtime %v", info, err, expectedTime)
+			}
+		})
+	}
+}
+
+// Keep the test directory removable even when synchronization fails.
+func makeDirReadOnly(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Chmod(path, 0555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(path, 0700); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestMirrorTimeProbeInReadOnlyDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("requires directory permissions to be enforced")
+	}
+	r := testRoot(t)
+	dir := filepath.Join(r.Dir(), "src")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, dir, "source", "original")
+	m := startTestMirror(t, r)
+	makeDirReadOnly(t, dir)
+	requested := time.Unix(1600000000, 0).UTC()
+	probe := func() (fileTime, error) {
+		return m.host.probeModTime("src/source", requested)
+	}
+	temp := t.TempDir()
+	// The ancestor probe must succeed even without an available temporary directory.
+	t.Setenv("TMPDIR", filepath.Join(r.Dir(), "missing"))
+	if got, err := probe(); err != nil || !got.Equal(requested) {
+		t.Fatalf("probe in writable ancestor: got %v, want %v: %v", got, requested, err)
+	}
+	makeDirReadOnly(t, r.Dir())
+	t.Setenv("TMPDIR", temp)
+	if got, err := probe(); err != nil || !got.Equal(requested) {
+		t.Fatalf("probe in same-volume temporary directory: got %v, want %v: %v", got, requested, err)
+	}
+	if entries, err := os.ReadDir(temp); err != nil || len(entries) != 0 {
+		t.Fatalf("temporary directory after probe: %v, %v", entries, err)
+	}
+	t.Run("different volume", func(t *testing.T) {
+		var tempStat, projectStat unix.Stat_t
+		if err := unix.Stat("/dev/shm", &tempStat); err != nil {
+			t.Skipf("tmpfs fixture unavailable: %v", err)
+		}
+		if err := unix.Stat(r.Dir(), &projectStat); err != nil {
+			t.Fatal(err)
+		}
+		if tempStat.Dev == projectStat.Dev {
+			t.Skip("temporary and project directories must be on different volumes")
+		}
+		t.Setenv("TMPDIR", "/dev/shm")
+		if _, err := probe(); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("expected a same-volume probe to be unavailable, got %v", err)
+		}
+	})
+}
+
+func TestMirrorTouchDuringTimestampReadback(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("requires directory permissions to be enforced")
+	}
+	for _, location := range []string{"sibling", "ancestor", "temporary directory", "unavailable"} {
+		t.Run(location, func(t *testing.T) {
+			r := testRoot(t)
+			dir := filepath.Join(r.Dir(), "src")
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			const rel = "src/input"
+			put(t, r.Dir(), rel, "source")
+			initial := time.Unix(1600000000, 0).UTC()
+			touchFile(t, r.Dir(), rel, initial)
+			m := startTestMirror(t, r)
+			old := m.base[rel].host
+			want := old
+			want.Modified = initial.Add(time.Hour)
+			editor := want.Modified.Add(time.Minute)
+			if location != "sibling" {
+				makeDirReadOnly(t, dir)
+			}
+			if location == "temporary directory" || location == "unavailable" {
+				makeDirReadOnly(t, r.Dir())
+			}
+			temp := t.TempDir()
+			if location != "temporary directory" {
+				temp = filepath.Join(temp, "missing")
+			}
+			t.Setenv("TMPDIR", temp)
+			// Schedule the editor's touch between the timestamp syscall and its readback.
+			_, err := m.host.updateModTime(rel, want, old, func(f *os.File, ts fileTime) (os.FileInfo, error) {
+				if err := setFileModTime(f, ts); err != nil {
+					t.Fatal(err)
+				}
+				touchFile(t, r.Dir(), rel, editor)
+				return f.Stat()
+			})
+			info, statErr := os.Stat(filepath.Join(r.Dir(), rel))
+			if statErr != nil {
+				t.Fatal(statErr)
+			}
+			if !info.ModTime().Equal(editor) {
+				t.Fatalf("editor timestamp %v became %v: %v", editor, info.ModTime(), err)
+			}
+			if location == "unavailable" {
+				if !errors.Is(err, os.ErrNotExist) || errors.Is(err, errTimeRange) {
+					t.Fatalf("expected the probe error, got %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "conflict") || errors.Is(err, errTimeRange) {
+				t.Fatalf("expected a timestamp conflict, got %v", err)
+			}
+		})
+	}
+}
+
 func TestMirrorLinuxExchangeFallback(t *testing.T) {
 	// Override only the exchange syscall; all publication and recovery use the filesystem.
 	for _, tc := range []struct {
