@@ -271,7 +271,7 @@ Decisions (2026-11-01):
 - **WP2.6 settles the seam for agents that speak A2A; it does not settle delegation to a *harness*.**
   An A2A agent owns its own loop, credentials and permissions and can be asked about its state; a harness is a process with its own loop and no protocol to ask it anything.
   That shape is Q11 in [PLAN.md](../../PLAN.md#open-questions) — a `Runner` beside `Tool`, or A2A only — not a checkbox here.
-- **The order is the `bash` sandbox layer, then `hint`-in-`hint` over `-p --output json` in a worktree, then A2A (WP2.6), then a subprocess adapter for a foreign CLI.**
+- **The order is the `bash` sandbox layer, then `hint`-in-`hint` over `-p "$task" --output json` in a worktree, then A2A (WP2.6), then a subprocess adapter for a foreign CLI.**
   Chosen over "A2A first" and over "wrap a foreign CLI in a bash-like tool": a child harness is less observable than a command the user confirmed and would run outside the file confinement of `tool.Root`.
   The price is that delegation does not ship before the sandbox layer exists.
 - **The name is `runner`/`delegate`, not `harness`.**
@@ -479,6 +479,50 @@ WP2.14 acceptance uses hosted Linux amd64/arm64, macOS 15/26 and Windows 11 ARM6
 | Workspace publication | [RPC acceptance](../../cmd/hint/nativeshell_acceptance_test.go) exercises editor writes after a missing lookup and preserves published changes on a failed command. The [mirror tests](../../internal/sandbox/mirror_test.go) exercise conflicts, aliases and revocation during publication. | Run the extended late hard-link fixture on each native target and verify conflict handling and grant withdrawal with a running sandbox. |
 | Docker build, run and lifetime | The [hosted Docker fixture](https://github.com/mrYush/hint/actions/runs/49156930301/job/151216543412) checked network isolation during build and run. | Repeat the hosted build and run checks. The KVM guest fixtures belong to #152. |
 | Backend comparison and exchange cost | The [platform decision](shell-sandbox-redesign.md) records the historical filesystem-driver results and the [local timing baseline](shell-sandbox-redesign.md#workspace-exchange-timing). | Retain the Linux desktop and Windows AppContainer evaluation. The physical board comparison belongs to #152. |
+
+### WP2.15 — Delegate independent checks to local Hint workers
+
+**Branch:** `dev/wp2.15-local-delegation`
+
+Schedule the one-worker implementation and the two-worker experiment after v0.5.0 ships ([#154](https://github.com/mrYush/hint/issues/154)).
+The parent coordinates each run and owns the final submission, starting with a single child and using the same runner for the two-child experiment.
+The first use case is an independent check of a disputed assumption.
+The parent gives the child the original requirement and relevant public observations in a fresh context.
+The child proposes a small input, predicts the result and identifies the basis for its prediction.
+The parent tests the prediction and decides whether to repair the final deliverable.
+
+- [ ] **S0.** Run a pinned `hint -p "$task" --output json` in a disposable worktree with a scripted provider and record the result contract, malformed output, timeout and confined model access.
+- [ ] **S1.** Expose opt-in delegation in the shared core as an execute action, starting with one child at depth one.
+  Assign a run ID, a scoped workspace and a share of the parent's remaining deadline and iterations.
+  Follow the [standalone module controls](architecture.md#planned-controls-for-standalone-modules) for configuration, agent activation and user requests in conversation.
+- [ ] Enforce the parent's permission ceiling through the [shell sandbox](#wp214--shell-sandbox), isolate writable worktrees, filter the child environment and keep host grants and parent credentials private.
+  Relay permission requests or deny them, and terminate descendants on timeout or parent cancellation.
+- [ ] Give each child a private snapshot of the authorized task inputs as they exist at dispatch, including uncommitted edits, new files and deletions.
+  Record the input versions and compute any child patch against that snapshot.
+  Exercise a parent that edits a tracked file, creates a new file and deletes an obsolete input before dispatch, then changes the tracked file again while the child runs.
+  Verify that the child reads both dispatch-time versions, observes the deletion, and that applying its proposal preserves the later edit or reports a conflict.
+- [ ] Return a bounded summary, evidence or proposed patch, changed paths, reported usage and a trace reference.
+  Review and apply proposed changes through the normal edit path, preserve intervening user edits and clean up once the result is accepted or discarded.
+- [ ] Exercise two children on disjoint subtasks through the same runner, each with its own run and isolated output under one shared budget.
+  Test reversed completion order, cancelling one sibling while the other continues, cancelling both from the parent and reviewing conflicting proposals.
+- [ ] Use a scripted provider through a normal Hint entry point to verify both a successful repair and a correct-artifact control.
+  Verify that a denied launch creates no process and that disabling delegation adds no child processes or model calls.
+  With capacity set to one, exercise deadline expiry, parent cancellation and malformed child output separately.
+  Record the timeout, cancellation or failure on the run, discard any partial proposal, and verify that the process tree has exited before releasing the slot.
+  After each case, start a new eligible task through the same scheduler and require it to finish in the released slot.
+- [ ] Before running any condition, freeze the held-out tasks and families, the number of paired repetitions per task, the model and images, the shared total allowances, and the scoring rules.
+  Run each task repeatedly under four conditions: ordinary continuation, a short verify-and-repair instruction without delegation, one child, and two children.
+  Use an independent evaluator to score the parent's submitted artifact on every attempt.
+  For each worker count, report fully solved tasks gained and lost separately against each of the two zero-worker controls.
+  To measure the second worker's contribution, pair the two-child and one-child runs by task and repetition under the same total budget.
+  Report how often only the two-child run fully solves the task and how often only the one-child run does, alongside the difference in solve rate (two minus one).
+  Report a 95% interval for each paired difference in solve rate by resampling task families together with all their tasks, repetitions and conditions.
+  Set the minimum number of independent task families before the experiment and report an inconclusive comparison if that minimum is missed or the interval includes zero.
+  Report elapsed time and combined parent and child usage as secondary measures, marking incomplete usage records.
+
+Acceptance requires a working opt-in runner and a recorded comparison.
+The measured quality outcome informs any later decision on broader or automatic delegation.
+The [Q11 design](delegation.md#slices) records the subsequent A2A and external adapter proposals.
 
 ## Workspace/index integration gates for v0.4
 
