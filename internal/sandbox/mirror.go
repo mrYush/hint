@@ -203,11 +203,7 @@ func (t *tree) hashOpened(rel string, f *os.File, i fs.FileInfo, w io.Writer) (v
 	v.Kind = 'f'
 	v.Modified = modificationTime(i)
 	v.Exec = i.Mode()&0111 != 0
-	h := sha256.New()
-	size, err = io.Copy(io.MultiWriter(w, h), io.LimitReader(checkedReader{t.ctx, f}, maxBytes+1))
-	if size > maxBytes {
-		err = errors.New("sandbox file too large")
-	}
+	v.Digest, size, err = digestContents(checkedReader{t.ctx, f}, w)
 	if err == nil {
 		after, checkErr := t.checkHandle(f, rel)
 		// The handle passed the initial checks. An editor or compiler may
@@ -223,7 +219,16 @@ func (t *tree) hashOpened(rel string, f *os.File, i fs.FileInfo, w io.Writer) (v
 			return v, size, unstable(rel)
 		}
 	}
-	copy(v.Digest[:], h.Sum(nil))
+	return
+}
+
+func digestContents(r io.Reader, w io.Writer) (digest [sha256.Size]byte, size int64, err error) {
+	h := sha256.New()
+	size, err = io.Copy(io.MultiWriter(w, h), io.LimitReader(r, maxBytes+1))
+	if size > maxBytes {
+		err = errors.New("sandbox file too large")
+	}
+	copy(digest[:], h.Sum(nil))
 	return
 }
 

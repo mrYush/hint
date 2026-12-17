@@ -83,13 +83,18 @@ func fileTimeTicks(t fileTime) uint64 {
 
 func compareFileTime(a, b fileTime) int { return cmp.Compare(fileTimeTicks(a), fileTimeTicks(b)) }
 
-func probeFileTime(t fileTime, direction int) fileTime {
-	const step = 2 * 10000000 // Two seconds in FILETIME ticks.
+const maxProbeTicks = 2 * 10000000 // Two seconds in FILETIME ticks.
+
+func isTimeRangeError(err error) bool {
+	return errors.Is(err, windows.ERROR_INVALID_TIME) || errors.Is(err, windows.ERROR_ARITHMETIC_OVERFLOW) || errors.Is(err, windows.ERROR_INVALID_PARAMETER)
+}
+
+func probeFileTime(t fileTime, direction, step int) fileTime {
 	ticks := fileTimeTicks(t)
 	if direction > 0 {
-		ticks += min(uint64(math.MaxUint64)-ticks, step)
+		ticks += min(uint64(math.MaxUint64)-ticks, uint64(step))
 	} else {
-		ticks -= min(ticks, step)
+		ticks -= min(ticks, uint64(step))
 	}
 	return fileTime{HighDateTime: uint32(ticks >> 32), LowDateTime: uint32(ticks & 0xffffffff)}
 }

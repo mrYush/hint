@@ -158,15 +158,31 @@ func (t *tree) updateModTime(rel string, want, old version) (published version, 
 		}
 	}
 	if err != nil {
-		return published, errors.Join(err, restoreModTime(f, rel, before, applied))
+		return published, errors.Join(err, restoreModTime(f, rel, before, applied, old))
 	}
 	want.Modified = stored
 	return want, nil
 }
 
 // Undo our metadata change on the original handle unless an editor changed it again.
-func restoreModTime(f *os.File, rel string, before, applied os.FileInfo) error {
+func restoreModTime(f *os.File, rel string, before, applied os.FileInfo, old version) error {
 	now, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !sameFileState(applied, now) {
+		return conflict(rel)
+	}
+	// A same-size edit can retain the applied timestamp on a coarse filesystem.
+	// Verify only the bytes of the original handle, even if its path has moved.
+	digest, size, err := digestContents(io.NewSectionReader(f, 0, applied.Size()), io.Discard)
+	if err != nil {
+		return fmt.Errorf("verify contents before restoring modification time of %q: %w", rel, err)
+	}
+	if size != applied.Size() || digest != old.Digest {
+		return conflict(rel)
+	}
+	now, err = f.Stat()
 	if err != nil {
 		return err
 	}
@@ -219,21 +235,39 @@ func stampAtPrecision(requested fileTime, write func(fileTime) (fileTime, error)
 	if err != nil || compareFileTime(stored, requested) == 0 {
 		return stored, err
 	}
-	// Probe past the requested time in the direction lost to rounding.
-	// A filesystem at its date limit stays on the same side of the request.
-	direction := compareFileTime(requested, stored)
-	beyond, err := write(probeFileTime(requested, direction))
-	if err != nil {
-		return stored, fmt.Errorf("probe destination timestamp range: %w", err)
-	}
-	if compareFileTime(beyond, requested) == -direction {
-		return stored, fmt.Errorf("%w: requested %v, stored %v", errTimeRange, requested, stored)
+	if err := checkTimeRange(stored, requested, write); err != nil {
+		return stored, err
 	}
 	final, err := write(stored)
 	if err == nil && compareFileTime(final, stored) != 0 {
 		err = fmt.Errorf("destination did not retain the probed modification time %v", stored)
 	}
 	return stored, err
+}
+
+// A representable tick on the far side of the request confirms ordinary rounding.
+// Start two seconds from the stored tick to span even FAT precision in one probe.
+// A rejecting endpoint can fall inside this interval, so narrow it in native ticks.
+func checkTimeRange(stored, requested fileTime, write func(fileTime) (fileTime, error)) error {
+	direction := compareFileTime(requested, stored)
+	low, high := 0, maxProbeTicks
+	step := high
+	for low < high {
+		beyond, err := write(probeFileTime(stored, direction, step))
+		switch {
+		case err != nil:
+			if !isTimeRangeError(err) {
+				return fmt.Errorf("probe destination timestamp range: %w", err)
+			}
+			high = step - 1
+		case compareFileTime(beyond, requested) != -direction:
+			return nil
+		default:
+			low = step
+		}
+		step = low + (high-low+1)/2
+	}
+	return fmt.Errorf("%w: requested %v, stored %v", errTimeRange, requested, stored)
 }
 
 func writeModTime(f *os.File, modified fileTime) (os.FileInfo, error) {

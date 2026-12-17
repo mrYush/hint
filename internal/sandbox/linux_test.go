@@ -71,6 +71,53 @@ func TestStampAtPrecisionDistinguishesRoundingFromDateLimits(t *testing.T) {
 	}
 }
 
+func TestStampAtPrecisionNearRejectingLimit(t *testing.T) {
+	lo := time.Unix(1600000000, 0).UTC()
+	hi := lo.Add(10 * time.Second)
+	for _, tc := range []struct {
+		name      string
+		requested time.Time
+		want      time.Time
+		tick      time.Duration
+		roundUp   bool
+	}{
+		{"two-second tick at upper limit", hi.Add(-500 * time.Millisecond), hi.Add(-2 * time.Second), 2 * time.Second, false},
+		{"millisecond tick at upper limit", hi.Add(-time.Microsecond), hi.Add(-time.Millisecond), time.Millisecond, false},
+		{"millisecond tick at lower limit", lo.Add(time.Microsecond), lo.Add(time.Millisecond), time.Millisecond, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var onDisk time.Time
+			got, err := stampAtPrecision(tc.requested, func(ts fileTime) (fileTime, error) {
+				if ts.Before(lo) || ts.After(hi) {
+					return onDisk, unix.ERANGE
+				}
+				if tc.roundUp {
+					ts = ts.Add(tc.tick - time.Nanosecond)
+				}
+				onDisk = ts.Truncate(tc.tick)
+				return onDisk, nil
+			})
+			if err != nil || !got.Equal(tc.want) || !onDisk.Equal(tc.want) {
+				t.Fatalf("got %v, on disk %v, want %v: %v", got, onDisk, tc.want, err)
+			}
+		})
+	}
+}
+
+func TestStampAtPrecisionPropagatesProbeIOError(t *testing.T) {
+	stored := time.Unix(1600000000, 0).UTC()
+	requested := stored.Add(time.Millisecond)
+	_, err := stampAtPrecision(requested, func(ts fileTime) (fileTime, error) {
+		if ts.Equal(requested) {
+			return stored, nil
+		}
+		return stored, unix.EIO
+	})
+	if !errors.Is(err, unix.EIO) {
+		t.Fatalf("expected probe I/O error, got %v", err)
+	}
+}
+
 // A tmpfs source can store dates beyond the range of an ext4 destination.
 func TestMirrorLinuxRejectsClampedTime(t *testing.T) {
 	r := testRoot(t)

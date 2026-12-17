@@ -288,19 +288,21 @@ func TestMirrorTouchPreservesLateContentEdit(t *testing.T) {
 }
 
 func TestMirrorTouchRevokedAtCommit(t *testing.T) {
+	const original = "original"
+	old := time.Unix(1600000000, 0)
+	want := old.Add(time.Hour)
 	for _, tc := range []struct {
-		name      string
-		laterEdit bool
+		name, edit string
+		expected   time.Time
 	}{
-		{"restore timestamp", false},
-		{"preserve subsequent edit", true},
+		{"restore timestamp", "", old},
+		{"preserve subsequent edit", "later editor save", want.Add(time.Hour)},
+		{"preserve same-size edit with same timestamp", "modified", want},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := testRoot(t)
 			const name = "out"
-			put(t, r.Dir(), name, "original")
-			old := time.Unix(1600000000, 0)
-			want := old.Add(time.Hour)
+			put(t, r.Dir(), name, original)
 			touchFile(t, r.Dir(), name, old)
 			m := startTestMirror(t, r)
 			touchFile(t, m.dir, name, want)
@@ -315,23 +317,25 @@ func TestMirrorTouchRevokedAtCommit(t *testing.T) {
 					return err
 				}
 				denied = true
-				if tc.laterEdit {
-					put(t, r.Dir(), name, "later editor save")
-					touchFile(t, r.Dir(), name, want.Add(time.Hour))
+				if tc.edit != "" {
+					put(t, r.Dir(), name, tc.edit)
+					touchFile(t, r.Dir(), name, tc.expected)
 				}
 				return fs.ErrPermission
 			})
-			if err := m.sync(); !denied || !errors.Is(err, fs.ErrPermission) {
+			err := m.sync()
+			if !denied || !errors.Is(err, fs.ErrPermission) {
 				t.Fatalf("expected revoked grant, denied=%v, got %v", denied, err)
 			}
-			expected := old
-			if tc.laterEdit {
-				expected = want.Add(time.Hour)
-				checkFile(t, r.Dir(), name, "later editor save")
+			if tc.edit != "" {
+				checkFile(t, r.Dir(), name, tc.edit)
+				if !strings.Contains(err.Error(), "conflict") {
+					t.Fatalf("expected an edit conflict, got %v", err)
+				}
 			}
 			info, err := os.Stat(path)
-			if err != nil || !info.ModTime().Equal(expected) {
-				t.Fatalf("after revocation: got %v (%v), want mtime %v", info, err, expected)
+			if err != nil || !info.ModTime().Equal(tc.expected) {
+				t.Fatalf("after revocation: got %v (%v), want mtime %v", info, err, tc.expected)
 			}
 		})
 	}

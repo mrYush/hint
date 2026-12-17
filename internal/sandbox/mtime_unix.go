@@ -3,6 +3,7 @@
 package sandbox
 
 import (
+	"errors"
 	"os"
 	"time"
 
@@ -15,9 +16,14 @@ func modificationTime(i os.FileInfo) fileTime { return i.ModTime().UTC() }
 
 func compareFileTime(a, b fileTime) int { return a.Compare(b) }
 
-// Two seconds spans one tick even for FAT modification times.
-func probeFileTime(t fileTime, direction int) fileTime {
-	return t.Add(time.Duration(direction) * 2 * time.Second)
+const maxProbeTicks = int(2 * time.Second)
+
+func isTimeRangeError(err error) bool {
+	return errors.Is(err, unix.ERANGE) || errors.Is(err, unix.EOVERFLOW) || errors.Is(err, unix.EINVAL)
+}
+
+func probeFileTime(t fileTime, direction, ticks int) fileTime {
+	return t.Add(time.Duration(direction * ticks))
 }
 
 func setFileModTime(f *os.File, modified fileTime) error {
