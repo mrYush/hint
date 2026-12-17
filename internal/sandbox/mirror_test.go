@@ -287,6 +287,56 @@ func TestMirrorTouchPreservesLateContentEdit(t *testing.T) {
 	checkFile(t, r.Dir(), "out", "editor save")
 }
 
+func TestMirrorTouchRevokedAtCommit(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		laterEdit bool
+	}{
+		{"restore timestamp", false},
+		{"preserve subsequent edit", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := testRoot(t)
+			const name = "out"
+			put(t, r.Dir(), name, "original")
+			old := time.Unix(1600000000, 0)
+			want := old.Add(time.Hour)
+			touchFile(t, r.Dir(), name, old)
+			m := startTestMirror(t, r)
+			touchFile(t, m.dir, name, want)
+			denied := false
+			path := filepath.Join(r.Dir(), name)
+			m.host.root = r.WithAccessCheck(func(abs string) error {
+				if abs != path {
+					return nil
+				}
+				info, err := os.Stat(path)
+				if err != nil || !info.ModTime().Equal(want) {
+					return err
+				}
+				denied = true
+				if tc.laterEdit {
+					put(t, r.Dir(), name, "later editor save")
+					touchFile(t, r.Dir(), name, want.Add(time.Hour))
+				}
+				return fs.ErrPermission
+			})
+			if err := m.sync(); !denied || !errors.Is(err, fs.ErrPermission) {
+				t.Fatalf("expected revoked grant, denied=%v, got %v", denied, err)
+			}
+			expected := old
+			if tc.laterEdit {
+				expected = want.Add(time.Hour)
+				checkFile(t, r.Dir(), name, "later editor save")
+			}
+			info, err := os.Stat(path)
+			if err != nil || !info.ModTime().Equal(expected) {
+				t.Fatalf("after revocation: got %v (%v), want mtime %v", info, err, expected)
+			}
+		})
+	}
+}
+
 func TestMirrorLiveExchange(t *testing.T) {
 	r := testRoot(t)
 	ctx, cancel := context.WithCancel(t.Context())

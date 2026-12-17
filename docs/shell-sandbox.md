@@ -50,6 +50,9 @@ A command may require additional temporary disk space.
 
 The initial copy and subsequent transfers preserve regular-file modification times to the precision of the destination filesystem, including changes made by `touch`.
 A timestamp-only change updates the existing file so a process can continue writing through an open handle.
+If the destination cannot represent the source date, synchronization reports a range error.
+A timestamp update finishes after the core rechecks the grant and file identity.
+If that check fails, the core restores the previous time on the open file when its state still matches the update and preserves a subsequent editor change.
 If both sides independently reach the same contents and execution mode with different modification times, the project timestamp takes precedence.
 During the command the core waits 250 ms before the first synchronization pass and between completed passes.
 Scanning and hashing large trees can take longer.

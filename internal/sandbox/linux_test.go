@@ -36,6 +36,115 @@ func TestMirrorLinuxFutureModificationTime(t *testing.T) {
 	checkMirrorStoredTime(t, r, stamp)
 }
 
+func TestStampAtPrecisionDistinguishesRoundingFromDateLimits(t *testing.T) {
+	lo := time.Unix(1600000000, 0).UTC()
+	hi := lo.Add(10 * time.Second)
+	const tick = 2 * time.Second
+	for _, tc := range []struct {
+		name      string
+		requested time.Time
+		stored    time.Time
+		rangeErr  bool
+	}{
+		{"round down", lo.Add(time.Millisecond), lo, false},
+		{"round up", hi.Add(-time.Millisecond), hi, false},
+		{"exact upper limit", hi, hi, false},
+		{"just below minimum", lo.Add(-time.Millisecond), lo, true},
+		{"just above maximum", hi.Add(time.Millisecond), hi, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var onDisk time.Time
+			got, err := stampAtPrecision(tc.requested, func(ts fileTime) (fileTime, error) {
+				onDisk = ts.Round(tick)
+				if onDisk.Before(lo) {
+					onDisk = lo
+				}
+				if onDisk.After(hi) {
+					onDisk = hi
+				}
+				return onDisk, nil
+			})
+			if !got.Equal(tc.stored) || !onDisk.Equal(tc.stored) || errors.Is(err, errTimeRange) != tc.rangeErr || (err != nil) != tc.rangeErr {
+				t.Fatalf("got %v, on disk %v, err %v", got, onDisk, err)
+			}
+		})
+	}
+}
+
+// A tmpfs source can store dates beyond the range of an ext4 destination.
+func TestMirrorLinuxRejectsClampedTime(t *testing.T) {
+	r := testRoot(t)
+	const old = "original"
+	stamp := time.Unix(1600000000, 0)
+	target := time.Date(2500, 1, 1, 0, 0, 0, 0, time.UTC)
+	ts, err := unix.TimeToTimespec(target)
+	if errors.Is(err, unix.ERANGE) {
+		t.Skip("platform cannot represent the test timestamp")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	setFuture := func(path string) time.Time {
+		t.Helper()
+		if err := unix.UtimesNanoAt(unix.AT_FDCWD, path, []unix.Timespec{ts, ts}, 0); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return info.ModTime().UTC()
+	}
+
+	put(t, r.Dir(), ".range-check", "")
+	if setFuture(filepath.Join(r.Dir(), ".range-check")).Equal(target) {
+		t.Skip("destination can store this timestamp")
+	}
+	scratch, err := os.MkdirTemp("/dev/shm", "hint-mtime-test-")
+	if err != nil {
+		t.Skipf("tmpfs fixture unavailable: %v", err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(scratch); err != nil {
+			t.Error(err)
+		}
+	})
+	t.Setenv("TMPDIR", scratch)
+	for _, change := range []string{"touch", "replace", "create"} {
+		t.Run(change, func(t *testing.T) {
+			const name = "out"
+			if change != "create" {
+				put(t, r.Dir(), name, old)
+				touchFile(t, r.Dir(), name, stamp)
+				t.Cleanup(func() {
+					if err := os.Remove(filepath.Join(r.Dir(), name)); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			m := startTestMirror(t, r)
+			if change != "touch" {
+				put(t, m.dir, name, "new")
+			}
+			if !setFuture(filepath.Join(m.dir, name)).Equal(target) {
+				t.Skip("source filesystem cannot store this timestamp")
+			}
+			if err := m.sync(); !errors.Is(err, errTimeRange) {
+				t.Fatalf("expected destination range error, got %v", err)
+			}
+			if change == "create" {
+				missing(t, r.Dir(), name)
+				return
+			}
+			checkFile(t, r.Dir(), name, old)
+			info, err := os.Stat(filepath.Join(r.Dir(), name))
+			if err != nil || !info.ModTime().Equal(stamp) {
+				t.Fatalf("destination changed after range error: %v (%v)", info, err)
+			}
+		})
+	}
+}
+
 func TestMirrorLinuxExchangeFallback(t *testing.T) {
 	// Override only the exchange syscall; all publication and recovery use the filesystem.
 	for _, tc := range []struct {

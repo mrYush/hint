@@ -1,8 +1,10 @@
 package sandbox
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,6 +75,23 @@ type fileTime = windows.Filetime
 
 func modificationTime(i os.FileInfo) fileTime {
 	return fileTime(i.Sys().(*syscall.Win32FileAttributeData).LastWriteTime)
+}
+
+func fileTimeTicks(t fileTime) uint64 {
+	return uint64(t.HighDateTime)<<32 | uint64(t.LowDateTime)
+}
+
+func compareFileTime(a, b fileTime) int { return cmp.Compare(fileTimeTicks(a), fileTimeTicks(b)) }
+
+func probeFileTime(t fileTime, direction int) fileTime {
+	const step = 2 * 10000000 // Two seconds in FILETIME ticks.
+	ticks := fileTimeTicks(t)
+	if direction > 0 {
+		ticks += min(uint64(math.MaxUint64)-ticks, step)
+	} else {
+		ticks -= min(ticks, step)
+	}
+	return fileTime{HighDateTime: uint32(ticks >> 32), LowDateTime: uint32(ticks & 0xffffffff)}
 }
 
 var reopenFile = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReOpenFile")

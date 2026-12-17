@@ -119,27 +119,128 @@ func (t *tree) updateModTime(rel string, want, old version) (published version, 
 	if current != old {
 		return published, conflict(rel)
 	}
+	// Recheck the grant and destination after hashing, immediately before the write.
+	before, err := t.checkHandle(f, rel)
+	if err != nil {
+		return published, err
+	}
+	if !sameFileState(info, before) {
+		return published, conflict(rel)
+	}
 	if err = t.ctx.Err(); err != nil {
 		return published, err
 	}
-	want.Modified, err = stampFile(f, want.Modified)
+	applied, err := writeModTime(f, want.Modified)
 	if err != nil {
 		return published, err
 	}
-	_, err = t.checkHandle(f, rel)
-	return want, err
+	if before.Size() != applied.Size() || before.Mode() != applied.Mode() {
+		return published, conflict(rel)
+	}
+	stored := modificationTime(applied)
+	// A rounded result needs an independent check on the destination filesystem.
+	// Use a disposable file so the range probe never retimes a live writer.
+	if compareFileTime(stored, want.Modified) != 0 {
+		var expected fileTime
+		expected, err = t.probeModTime(rel, want.Modified)
+		if (err == nil || errors.Is(err, errTimeRange)) && compareFileTime(expected, stored) != 0 {
+			return published, conflict(rel)
+		}
+	}
+	if err == nil {
+		var after os.FileInfo
+		after, err = t.checkHandle(f, rel)
+		if err == nil && !sameFileState(applied, after) {
+			return published, conflict(rel)
+		}
+		if err == nil {
+			err = t.ctx.Err()
+		}
+	}
+	if err != nil {
+		return published, errors.Join(err, restoreModTime(f, rel, before, applied))
+	}
+	want.Modified = stored
+	return want, nil
 }
 
-// Stamp the open file and retain the time the filesystem stored.
-func stampFile(f *os.File, modified fileTime) (fileTime, error) {
-	if err := setFileModTime(f, modified); err != nil {
-		return modified, fmt.Errorf("set modification time: %w", err)
-	}
-	info, err := f.Stat()
+// Undo our metadata change on the original handle unless an editor changed it again.
+func restoreModTime(f *os.File, rel string, before, applied os.FileInfo) error {
+	now, err := f.Stat()
 	if err != nil {
-		return modified, err
+		return err
 	}
-	return modificationTime(info), nil
+	if !sameFileState(applied, now) {
+		return conflict(rel)
+	}
+	restored, err := writeModTime(f, modificationTime(before))
+	if err != nil {
+		return fmt.Errorf("restore modification time of %q: %w", rel, err)
+	}
+	if !sameFileState(before, restored) {
+		return conflict(rel)
+	}
+	return nil
+}
+
+func (t *tree) probeModTime(rel string, requested fileTime) (stored fileTime, err error) {
+	if err = t.allowed(rel); err != nil {
+		return stored, err
+	}
+	parent, err := t.parent(rel)
+	if err != nil {
+		return stored, err
+	}
+	defer func() { err = errors.Join(err, parent.Close()) }()
+	name := ".hint-transfer-" + rand.Text()
+	probe, err := parent.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return stored, err
+	}
+	defer func() { err = errors.Join(err, probe.Close(), parent.Remove(name)) }()
+	return stampFile(probe, requested)
+}
+
+var errTimeRange = errors.New("modification time outside the destination filesystem range")
+
+// stampFile checks the precision and range on a disposable file before publication.
+func stampFile(f *os.File, requested fileTime) (fileTime, error) {
+	return stampAtPrecision(requested, func(ts fileTime) (fileTime, error) {
+		info, err := writeModTime(f, ts)
+		if err != nil {
+			return ts, err
+		}
+		return modificationTime(info), nil
+	})
+}
+
+func stampAtPrecision(requested fileTime, write func(fileTime) (fileTime, error)) (fileTime, error) {
+	stored, err := write(requested)
+	if err != nil || compareFileTime(stored, requested) == 0 {
+		return stored, err
+	}
+	// Probe past the requested time in the direction lost to rounding.
+	// A filesystem at its date limit stays on the same side of the request.
+	direction := compareFileTime(requested, stored)
+	beyond, err := write(probeFileTime(requested, direction))
+	if err != nil {
+		return stored, fmt.Errorf("probe destination timestamp range: %w", err)
+	}
+	if compareFileTime(beyond, requested) == -direction {
+		return stored, fmt.Errorf("%w: requested %v, stored %v", errTimeRange, requested, stored)
+	}
+	final, err := write(stored)
+	if err == nil && compareFileTime(final, stored) != 0 {
+		err = fmt.Errorf("destination did not retain the probed modification time %v", stored)
+	}
+	return stored, err
+}
+
+func writeModTime(f *os.File, modified fileTime) (os.FileInfo, error) {
+	if err := setFileModTime(f, modified); err != nil {
+		return nil, fmt.Errorf("set modification time: %w", err)
+	}
+	return f.Stat()
 }
 
 // Reserve a unique recovery name and verify hard link support before touching
@@ -245,8 +346,12 @@ func unchanged(parent *os.Root, name string, before fs.FileInfo) error {
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(before, after) || before.Size() != after.Size() || before.Mode() != after.Mode() || modificationTime(before) != modificationTime(after) {
+	if !sameFileState(before, after) {
 		return conflict(name)
 	}
 	return nil
+}
+
+func sameFileState(a, b os.FileInfo) bool {
+	return os.SameFile(a, b) && a.Size() == b.Size() && a.Mode() == b.Mode() && compareFileTime(modificationTime(a), modificationTime(b)) == 0
 }
