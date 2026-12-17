@@ -22,7 +22,7 @@ func transfer(from, to *tree, rel string, want, old version) (published version,
 		if err = from.copyVersion(rel, want, io.Discard); err != nil {
 			return published, err
 		}
-		return to.updateModTime(rel, want, old)
+		return to.updateModTime(rel, want, old, writeModTime)
 	}
 	parent, err := to.parent(rel)
 	if err != nil {
@@ -106,7 +106,7 @@ func (from *tree) copyVersion(rel string, want version, w io.Writer) error {
 }
 
 // updateModTime keeps open writers attached to the destination inode.
-func (t *tree) updateModTime(rel string, want, old version) (published version, err error) {
+func (t *tree) updateModTime(rel string, want, old version, stamp func(*os.File, fileTime) (os.FileInfo, error)) (published version, err error) {
 	f, info, err := t.open(rel, os.O_RDONLY, 0)
 	if err != nil {
 		return published, err
@@ -130,7 +130,7 @@ func (t *tree) updateModTime(rel string, want, old version) (published version, 
 	if err = t.ctx.Err(); err != nil {
 		return published, err
 	}
-	applied, err := writeModTime(f, want.Modified)
+	applied, err := stamp(f, want.Modified)
 	if err != nil {
 		return published, err
 	}
@@ -142,8 +142,12 @@ func (t *tree) updateModTime(rel string, want, old version) (published version, 
 	// Use a disposable file so the range probe never retimes a live writer.
 	if compareFileTime(stored, want.Modified) != 0 {
 		var expected fileTime
-		expected, err = t.probeModTime(rel, want.Modified, stored)
-		if (err == nil || errors.Is(err, errTimeRange)) && compareFileTime(expected, stored) != 0 {
+		expected, err = t.probeModTime(rel, want.Modified)
+		if err != nil && !onlyError(err, errTimeRange) {
+			// Without independent evidence the observed timestamp may belong to an editor.
+			return published, fmt.Errorf("cannot verify modification time of %q, leaving it as observed: %w", rel, err)
+		}
+		if compareFileTime(expected, stored) != 0 {
 			return published, conflict(rel)
 		}
 	}
@@ -199,24 +203,19 @@ func restoreModTime(f *os.File, rel string, before, applied os.FileInfo, old ver
 	return nil
 }
 
-func (t *tree) probeModTime(rel string, requested, observed fileTime) (fileTime, error) {
+func (t *tree) probeModTime(rel string, requested fileTime) (stored fileTime, err error) {
 	for path := rel; ; path = filepath.Dir(path) {
 		if err := t.allowed(rel); err != nil {
-			return observed, err
+			return stored, err
 		}
 		parent, err := t.parent(path)
 		if err != nil {
-			return observed, err
+			return stored, err
 		}
 		stored, denied, err := probeInDirectory(parent, requested)
 		closeErr := parent.Close()
 		if !denied || closeErr != nil {
 			return stored, errors.Join(err, closeErr)
-		}
-		// If we cannot create a sibling, a discrepancy larger than a filesystem
-		// tick already establishes the range error without another write.
-		if outsideRoundingWindow(observed, requested) {
-			return observed, timeRangeError(observed, requested)
 		}
 		if filepath.Dir(path) == "." {
 			return t.probeInTempDirectory(requested, err)
