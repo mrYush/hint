@@ -514,6 +514,8 @@ The parent tests the prediction and decides whether to repair the final delivera
   Run each task repeatedly under four conditions: ordinary continuation, a short verify-and-repair instruction without delegation, one child, and two children.
   Use an independent evaluator to score the parent's submitted artifact on every attempt.
   For each worker count, report fully solved tasks gained and lost separately against each of the two zero-worker controls.
+  To measure the second worker's contribution, pair the two-child and one-child runs by task and repetition under the same total budget.
+  Report how often only the two-child run fully solves the task and how often only the one-child run does, alongside the difference in solve rate (two minus one).
   Report a 95% interval for each paired difference in solve rate by resampling task families together with all their tasks, repetitions and conditions.
   Set the minimum number of independent task families before the experiment and report an inconclusive comparison if that minimum is missed or the interval includes zero.
   Report elapsed time and combined parent and child usage as secondary measures, marking incomplete usage records.
