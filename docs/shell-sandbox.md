@@ -50,6 +50,7 @@ A command may require additional temporary disk space.
 
 The initial copy and subsequent transfers preserve regular-file modification times to the precision of the destination filesystem, including changes made by `touch`.
 A timestamp-only change updates the existing file so a process can continue writing through an open handle.
+If the file's directory is read-only, the core can check timestamp precision in a writable workspace ancestor or in its temporary directory on the same volume.
 If the destination cannot represent the source date, synchronization reports a range error.
 A timestamp update finishes after the core rechecks the grant and file identity.
 If that check fails, the core restores the previous time on the open file when its state still matches the update and preserves a subsequent editor change.

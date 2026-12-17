@@ -142,7 +142,7 @@ func (t *tree) updateModTime(rel string, want, old version) (published version, 
 	// Use a disposable file so the range probe never retimes a live writer.
 	if compareFileTime(stored, want.Modified) != 0 {
 		var expected fileTime
-		expected, err = t.probeModTime(rel, want.Modified)
+		expected, err = t.probeModTime(rel, want.Modified, stored)
 		if (err == nil || errors.Is(err, errTimeRange)) && compareFileTime(expected, stored) != 0 {
 			return published, conflict(rel)
 		}
@@ -199,25 +199,75 @@ func restoreModTime(f *os.File, rel string, before, applied os.FileInfo, old ver
 	return nil
 }
 
-func (t *tree) probeModTime(rel string, requested fileTime) (stored fileTime, err error) {
-	if err = t.allowed(rel); err != nil {
-		return stored, err
+func (t *tree) probeModTime(rel string, requested, observed fileTime) (fileTime, error) {
+	for path := rel; ; path = filepath.Dir(path) {
+		if err := t.allowed(rel); err != nil {
+			return observed, err
+		}
+		parent, err := t.parent(path)
+		if err != nil {
+			return observed, err
+		}
+		stored, denied, err := probeInDirectory(parent, requested)
+		closeErr := parent.Close()
+		if !denied || closeErr != nil {
+			return stored, errors.Join(err, closeErr)
+		}
+		// If we cannot create a sibling, a discrepancy larger than a filesystem
+		// tick already establishes the range error without another write.
+		if outsideRoundingWindow(observed, requested) {
+			return observed, timeRangeError(observed, requested)
+		}
+		if filepath.Dir(path) == "." {
+			return t.probeInTempDirectory(requested, err)
+		}
 	}
-	parent, err := t.parent(rel)
+}
+
+// A read-only project can share a volume with the core's temporary directory.
+func (t *tree) probeInTempDirectory(requested fileTime, createErr error) (stored fileTime, err error) {
+	dir, err := os.OpenRoot(os.TempDir())
 	if err != nil {
 		return stored, err
 	}
-	defer func() { err = errors.Join(err, parent.Close()) }()
+	defer func() { err = errors.Join(err, dir.Close()) }()
+	f, err := dir.Open(".")
+	if err != nil {
+		return stored, err
+	}
+	_, volume, _, err := identity(f)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return stored, err
+	}
+	if volume != t.volume {
+		return stored, fmt.Errorf("temporary directory for the timestamp probe is on a different volume: %w", createErr)
+	}
+	stored, _, err = probeInDirectory(dir, requested)
+	return stored, err
+}
+
+// Only a denied creation permits trying another directory.
+func probeInDirectory(parent *os.Root, requested fileTime) (stored fileTime, denied bool, err error) {
 	name := ".hint-transfer-" + rand.Text()
 	probe, err := parent.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
-		return stored, err
+		return stored, errors.Is(err, fs.ErrPermission), err
 	}
 	defer func() { err = errors.Join(err, probe.Close(), parent.Remove(name)) }()
-	return stampFile(probe, requested)
+	stored, err = stampFile(probe, requested)
+	return stored, false, err
 }
 
 var errTimeRange = errors.New("modification time outside the destination filesystem range")
+
+func outsideRoundingWindow(stored, requested fileTime) bool {
+	direction := compareFileTime(requested, stored)
+	return direction != 0 && compareFileTime(requested, probeFileTime(stored, direction, maxProbeTicks)) == direction
+}
+
+func timeRangeError(stored, requested fileTime) error {
+	return fmt.Errorf("%w: requested %v, stored %v", errTimeRange, requested, stored)
+}
 
 // stampFile checks the precision and range on a disposable file before publication.
 func stampFile(f *os.File, requested fileTime) (fileTime, error) {
@@ -249,6 +299,9 @@ func stampAtPrecision(requested fileTime, write func(fileTime) (fileTime, error)
 // Start two seconds from the stored tick to span even FAT precision in one probe.
 // A rejecting endpoint can fall inside this interval, so narrow it in native ticks.
 func checkTimeRange(stored, requested fileTime, write func(fileTime) (fileTime, error)) error {
+	if outsideRoundingWindow(stored, requested) {
+		return timeRangeError(stored, requested)
+	}
 	direction := compareFileTime(requested, stored)
 	low, high := 0, maxProbeTicks
 	step := high
@@ -267,7 +320,7 @@ func checkTimeRange(stored, requested fileTime, write func(fileTime) (fileTime, 
 		}
 		step = low + (high-low+1)/2
 	}
-	return fmt.Errorf("%w: requested %v, stored %v", errTimeRange, requested, stored)
+	return timeRangeError(stored, requested)
 }
 
 func writeModTime(f *os.File, modified fileTime) (os.FileInfo, error) {

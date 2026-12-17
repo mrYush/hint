@@ -157,7 +157,7 @@ func TestMirrorLinuxRejectsClampedTime(t *testing.T) {
 		}
 	})
 	t.Setenv("TMPDIR", scratch)
-	for _, change := range []string{"touch", "replace", "create"} {
+	for _, change := range []string{"touch", "touch in read-only directory", "replace", "create"} {
 		t.Run(change, func(t *testing.T) {
 			const name = "out"
 			if change != "create" {
@@ -170,11 +170,14 @@ func TestMirrorLinuxRejectsClampedTime(t *testing.T) {
 				})
 			}
 			m := startTestMirror(t, r)
-			if change != "touch" {
+			if change == "replace" || change == "create" {
 				put(t, m.dir, name, "new")
 			}
 			if !setFuture(filepath.Join(m.dir, name)).Equal(target) {
 				t.Skip("source filesystem cannot store this timestamp")
+			}
+			if change == "touch in read-only directory" {
+				makeDirReadOnly(t, r.Dir())
 			}
 			if err := m.sync(); !errors.Is(err, errTimeRange) {
 				t.Fatalf("expected destination range error, got %v", err)
@@ -190,6 +193,68 @@ func TestMirrorLinuxRejectsClampedTime(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Keep the test directory removable even when synchronization fails.
+func makeDirReadOnly(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Chmod(path, 0555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(path, 0700); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestMirrorTimeProbeInReadOnlyDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("requires directory permissions to be enforced")
+	}
+	r := testRoot(t)
+	dir := filepath.Join(r.Dir(), "src")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	put(t, dir, "source", "original")
+	m := startTestMirror(t, r)
+	makeDirReadOnly(t, dir)
+	requested := time.Unix(1600000000, 0).UTC()
+	observed := requested.Add(-time.Millisecond)
+	probe := func() (fileTime, error) {
+		return m.host.probeModTime("src/source", requested, observed)
+	}
+	temp := t.TempDir()
+	// The ancestor probe must succeed even without an available temporary directory.
+	t.Setenv("TMPDIR", filepath.Join(r.Dir(), "missing"))
+	if got, err := probe(); err != nil || !got.Equal(requested) {
+		t.Fatalf("probe in writable ancestor: got %v, want %v: %v", got, requested, err)
+	}
+	makeDirReadOnly(t, r.Dir())
+	t.Setenv("TMPDIR", temp)
+	if got, err := probe(); err != nil || !got.Equal(requested) {
+		t.Fatalf("probe in same-volume temporary directory: got %v, want %v: %v", got, requested, err)
+	}
+	if entries, err := os.ReadDir(temp); err != nil || len(entries) != 0 {
+		t.Fatalf("temporary directory after probe: %v, %v", entries, err)
+	}
+	t.Run("different volume", func(t *testing.T) {
+		var tempStat, projectStat unix.Stat_t
+		if err := unix.Stat("/dev/shm", &tempStat); err != nil {
+			t.Skipf("tmpfs fixture unavailable: %v", err)
+		}
+		if err := unix.Stat(r.Dir(), &projectStat); err != nil {
+			t.Fatal(err)
+		}
+		if tempStat.Dev == projectStat.Dev {
+			t.Skip("temporary and project directories must be on different volumes")
+		}
+		t.Setenv("TMPDIR", "/dev/shm")
+		if _, err := probe(); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("expected a same-volume probe to be unavailable, got %v", err)
+		}
+	})
 }
 
 func TestMirrorLinuxExchangeFallback(t *testing.T) {
