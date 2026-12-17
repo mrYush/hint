@@ -45,9 +45,7 @@ called `Runner` for that reason.
 
 There is a fourth, easy to forget: **`hint` as a harness that someone else
 manages**. A conductor that cannot be conducted is a bad citizen, and the
-first runner to support should be `hint` itself. It is also the cheapest: the
-binary already answers `-p --output json`, and a worktree is one
-`git worktree add` away.
+first runner to support should be `hint` itself. The binary already accepts a task through `hint -p "$task" --output json`.
 
 ## Why `hint`
 
@@ -150,9 +148,9 @@ existing `Event` stream is what it produces for its own shells.
 
 ## Workspace and result
 
-- One worktree per run, `git worktree add` from the repository `hint` was
-  started in. A read-only task may share the live tree; anything that can
-  write gets its own.
+- Prepare a private worktree per local worker and populate its visible inputs from the parent's authorized task files at dispatch.
+  Include current edits and untracked task files, and preserve deletions.
+  Record the versions supplied to the worker so the parent can review its patch against that snapshot and detect intervening edits.
 - One write-capable run per worktree at a time; read-only runs may overlap,
   like the read-class tool schedule.
 - The child may commit inside its worktree; the conductor still presents the
@@ -213,9 +211,8 @@ The list that decides the design:
 
 Ordered by dependency; each is useful on its own.
 
-- **S0 — a spike, no core code.** Launch `hint -p --output json` in a
-  `git worktree`, parse the result, measure. Proves the contract shape with
-  no new package.
+- **S0.** Set `task` to the assigned question and run `hint -p "$task" --output json` in a disposable worktree.
+  Parse the result and measure the run to verify the CLI contract.
 - **S1 — `hint` as the first runner.** A `delegate` tool, class `execute`,
   worktree, ceiling, budget, patch in the result. No foreign CLI.
 - **S2 — A2A runner.** The same interface over WP2.6.
