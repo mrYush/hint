@@ -18,6 +18,24 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func TestMirrorLinuxFutureModificationTime(t *testing.T) {
+	r := testRoot(t)
+	put(t, r.Dir(), "source", "initial")
+	source := filepath.Join(r.Dir(), "source")
+	stamp := time.Date(2300, 1, 1, 0, 0, 0, 0, time.UTC)
+	ts, err := unix.TimeToTimespec(stamp)
+	if errors.Is(err, unix.ERANGE) {
+		t.Skip("platform cannot represent this timestamp")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.UtimesNanoAt(unix.AT_FDCWD, source, []unix.Timespec{ts, ts}, 0); err != nil {
+		t.Fatal(err)
+	}
+	checkMirrorStoredTime(t, r, stamp)
+}
+
 func TestMirrorLinuxExchangeFallback(t *testing.T) {
 	// Override only the exchange syscall; all publication and recovery use the filesystem.
 	for _, tc := range []struct {

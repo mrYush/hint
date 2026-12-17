@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
+	"syscall"
 
 	"golang.org/x/sys/windows"
 )
@@ -68,7 +68,28 @@ func swapNames(_ uintptr, _, _ string) error {
 	return errors.ErrUnsupported
 }
 
-func setFileModTime(f *os.File, modified time.Time) error {
-	stamp := windows.NsecToFiletime(modified.UnixNano())
-	return windows.SetFileTime(windows.Handle(f.Fd()), nil, nil, &stamp)
+// Keep the native 100 ns ticks across the full FILETIME range.
+type fileTime = windows.Filetime
+
+func modificationTime(i os.FileInfo) fileTime {
+	return fileTime(i.Sys().(*syscall.Win32FileAttributeData).LastWriteTime)
+}
+
+var reopenFile = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReOpenFile")
+
+func setFileModTime(f *os.File, modified fileTime) error {
+	h := windows.Handle(f.Fd())
+	err := windows.SetFileTime(h, nil, nil, &modified)
+	if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return err
+	}
+	// The verified read handle identifies the file even when an editor renames it.
+	// Request only the extra right needed to stamp an existing file.
+	handle, _, callErr := reopenFile.Call(uintptr(h), windows.FILE_WRITE_ATTRIBUTES,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, 0)
+	if windows.Handle(handle) == windows.InvalidHandle {
+		return callErr
+	}
+	writeAttrs := windows.Handle(handle)
+	return errors.Join(windows.SetFileTime(writeAttrs, nil, nil, &modified), windows.CloseHandle(writeAttrs))
 }

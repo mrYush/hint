@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"time"
 )
 
 // Copy to a fresh file under a pinned parent. A new file must never replace a
@@ -18,6 +17,12 @@ import (
 func transfer(from, to *tree, rel string, want, old version) (published version, err error) {
 	if err = to.allowed(rel); err != nil {
 		return published, err
+	}
+	if want.Kind == 'f' && want.sameContents(old) {
+		if err = from.copyVersion(rel, want, io.Discard); err != nil {
+			return published, err
+		}
+		return to.updateModTime(rel, want, old)
 	}
 	parent, err := to.parent(rel)
 	if err != nil {
@@ -55,15 +60,7 @@ func transfer(from, to *tree, rel string, want, old version) (published version,
 		return published, err
 	}
 	defer func() { err = errors.Join(err, parent.Remove(stage)) }()
-	got, _, err := from.inspect(rel, dst)
-	// A producer may rename a temporary file or change its permissions
-	// after the scan. Retry only before copying, never on a staging error.
-	if got.Kind == 0 && (onlyError(err, fs.ErrNotExist) || (from.private && onlyError(err, fs.ErrPermission))) {
-		err = unstable(rel)
-	}
-	if err == nil && got != want {
-		err = unstable(rel)
-	}
+	err = from.copyVersion(rel, want, dst)
 	if err == nil && old.Kind == 'f' {
 		// Apply the destination mode after copying so umask only affects new files.
 		perm := oldPerm
@@ -94,16 +91,55 @@ func transfer(from, to *tree, rel string, want, old version) (published version,
 	return published, parent.Link(stage, name)
 }
 
-// Stamp the open stage before publication and retain the time the filesystem stored.
-func stampFile(f *os.File, modified time.Time) (time.Time, error) {
+// copyVersion discards a stale scan before publishing contents or a timestamp.
+func (from *tree) copyVersion(rel string, want version, w io.Writer) error {
+	got, _, err := from.inspect(rel, w)
+	// A producer may rename a temporary file or change its permissions
+	// after the scan. Retry only before copying, never on a staging error.
+	if got.Kind == 0 && (onlyError(err, fs.ErrNotExist) || (from.private && onlyError(err, fs.ErrPermission))) {
+		err = unstable(rel)
+	}
+	if err == nil && got != want {
+		err = unstable(rel)
+	}
+	return err
+}
+
+// updateModTime keeps open writers attached to the destination inode.
+func (t *tree) updateModTime(rel string, want, old version) (published version, err error) {
+	f, info, err := t.open(rel, os.O_RDONLY, 0)
+	if err != nil {
+		return published, err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	current, _, err := t.hashOpened(rel, f, info, io.Discard)
+	if err != nil {
+		return published, err
+	}
+	if current != old {
+		return published, conflict(rel)
+	}
+	if err = t.ctx.Err(); err != nil {
+		return published, err
+	}
+	want.Modified, err = stampFile(f, want.Modified)
+	if err != nil {
+		return published, err
+	}
+	_, err = t.checkHandle(f, rel)
+	return want, err
+}
+
+// Stamp the open file and retain the time the filesystem stored.
+func stampFile(f *os.File, modified fileTime) (fileTime, error) {
 	if err := setFileModTime(f, modified); err != nil {
-		return time.Time{}, fmt.Errorf("set modification time: %w", err)
+		return modified, fmt.Errorf("set modification time: %w", err)
 	}
 	info, err := f.Stat()
 	if err != nil {
-		return time.Time{}, err
+		return modified, err
 	}
-	return info.ModTime(), nil
+	return modificationTime(info), nil
 }
 
 // Reserve a unique recovery name and verify hard link support before touching
@@ -209,7 +245,7 @@ func unchanged(parent *os.Root, name string, before fs.FileInfo) error {
 	if err != nil {
 		return err
 	}
-	if !os.SameFile(before, after) || before.Size() != after.Size() || before.Mode() != after.Mode() || !before.ModTime().Equal(after.ModTime()) {
+	if !os.SameFile(before, after) || before.Size() != after.Size() || before.Mode() != after.Mode() || modificationTime(before) != modificationTime(after) {
 		return conflict(name)
 	}
 	return nil
