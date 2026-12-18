@@ -34,7 +34,7 @@ The 2026-11-25 update added a graph database to the cross-session memory backlog
 
 On 2026-12-06 the owner selected first-attempt task success as the priority for v0.5 and cost and latency per verified result for v0.6.
 In the [isolated Terminal-Bench comparison](../benchmarks/terminal-bench-cpu-only-4.0.0/deepseek-paid-runs.csv), Hint passed one of five checks on `batched-eval-parity` despite serving 95.8% of its input tokens from cache.
-On the CTR task Hint reported success at 3.30% against a 2.20% target, while the verifier measured 1.5351%.
+On the CTR task Hint reported success at 3.30% against a 2.20% target, while the verifier measured 1.5351%. [Trial evidence](../benchmarks/terminal-bench-cpu-only-4.0.0/ctr-optimization-hint.md)
 These failures motivated [WP2R.4](#wp2r4--independent-verification-of-task-outcomes).
 
 **v0.5 — solve more tasks on the first attempt within the same budget.**
@@ -54,7 +54,15 @@ Cost, cache usage, model calls and elapsed time are secondary outcomes.
 
 **v0.6 — reduce cost and time while preserving v0.5 quality.**
 Compare against v0.5 on the same tasks and profile, requiring at least its first-attempt full-solve rate and at most its number of false success claims.
-For API runs, divide the cost of all attempts, including failures, by the number of tasks solved and measure time to a verified result.
+Use the same assigned task–repetition pairs and the same deadlines for both versions.
+For each version, let `S` be the number of pairs awarded full credit by the external verifier, counting each pair at most once.
+For API runs, compute cost per verified result as total billed cost divided by `S`, and time per verified result as the sum of attempt durations divided by `S`.
+Measure each attempt from launch until the verifier returns a verdict or the attempt terminates, counting elapsed time separately for concurrent attempts.
+Include cost and elapsed time for failures, timeouts and any technical replacements allowed by the frozen retry policy.
+An attempt stopped at its deadline contributes its full elapsed time and earns no solve.
+The v0.6 release passes the API efficiency gate only if the quality requirements above hold and both ratios are strictly lower than v0.5's.
+A tie or regression on either ratio fails the gate even if the other improves.
+If either version has zero verified solves or the totals cannot be established, report the comparison as inconclusive.
 Report cached input, uncached input, output tokens, model calls and gaps in usage accounting.
 For local runs, measure time to first token, end-to-end time and peak memory with cold and warm caches.
 Use traces to choose among reducing repeated reads, limiting redundant tool output and preserving reusable prompt prefixes, while respecting the provider's history replay requirements.
@@ -365,7 +373,7 @@ The existing integration points are concrete.
 
 Retain two hard regressions from Terminal-Bench CPU-only 4.0.0.
 On `batched-eval-parity`, check whether Hint independently tests its model-state assumption and record the token cost alongside the verifier outcome.
-On `ctr-optimization`, compare Hint's final success claim with the verifier's genuine click-through rate. [Original runs](../benchmarks/terminal-bench-cpu-only-4.0.0/deepseek-paid-runs.csv)
+On `ctr-optimization`, compare Hint's final success claim with the verifier's genuine click-through rate. [Agent and verifier excerpts](../benchmarks/terminal-bench-cpu-only-4.0.0/ctr-optimization-hint.md)
 
 Create independent, small fixtures with new inputs and withheld evaluators.
 Implement the acceptance oracle separately from the solution under test.
