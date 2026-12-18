@@ -38,7 +38,9 @@ These failures motivated [WP2R.4](#wp2r4--independent-verification-of-task-outco
 
 **v0.5 — solve more tasks on the first attempt within the same budget.**
 For the release decision, compare default Hint v0.5 with default v0.4.3 on a new benchmark with unseen task families, using the same model profile, allowed tools, deadlines and spend limits.
-Require a higher first-attempt full-solve rate and fewer false claims of success under the same external scoring rule.
+Require v0.5 to achieve a higher first-attempt full-solve rate than v0.4.3 under the same external scoring rule.
+If v0.4.3 makes any false claims of success, v0.5 must make fewer.
+If v0.4.3 makes none, v0.5 must also make none.
 Count a full solve only when the independent verifier awards full credit, and count a false success when the final answer claims completion but the verifier finds an unmet requirement.
 Report both counts over the assigned attempts, list tasks gained and lost, and identify unscorable runs separately.
 
@@ -50,7 +52,7 @@ Report inconclusive comparisons explicitly.
 Cost, cache usage, model calls and elapsed time are secondary outcomes.
 
 **v0.6 — reduce cost and time while preserving v0.5 quality.**
-Compare against v0.5 on the same tasks and profile, preserving its first-attempt solve rate and its reduction in false success claims.
+Compare against v0.5 on the same tasks and profile, requiring at least its first-attempt full-solve rate and at most its number of false success claims.
 For API runs, divide the cost of all attempts, including failures, by the number of tasks solved and measure time to a verified result.
 Report cached input, uncached input, output tokens, model calls and gaps in usage accounting.
 For local runs, measure time to first token, end-to-end time and peak memory with cold and warm caches.
