@@ -147,7 +147,8 @@ The output is not a market report; it is a scored roadmap and a product definiti
   The observed trajectories have already informed development hypotheses.
 - [ ] Rerun the pinned TBLite suite as a v0.5 regression check and retain the reviewed Terminal-Bench failures as diagnostic cases.
 - [x] Published the [v0.5 acceptance protocol, frozen fixture manifest and offline scorecard](../benchmarks/v05-acceptance/README.md) under #140.
-  The ten original families have independent answer keys, paired release and competitive decisions, and deterministic CI controls.
+  The ten original families have independent answer keys, mirrored arm order and deterministic CI controls.
+  Bind scores to the frozen series record, require a completed workspace collection and use the finite-sample interval safeguard for competitive claims.
 - [ ] Before tuning or scoring a candidate, record family exposure, the evaluation revision, candidate and built harness hashes, provider deployment and schedule digest under the frozen protocol.
   Keep hidden verifiers and historical solutions outside the agent input.
   Record CGO-free builds for supported targets and run the existing module activation and tool regression checks alongside the benchmark.

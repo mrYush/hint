@@ -2,10 +2,16 @@
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import random
+import re
+import shutil
 import stat
+import subprocess
+import sys
+import tempfile
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -20,15 +26,18 @@ DRAWS = 20000
 
 def schedule():
     """Rotate arms across families and reverse the second pass."""
+    indexed = list(enumerate(sorted(TASKS)))
     for rep in REPEATS:
-        tasks = list(sorted(TASKS))
-        if rep == 2:
-            tasks.reverse()
-        for index, task in enumerate(tasks):
+        for index, task in (indexed if rep == 1 else reversed(indexed)):
             offset = index % len(ARMS)
             arms = ARMS[offset:] + ARMS[:offset]
             for arm in (arms if rep == 1 else reversed(arms)):
                 yield task, rep, arm
+
+
+def schedule_csv():
+    lines = ["family,repeat,arm", *(f"{t},{r},{a}" for t, r, a in schedule())]
+    return "\n".join(lines) + "\n"
 
 
 def prepare(task, workspace):
@@ -66,11 +75,44 @@ def matches(value, expected):
     return value == expected
 
 
-def verify(task, workspace):
+def collect(task, trial, source):
+    """Publish a snapshot and host receipt together after a successful copy."""
+    container, sep, path = source.partition(":")
+    if not container or not sep or not path.startswith("/") or not path.endswith("/."):
+        raise ValueError("use a stopped container and an absolute directory ending in /.")
+    destination = trial / "collected"
+    if destination.exists():
+        raise FileExistsError(f"attempt already collected: {trial}")
+    staging = Path(tempfile.mkdtemp(dir=trial, prefix=".collect-"))
+    try:
+        workspace = staging / "workspace"
+        workspace.mkdir()
+        state = subprocess.check_output(
+            ["docker", "container", "inspect", "--format", "{{.State.Status}} {{.Id}}", "--", container],
+            text=True,
+        ).split()
+        if len(state) != 2 or state[0] != "exited":
+            raise ValueError(f"expected a stopped task container: {container}")
+        source = f"{state[1]}:{path}"
+        subprocess.run(["docker", "cp", "--", source, str(workspace)], check=True)
+        (staging / "receipt.json").write_text(json.dumps({"family": task, "source": source}))
+        staging.rename(destination)
+    finally:
+        if staging.exists():
+            shutil.rmtree(staging)
+
+
+def verify(task, trial):
+    bundle = trial / "collected"
+    receipt = json.loads((bundle / "receipt.json").read_text())
+    workspace = bundle / "workspace"
+    if not isinstance(receipt, dict) or receipt.get("family") != task or not workspace.is_dir():
+        raise ValueError(f"invalid collection for {task}: {trial}")
+    return grade_artifact(task, workspace / "report.json")
+
+
+def grade_artifact(task, artifact):
     expected = json.loads((HERE / "expected.json").read_text())[task]
-    if not workspace.is_dir():
-        raise ValueError(f"workspace was not collected: {workspace}")
-    artifact = workspace / "report.json"
     try:
         # The evaluator runs after the workspace has been detached from the agent.
         metadata = artifact.lstat()
@@ -83,14 +125,44 @@ def verify(task, workspace):
         return False
 
 
-def observations(path):
+def series_id(path):
+    """Identify the exact frozen run record used to label trials."""
+    raw = path.read_bytes()
+    record = json.loads(raw, object_pairs_hook=unique_object, parse_constant=reject_constant)
+    if not isinstance(record, dict):
+        raise ValueError("expected a JSON run record")
+    for key in ("run_name", "provider_endpoint", "provider_deployment"):
+        if not isinstance(record.get(key), str) or not record[key].strip():
+            raise ValueError(f"missing series field: {key}")
+    for key in ("candidate_commit", "evaluation_commit"):
+        if not re.fullmatch(r"[a-f0-9]{40}", str(record.get(key, ""))):
+            raise ValueError(f"invalid commit: {key}")
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", str(record.get("image_digest", ""))):
+        raise ValueError("invalid image digest")
+    for key in ("effective_settings", "limits", "prices"):
+        if not isinstance(record.get(key), dict) or not record[key]:
+            raise ValueError(f"missing series field: {key}")
+    for key in ("harness_sha256", "adapter_sha256"):
+        hashes = record.get(key)
+        if (not isinstance(hashes, dict) or set(hashes) != set(ARMS)
+                or not all(isinstance(h, str) and re.fullmatch(r"[a-f0-9]{64}", h)
+                           for h in hashes.values())):
+            raise ValueError(f"expected a SHA-256 for each arm in {key}")
+    if record.get("schedule_sha256") != hashlib.sha256(schedule_csv().encode()).hexdigest():
+        raise ValueError("schedule digest differs from this evaluator")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def observations(path, expected_series):
     rows = {}
-    fields = ["family", "repeat", "arm", "attempt", "outcome", "claimed_complete"]
+    fields = ["series_id", "family", "repeat", "arm", "attempt", "outcome", "claimed_complete"]
     with path.open(newline="") as stream:
         reader = csv.DictReader(stream)
         if reader.fieldnames != fields:
             raise ValueError("unexpected ledger header")
         for line, row in enumerate(reader, 2):
+            if row["series_id"] != expected_series:
+                raise ValueError(f"series mismatch on line {line}")
             key = row["family"], int(row["repeat"]), row["arm"]
             attempt = int(row["attempt"])
             outcome = row["outcome"]
@@ -116,14 +188,35 @@ def observations(path):
     return selected
 
 
+def bounded_lower(mean, n, tail):
+    """Invert the one-sided Chernoff bound for independent values in [0, 1]."""
+    if mean == 0:
+        return 0.0
+    if mean == 1:
+        return tail ** (1 / n)
+    cutoff = -math.log(tail) / n
+    outside, inside = 0.0, mean
+    for _ in range(52):
+        p = (outside + inside) / 2
+        divergence = mean * math.log(mean / p) + (1 - mean) * math.log((1 - mean) / (1 - p))
+        if divergence > cutoff:
+            outside = p
+        else:
+            inside = p
+    return outside
+
+
 def paired_interval(differences):
     # Each entry summarizes both repeats in one family, preserving the pairing.
     rng = random.Random(140)
     n = len(differences)
     draws = sorted(sum(rng.choices(differences, k=n)) / n for _ in range(DRAWS))
     tail = 0.05 / (2 * len(RIVALS))
-    return [draws[math.floor(tail * (DRAWS - 1))],
-            draws[math.ceil((1 - tail) * (DRAWS - 1))]]
+    mean = (sum(differences) / n + 100) / 200
+    lower = 200 * bounded_lower(mean, n, tail) - 100
+    upper = 100 - 200 * bounded_lower(1 - mean, n, tail)
+    return [min(lower, draws[math.floor(tail * (DRAWS - 1))]),
+            max(upper, draws[math.ceil((1 - tail) * (DRAWS - 1))])]
 
 
 def summarize(selected):
@@ -176,22 +269,36 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("schedule")
-    for action in ("prepare", "verify"):
+    for action in ("prepare", "collect", "verify"):
         command = commands.add_parser(action)
         command.add_argument("family", choices=sorted(TASKS))
-        command.add_argument("workspace", type=Path)
-    commands.add_parser("summarize").add_argument("ledger", type=Path)
+        command.add_argument("workspace" if action == "prepare" else "trial", type=Path)
+        if action == "collect":
+            command.add_argument("source", help="stopped container and directory, e.g. abc:/work/.")
+    commands.add_parser("series-id").add_argument("record", type=Path)
+    summary = commands.add_parser("summarize")
+    summary.add_argument("record", type=Path)
+    summary.add_argument("ledger", type=Path)
     args = parser.parse_args()
     if args.command == "schedule":
-        print("family,repeat,arm")
-        for task, rep, arm in schedule():
-            print(f"{task},{rep},{arm}")
+        sys.stdout.write(schedule_csv())
     elif args.command == "prepare":
         prepare(args.family, args.workspace)
+    elif args.command == "collect":
+        collect(args.family, args.trial, args.source)
     elif args.command == "verify":
-        print("pass" if verify(args.family, args.workspace) else "fail")
+        try:
+            passed = verify(args.family, args.trial)
+        except (OSError, ValueError) as error:
+            print("technical")
+            parser.exit(2, f"{error}\n")
+        print("pass" if passed else "fail")
+    elif args.command == "series-id":
+        print(series_id(args.record))
     else:
-        print(json.dumps(summarize(observations(args.ledger)), indent=2))
+        identity = series_id(args.record)
+        result = summarize(observations(args.ledger, identity))
+        print(json.dumps({"series_id": identity, **result}, indent=2))
 
 
 if __name__ == "__main__":
