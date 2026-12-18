@@ -53,12 +53,7 @@ func run(ctx context.Context, opts options, inv invocation, sio stdio) error {
 		if err != nil {
 			return err
 		}
-		a, err = serveInProcess(ctx, eng, opts, sio)
-		if err != nil {
-			cleanup()
-			return err
-		}
-		a.cleanup = cleanup
+		a, err = serveInProcess(ctx, eng, opts, sio, cleanup)
 	}
 	if err != nil {
 		return err
@@ -78,12 +73,15 @@ func run(ctx context.Context, opts options, inv invocation, sio stdio) error {
 // and the streams it talks through. One app serves one one-shot answer
 // or one whole interactive session.
 type app struct {
-	io     stdio
-	opts   options
-	lines  *console.LineReader
-	client *rpc.Client
+	undoToken  string
+	shellToken string
+	hostShell  bool
+	io         stdio
+	opts       options
+	lines      *console.LineReader
+	client     *rpc.Client
 	// srv is the in-process core, nil when --connect reached a server in
-	// another process. cleanup releases the debug log, when there is one.
+	// another process. cleanup releases the engine resources and debug log.
 	srv     *rpc.Server
 	cleanup func()
 	// setup is the in-process core's configuration, nil with --connect.
@@ -93,7 +91,9 @@ type app struct {
 	sessionID string
 	recorded  bool
 	// history is the conversation so far, for a shell that redraws it.
-	history []agentapi.Message
+	history    []agentapi.Message
+	totalTurns int
+	parent     *rpc.Parent
 	// profile is what the session answers with, for the TUI's header.
 	profile rpc.ProfileRef
 	// prompter answers permission events on the terminal. It is the only
@@ -109,29 +109,32 @@ func assemble(ctx context.Context, as assembly, sio stdio) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	return serveInProcess(ctx, eng, as.opts, sio)
+	return serveInProcess(ctx, eng, as.opts, sio, eng.closeMCP)
 }
 
 // serveInProcess serves eng on one end of a pipe and connects the shell
 // to the other. The bytes are the same ones an external client would
 // send and receive; nothing in the shell can reach the agent any other
-// way.
-func serveInProcess(ctx context.Context, eng *rpcEngine, opts options, sio stdio) (*app, error) {
-	srv := &rpc.Server{Engine: eng, Version: buildVersion()}
+// way. The app takes ownership of cleanup on success.
+func serveInProcess(ctx context.Context, eng *rpcEngine, opts options, sio stdio, cleanup func()) (*app, error) {
+	srv := &rpc.Server{Engine: eng, Version: buildVersion(), AllowHostShell: true}
 	shell, core := net.Pipe()
 	go func() { _ = srv.ServeConn(ctx, core) }()
 	cl, err := rpc.Dial(ctx, shell, "")
 	if err != nil {
 		srv.Close()
+		cleanup()
 		return nil, err
 	}
 	a, err := newApp(ctx, cl, opts, sio)
 	if err != nil {
 		_ = cl.Close()
 		srv.Close()
+		cleanup()
 		return nil, err
 	}
 	a.srv = srv
+	a.cleanup = cleanup
 	a.setup = eng.setup
 	return a, nil
 }
@@ -140,34 +143,12 @@ func serveInProcess(ctx context.Context, eng *rpcEngine, opts options, sio stdio
 // endpoint and token are in the runtime directory, or an explicit
 // unix:/path or tcp:host:port with the token from the same directory.
 func connect(ctx context.Context, opts options, sio stdio) (*app, error) {
-	dir := rpc.RuntimeDir(opts.env.home, opts.env.lookup)
-	if !filepath.IsAbs(dir) {
-		return nil, fmt.Errorf("runtime directory must be absolute")
-	}
-	var network, addr string
-	var err error
-	if opts.connect == connectAuto {
-		network, addr, err = rpc.ReadEndpoint(dir)
-		if err != nil {
-			return nil, fmt.Errorf("no running hint serve found (%w); start one, or pass --connect unix:/path", err)
-		}
-	} else if network, addr, err = parseListen(opts.connect, dir); err != nil {
-		return nil, err
-	}
-	token, err := rpc.ReadToken(dir)
+	cl, endpoint, err := dialCore(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
-	var d net.Dialer
-	nc, err := d.DialContext(ctx, network, addr)
-	if err != nil {
-		return nil, fmt.Errorf("connecting to hint serve at %s %s: %w", network, addr, err)
-	}
-	cl, err := rpc.Dial(ctx, nc, token)
-	if err != nil {
-		return nil, err
-	}
-	fmt.Fprintf(sio.err, "hint: connected to hint serve at %s %s (server %s)\n", network, addr, cl.ServerVersion())
+
+	fmt.Fprintf(sio.err, "hint: connected to hint serve at %s (server %s)\n", endpoint, cl.ServerVersion())
 	a, err := newApp(ctx, cl, opts, sio)
 	if err != nil {
 		_ = cl.Close()
@@ -176,12 +157,46 @@ func connect(ctx context.Context, opts options, sio stdio) (*app, error) {
 	return a, nil
 }
 
+func dialCore(ctx context.Context, opts options) (*rpc.Client, string, error) {
+	dir := rpc.RuntimeDir(opts.env.home, opts.env.lookup)
+	if !filepath.IsAbs(dir) {
+		return nil, "", fmt.Errorf("runtime directory must be absolute")
+	}
+	var network, addr string
+	var err error
+	if opts.connect == connectAuto {
+		network, addr, err = rpc.ReadEndpoint(dir)
+		if err != nil {
+			return nil, "", fmt.Errorf("no running hint serve found (%w); start one, or pass --connect unix:/path", err)
+		}
+	} else if network, addr, err = parseListen(opts.connect, dir); err != nil {
+		return nil, "", err
+	}
+	token, err := rpc.ReadToken(dir)
+	if err != nil {
+		return nil, "", err
+	}
+	var d net.Dialer
+	nc, err := d.DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, "", fmt.Errorf("connecting to hint serve at %s %s: %w", network, addr, err)
+	}
+	cl, err := rpc.Dial(ctx, nc, token)
+	if err != nil {
+		return nil, "", err
+	}
+	return cl, network + " " + addr, nil
+}
+
 // newApp opens the session the flags asked for and prints the one-time
 // notices of the run.
 func newApp(ctx context.Context, cl *rpc.Client, opts options, sio stdio) (*app, error) {
 	// One reader owns stdin for the whole run: the session picker, the
 	// permission prompter and the REPL all ask through it, so none can
 	// swallow another's answer.
+	if opts.connect != "" && !cl.HasShellPolicy() {
+		return nil, errors.New("connected core predates shell isolation; update the core before starting a turn")
+	}
 	lines := console.NewLineReader(sio.in)
 	a := &app{
 		io:       sio,
@@ -197,8 +212,18 @@ func newApp(ctx context.Context, cl *rpc.Client, opts options, sio stdio) (*app,
 		if err != nil {
 			return nil, err
 		}
+		a.totalTurns, a.parent = view.TotalTurns, view.Parent
 		a.sessionID, a.recorded, a.history = view.ID, recorded, view.Messages
 		a.profile = rpc.ProfileRef{Profile: view.Profile, Model: view.Model}
+	}
+	// With -r the TUI requests host execution only after its first selection.
+	if opts.hostShell && a.sessionID != "" {
+		status, err := cl.Sandbox(ctx, rpc.SandboxRequest{SessionID: a.sessionID, Action: "host"})
+		if err != nil {
+			return nil, err
+		}
+		a.hostShell = status.Host
+		fmt.Fprintln(sio.err, status.Text)
 	}
 	warnMode(sio.err, opts.mode, sio.tty)
 	return a, nil

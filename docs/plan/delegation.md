@@ -1,10 +1,8 @@
 # Delegation: `hint` among other harnesses
 
-> Status: **Design spike — nothing here is implemented.** Not scheduled.
-> Tracked as Q11 in [`../../PLAN.md`](../../PLAN.md).
-> This is a concept, not a scope document: if it disagrees with `PLAN.md` or
-> the phase files, those win. It may move to another repository or become an
-> article; nothing below is a commitment until a work package names a branch.
+> Status: Design spike for [Q11](../../PLAN.md#open-questions).
+> [WP2.15](phase-2-memory-mcp.md#wp215--delegate-independent-checks-to-local-hint-workers) schedules the local Hint runner and a two-worker experiment after v0.5.0 ships.
+> The phase file defines implementation scope and acceptance.
 
 ## The question
 
@@ -47,9 +45,7 @@ called `Runner` for that reason.
 
 There is a fourth, easy to forget: **`hint` as a harness that someone else
 manages**. A conductor that cannot be conducted is a bad citizen, and the
-first runner to support should be `hint` itself. It is also the cheapest: the
-binary already answers `-p --output json`, and a worktree is one
-`git worktree add` away.
+first runner to support should be `hint` itself. The binary already accepts a task through `hint -p "$task" --output json`.
 
 ## Why `hint`
 
@@ -66,7 +62,7 @@ already exist:
   a delegated change needs.
 
 Local delegation depends on the planned [shell sandbox](phase-2-memory-mcp.md#wp214--shell-sandbox).
-An approved `bash` command can access resources available to the user outside the attached roots.
+An explicitly authorized host shell can access resources outside the attached roots.
 A child harness inherits that access unless Hint can confine its process tree.
 
 ## What "manage" means
@@ -152,9 +148,9 @@ existing `Event` stream is what it produces for its own shells.
 
 ## Workspace and result
 
-- One worktree per run, `git worktree add` from the repository `hint` was
-  started in. A read-only task may share the live tree; anything that can
-  write gets its own.
+- Prepare a private worktree per local worker and populate its visible inputs from the parent's authorized task files at dispatch.
+  Include current edits and untracked task files, and preserve deletions.
+  Record the versions supplied to the worker so the parent can review its patch against that snapshot and detect intervening edits.
 - One write-capable run per worktree at a time; read-only runs may overlap,
   like the read-class tool schedule.
 - The child may commit inside its worktree; the conductor still presents the
@@ -215,9 +211,8 @@ The list that decides the design:
 
 Ordered by dependency; each is useful on its own.
 
-- **S0 — a spike, no core code.** Launch `hint -p --output json` in a
-  `git worktree`, parse the result, measure. Proves the contract shape with
-  no new package.
+- **S0.** Set `task` to the assigned question and run `hint -p "$task" --output json` in a disposable worktree.
+  Parse the result and measure the run to verify the CLI contract.
 - **S1 — `hint` as the first runner.** A `delegate` tool, class `execute`,
   worktree, ceiling, budget, patch in the result. No foreign CLI.
 - **S2 — A2A runner.** The same interface over WP2.6.

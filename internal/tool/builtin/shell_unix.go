@@ -29,7 +29,9 @@ func shellCommand(ctx context.Context, script string) (*exec.Cmd, error) {
 }
 
 func runShellCommand(cmd *exec.Cmd) error {
-	cmd.Cancel = func() error { return killProcessTree(cmd) }
+	if cmd.SysProcAttr != nil && cmd.SysProcAttr.Setpgid {
+		cmd.Cancel = func() error { return killProcessTree(cmd) }
+	}
 	return cmd.Run()
 }
 

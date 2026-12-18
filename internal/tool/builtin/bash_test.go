@@ -27,7 +27,7 @@ func TestBash_RunsInRoot(t *testing.T) {
 	t.Parallel()
 	needsPOSIXShell(t)
 	root := newRoot(t, map[string]string{"marker.txt": ""})
-	tl := builtin.NewBash(root)
+	tl := builtin.NewBash(root, builtin.WithHostShell())
 	if tl.Class() != agentapi.ClassExecute {
 		t.Fatalf("class = %s", tl.Class())
 	}
@@ -44,10 +44,25 @@ func TestBash_RunsInRoot(t *testing.T) {
 	}
 }
 
+func TestBash_ExplicitSandboxWithHostGrant(t *testing.T) {
+	t.Parallel()
+	root := newRoot(t, map[string]string{"private": "original"})
+	private := filepath.Join(root.Dir(), "private")
+	tl := builtin.NewBash(root.Deny(private), builtin.WithHostShell())
+	result := run(t, tl, `{"command":"echo changed > private","runtime":"sandbox"}`)
+	if !result.IsError || strings.Contains(result.Text(), "runtime must be") {
+		t.Fatalf("expected sandbox refusal or denied write, got %q", result.Text())
+	}
+	if data, err := os.ReadFile(private); err != nil || string(data) != "original" {
+		t.Fatalf("protected file contains %q, error %v", data, err)
+	}
+	failed(t, run(t, tl, `{"command":"echo changed > private","runtime":"host"}`), "runtime must be")
+}
+
 func TestBash_ExitCodeAndStderr(t *testing.T) {
 	t.Parallel()
 	needsPOSIXShell(t)
-	tl := builtin.NewBash(newRoot(t, nil))
+	tl := builtin.NewBash(newRoot(t, nil), builtin.WithHostShell())
 
 	got := failed(t, run(t, tl, `{"command":"echo out; echo err >&2; exit 3"}`), "[exit code 3]")
 	if got != "out\n--- stderr ---\nerr\n[exit code 3]" {
@@ -64,7 +79,7 @@ func TestBash_TimeoutKillsProcessGroup(t *testing.T) {
 	// This test checks real process timing.
 	needsPOSIXShell(t)
 	root := newRoot(t, nil)
-	tl := builtin.NewBash(root)
+	tl := builtin.NewBash(root, builtin.WithHostShell())
 
 	start := time.Now()
 	got := failed(t, run(t, tl, `{"command":"echo started; (sleep 2; touch marker) & wait; echo never","timeout":"1"}`), "[timed out after 1s; process killed]")
@@ -87,7 +102,7 @@ func TestBash_TimeoutKillsProcessGroup(t *testing.T) {
 func TestBash_CanceledByCaller(t *testing.T) {
 	// This test checks real process timing.
 	needsPOSIXShell(t)
-	tl := builtin.NewBash(newRoot(t, nil))
+	tl := builtin.NewBash(newRoot(t, nil), builtin.WithHostShell())
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
 		time.Sleep(100 * time.Millisecond)
@@ -103,7 +118,7 @@ func TestBash_CanceledByCaller(t *testing.T) {
 func TestBash_ParentDeadlineIsNotItsOwnTimeout(t *testing.T) {
 	// This test checks real process timing.
 	needsPOSIXShell(t)
-	tl := builtin.NewBash(newRoot(t, nil))
+	tl := builtin.NewBash(newRoot(t, nil), builtin.WithHostShell())
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 
@@ -119,7 +134,7 @@ func TestBash_ParentDeadlineIsNotItsOwnTimeout(t *testing.T) {
 
 func TestBashDescribeCutsCommandOnRuneBoundary(t *testing.T) {
 	t.Parallel()
-	tl := builtin.NewBash(newRoot(t, nil))
+	tl := builtin.NewBash(newRoot(t, nil), builtin.WithHostShell())
 	cmd := strings.Repeat("Привет ", 30)
 	args := json.RawMessage(`{"command":"` + cmd + `"}`)
 	req := tool.Describe(context.Background(), agentapi.ToolCall{ID: "c1", Name: "bash", Arguments: args}, tl)
@@ -138,7 +153,7 @@ func TestBashDescribeCutsCommandOnRuneBoundary(t *testing.T) {
 func TestBash_LargeOutputIsBounded(t *testing.T) {
 	t.Parallel()
 	needsPOSIXShell(t)
-	tl := builtin.NewBash(newRoot(t, nil), builtin.WithLimits(tool.Limits{MaxOutput: 3000}))
+	tl := builtin.NewBash(newRoot(t, nil), builtin.WithHostShell(), builtin.WithLimits(tool.Limits{MaxOutput: 3000}))
 	got := ok(t, run(t, tl, `{"command":"seq 1 100000"}`))
 	if len(got) > 3000 {
 		t.Fatalf("output is %d bytes", len(got))
@@ -153,8 +168,16 @@ func TestBash_LargeOutputIsBounded(t *testing.T) {
 
 func TestBash_Errors(t *testing.T) {
 	t.Parallel()
-	tl := builtin.NewBash(newRoot(t, nil))
+	tl := builtin.NewBash(newRoot(t, nil), builtin.WithHostShell())
 	failed(t, run(t, tl, `{}`), "command is required")
 	failed(t, run(t, tl, `{"command":"   "}`), "command is required")
 	failed(t, run(t, tl, `{"command":"true","timeout":-1}`), "must not be negative")
+}
+
+func TestOneHostCommandReportsIncompleteBackgroundOutput(t *testing.T) {
+	t.Parallel()
+	needsPOSIXShell(t)
+	tl := builtin.NewBash(newRoot(t, nil), builtin.WithOneHostCommand())
+	result := run(t, tl, `{"command":"sleep 3 &"}`)
+	failed(t, result, "background process kept the output open")
 }

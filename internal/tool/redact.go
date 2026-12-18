@@ -48,6 +48,7 @@ func (r *redacting) Run(ctx context.Context, callID string, args json.RawMessage
 	if len(secrets) == 0 {
 		return res, nil
 	}
+	res.Notice = config.Redact(res.Notice, secrets)
 	for i := range res.Content {
 		if res.Content[i].Text != "" {
 			text := res.Content[i].Text

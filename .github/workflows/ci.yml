@@ -1,6 +1,6 @@
 # The pull-request gate: lint, test (with the race detector) and a
 # cross-compilation matrix of every release target. The full suite runs on
-# Linux; Windows also executes the shell/process-tree regressions. Other
+# Linux; Windows also exercises file undo and shell/process-tree regressions. Other
 # targets are checked by building them and by the Pi acceptance run.
 name: CI
 
@@ -53,12 +53,65 @@ jobs:
         # its own tests.
         run: sudo apt-get update -q && sudo apt-get install -y -q ripgrep
       - run: go vet ./...
-      - run: go test -race -coverprofile=coverage.out ./...
+      # Keep process-heavy shell fixtures from competing with the SQLite
+      # deadline tests on small runners. In-package parallelism is unchanged.
+      - run: go test -p 1 -race -coverprofile=coverage.out ./...
       - name: Coverage summary
         run: go tool cover -func=coverage.out | tail -n 1
 
+  linux-shell:
+    name: Offline Linux shell through RPC (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-22.04-arm, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install native shell dependencies
+        run: sudo apt-get update -q && sudo apt-get install -y -q bubblewrap gcc
+      - name: Load Ubuntu's packaged AppArmor profile for bubblewrap
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          sudo apt-get install -y -q apparmor-profiles apparmor-utils
+          sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+      - name: Exercise the kernel backend and attached client
+        env:
+          HINT_TEST_BWRAP: /usr/bin/bwrap
+          HINT_TEST_CORE_SANDBOX: "1"
+          HINT_TEST_NATIVE_SHELL: required
+        run: |
+          uname -r -m
+          /usr/bin/bwrap --version
+          go test -v -race -count=1 -run 'Test(Bubblewrap|Landlock|Mirror|NativeShellAcceptance|NativeSandboxThroughAttachedClient|SandboxHostConsent)' ./internal/sandbox ./cmd/hint
+
+  mobile-boundary:
+    name: Exclude desktop launchers from mobile cores
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Require only the unsupported shell and Docker backends
+        env:
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: |
+          for target in android ios; do
+            export GOOS="$target"
+            files=$(go list -f '{{join .GoFiles " "}}' ./internal/sandbox)
+            echo "$target $files"
+            test "$files" = "docker_unsupported.go sandbox.go unsupported.go"
+            go build ./internal/sandbox ./internal/tool/builtin
+          done
+
   windows-shell:
-    name: Windows shell and process trees
+    name: Windows shell, process trees and file undo
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
@@ -68,6 +121,12 @@ jobs:
           go-version-file: go.mod
       - name: Test Windows shell and process-tree lifetime
         run: go test -race -count=1 -timeout=3m -run 'Test(WindowsBash|Bash|Run)' ./internal/tool/builtin ./internal/processtree
+
+      - name: Test Windows file undo and session recovery
+        run: |
+          go test -count=1 ./internal/fileundo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -count=1 -run 'Test(FileUndo|RestoreBeforeMessage|PlainREPLUndo)' ./cmd/hint
 
   build:
     name: Build ${{ matrix.goos }}/${{ matrix.goarch }}

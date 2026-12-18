@@ -62,6 +62,7 @@ type Registry struct {
 	revision uint64
 	limit    int
 	policy   func(tool.Root) tool.Root
+	shells   map[string]int
 }
 
 // Option configures a registry before use.
@@ -212,6 +213,9 @@ func (s *Session) attach(root tool.Root, alias string, owned bool) (RootInfo, er
 		root = existing.root
 	} else {
 		_, reserved := r.roots[id]
+		if !reserved && r.shellContains(root.Dir()) {
+			return RootInfo{}, ErrBusy
+		}
 		if !reserved && len(r.roots) >= r.limit {
 			return RootInfo{}, ErrCapacity
 		}
@@ -503,4 +507,44 @@ func (s *Session) FailClosed() {
 	defer s.mu.Unlock()
 	s.blocked = true
 	s.revision++
+}
+
+// BeginShell reserves the selected subtree while an OS job holds open file handles.
+// An overlapping new ownership boundary is refused until the job has been reaped.
+func (l Lease) BeginShell() (func(), error) {
+	if err := l.Verify(); err != nil {
+		return nil, err
+	}
+	s := l.session
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	r := s.registry
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if s.blocked || s.revision != l.MembershipRevision || r.revision != l.topologyRevision || r.closed || l.RelativePath != "." {
+		return nil, ErrChanged
+	}
+	if r.shells == nil {
+		r.shells = make(map[string]int)
+	}
+	path := r.roots[l.RootID].path
+	r.shells[path]++
+	return sync.OnceFunc(func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.shells[path]--
+		if r.shells[path] == 0 {
+			delete(r.shells, path)
+		}
+	}), nil
+}
+
+// shellContains is called with the registry write lock before introducing a boundary.
+func (r *Registry) shellContains(path string) bool {
+	for parent := range r.shells {
+		if within(parent, path) {
+			return true
+		}
+	}
+	return false
 }

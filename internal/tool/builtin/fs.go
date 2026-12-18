@@ -112,39 +112,15 @@ func writeAtomic(root tool.Root, abs string, data []byte, perm os.FileMode) erro
 	if real, err := filepath.EvalSymlinks(abs); err == nil {
 		abs = real
 	}
-	dir := filepath.Dir(abs)
 	if info, err := root.Stat(abs); err == nil {
 		perm = info.Mode().Perm()
 	}
-	tmp, err := root.CreateTemp(dir, ".hint-tmp-")
+	tmp, err := root.StageFile(abs, data, perm)
 	if err != nil {
 		return err
 	}
-	tmpName := tmp.Name()
-	cleanup := func() { _ = root.Remove(tmpName) }
-
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Chmod(perm); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		cleanup()
-		return err
-	}
-	if err := root.Rename(tmpName, abs); err != nil {
-		cleanup()
-		return err
+	if err := root.Rename(tmp, abs); err != nil {
+		return errors.Join(err, root.Remove(tmp))
 	}
 	return nil
 }

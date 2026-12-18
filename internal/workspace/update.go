@@ -86,6 +86,9 @@ func (s *Session) Reserve(info RootInfo) error {
 		return ErrCapacity
 	}
 	if _, exists := r.roots[info.ID]; !exists {
+		if r.shellContains(info.Path) {
+			return ErrBusy
+		}
 		if len(r.roots) >= r.limit {
 			return ErrCapacity
 		}

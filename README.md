@@ -34,6 +34,11 @@ amd64 and arm64 (a Raspberry Pi 4/5 runs the `linux_arm64` build) on the
 [Releases page](https://github.com/mrYush/hint/releases). `hint --version`
 tells which build you have.
 
+For isolated shell commands, see [native sandbox installation](packaging/native-sandbox/README.md).
+The macOS and Windows release archives include a separate installer for the helper.
+Install it on the machine that runs the core and check `hint sandbox status`.
+Chat, file tools and explicitly approved host commands can run without the helper.
+
 `hint` uses [ripgrep](https://github.com/BurntSushi/ripgrep) for its `grep`
 and `glob` tools when it is installed and falls back to a pure-Go search
 otherwise: recommended, not required. To answer anything it needs an
@@ -53,8 +58,9 @@ sudo apt install hint
 
 One `stable` suite serves every release of every apt-based distribution
 on amd64 and arm64: the binary is static and does not depend on the
-distribution's libraries. The package depends on `ripgrep`, so apt installs
-it too. Updates arrive with `sudo apt update && sudo apt upgrade`.
+distribution's libraries.
+The package also installs `ripgrep` and `bubblewrap`.
+Updates arrive with `sudo apt update && sudo apt upgrade`.
 The `Release` file is signed; `hint.gpg` is the public half of the key
 and `signed-by` limits it to this one repository. Pre-releases are not
 published to the repository. A single `.deb` is also attached to each
@@ -199,7 +205,8 @@ note pointing at `-p`.
 `hint` can edit files in the working directory and run shell commands.
 The `bash` tool uses bash (or sh as a fallback) on Linux and macOS, and `cmd.exe /D /S /C` on Windows.
 On Windows, write commands in `cmd.exe` syntax; POSIX shell syntax is not translated.
-Timeouts and cancellation terminate the command's process tree.
+Timeouts and cancellation stop the isolated job and its descendants.
+An explicitly authorized Unix host shell can start detached work that outlives its foreground timeout.
 Windows also terminates remaining background processes when the command finishes, so use a separate terminal for a persistent server.
 
 What it may do without asking is a per-run choice:
@@ -219,14 +226,19 @@ The default is 25.
 Hint has no overall wall-clock timeout.
 With `--max-turns 0`, press Ctrl-C to interrupt a running turn or set an external deadline for unattended runs.
 
-Answering `a` to a command remembers its program and subcommand for the
-rest of the run: `go test` covers `go test ./...` but not `go build`, and
-it is offered only for programs with subcommands (`go`, `git`, `npm`,
-`cargo`, `docker`, …); anything else, and every edit, is confirmed each
-time. File tools never leave the working directory in any mode; `bash` is
-not confined, which is why `--auto-edit` keeps asking for it. Without a
-terminal on stdin (a script, `< /dev/null`) anything that needs an answer
-is denied.
+Shell commands default to the experimental offline [native sandbox](docs/shell-sandbox.md).
+If isolation is unavailable, the command stops before launch.
+Use `/sandbox once <command>` followed by `/sandbox confirm` for one host command, or `/sandbox host` for the current connection and session.
+Use `/sandbox on` to restore isolation.
+Host commands run with your OS permissions on the machine running the core.
+The confirmation identifies the executor as `native sandbox`, `Docker VM`, `HOST` or `HOST once`.
+The approval mode controls prompting independently of isolation, so `--auto-edit` still asks about commands and `--yolo` keeps the sandbox default.
+
+When offered, `a` remembers a program and subcommand for the current session, workspace root and execution scope.
+For example, approving `go test` in the native sandbox covers `go test ./...` there, but `go build` and the same test in a Docker VM need separate approval.
+One-time host commands never offer or reuse an `always` approval.
+File tools stay within the authorized workspace, and each edit in `--ask` mode requires confirmation.
+Without a terminal on stdin, Hint denies any request that needs an answer.
 
 ### One core, several shells
 
@@ -282,6 +294,46 @@ commands. The provider profile a session was switched to is recorded, so
 `-c` continues with it. When the conversation outgrows the model's
 context window it is summarized, and the summary is what a later run
 continues from.
+
+### Undo file edits
+
+In the TUI or `hint --plain`, enter `/undo` to preview the latest turn with a retained file checkpoint.
+Use `/undo 3` to select the third user turn of this session.
+Review the per-file changes, then enter `/undo confirm` to apply that preview.
+A new conversation turn invalidates the confirmation.
+
+To restore files to before a message in the TUI, press `Esc` in an empty input, select your message with the arrows, and press `r`.
+The preview combines edits from that turn and every later turn into one diff per file.
+Use ↑/↓ to review files, Space to include or exclude the current file, and PgUp/PgDn to scroll its diff.
+Press `y` to restore the selected files or `Esc` to cancel.
+A manual edit between two recorded edits makes that file a conflict even if the latest edit came from Hint.
+Hint restores each selected file directly to its version before the message, even if several turns edited it.
+You can also undo successive turns on the same file, including after reopening the session.
+A range containing a known expired checkpoint cannot be restored.
+
+Undo covers approved `write_file` and `edit_file` calls in recorded sessions, including explicitly attached roots.
+It restores the contents and permissions from before the first edit in that turn and removes files the turn created.
+It preserves the conversation, Git staging area and changes made before the turn.
+Shell commands, external tools, directory creation and earlier turns inherited by a fork have no file checkpoint.
+A session created with `--no-session` keeps file editing available without saving checkpoints.
+
+After `hint -c` or `hint --session <id>`, the same preview and confirmation work again.
+If a file was replaced, modified or became inaccessible, the report identifies it and skips it.
+After an interruption, preview the same turn or message again to see which files were restored and which still need attention.
+Confirm that new preview to continue with the remaining files.
+In the TUI, wait for the restore report before forking or switching sessions.
+Hint serializes its recorded edits and rechecks file identity, contents and mode immediately before each replacement.
+Recovery uses the journal when a Hint process stops between a file replacement and recording its outcome.
+An unrelated process can still write between the final filesystem check and the rename or removal.
+
+Each session keeps private checkpoints in a sibling `<session>.jsonl.undo` directory under the session store.
+To forget the saved file contents as well as the conversation, delete that directory with its session file.
+Checkpoints expire after seven days without a checkpoint update and are cleaned up on the next capture or undo in that session.
+Limits are 10 MiB per regular file, 128 files per turn and 32 MiB of checkpoint records per session.
+The session budget includes space for recording a restore in progress.
+If Hint reports that an edit was applied but checkpoint finalization needs attention, leave the edit in place and preview its turn to check the recorded state.
+If Hint cannot record the checkpoint before editing, it refuses the file write and reports the reason.
+This includes session storage inside the edited root and special permission bits that Hint cannot safely reproduce.
 
 ### Profiles
 
@@ -420,9 +472,12 @@ File tools open paths through `os.Root` within the authorized workspace and deny
 Project rules under `.hint/rules` remain readable.
 Hint masks known key strings in tool results before they reach the model, transcript or session file.
 
-An approved shell command runs with your OS permissions and can read files or query a secret store available to your account.
-Masking only covers recognized key values.
-OS-level confinement for shell and Docker processes is planned in [WP2.14](docs/plan/phase-2-memory-mcp.md#wp214--shell-sandbox).
+Native shell calls default to an experimental offline sandbox with a filtered project copy.
+Allowed edits synchronize in both directions with a delay, and deleting a file in the sandbox leaves the original in place.
+The agent can require isolation for an individual command even when you have authorized host execution for the session.
+Use `/sandbox` to inspect the core or explicitly authorize host execution for one command or the current connection and session.
+A host shell runs with your OS permissions and can access credentials available to your account.
+See [shell isolation](docs/shell-sandbox.md) for platform availability and Docker VM requirements.
 
 ### Models
 
@@ -813,7 +868,7 @@ first, with the error as a suffix when the two differ.
 
 **Current limitations**
 
-- Shell commands run with the current user's permissions. [Shell and key access](#api-keys-and-what-the-agent-can-see)
+- Explicitly authorized host commands run with the core user's permissions. [Shell and key access](#api-keys-and-what-the-agent-can-see)
 - Automatic background code indexing stays paused pending Pi 4 resource and model measurements. [Workspace indexing](docs/workspaces.md)
 - You can resume a saved session today. Per-turn file restoration and opt-in recall across separate sessions are tracked in [#141](https://github.com/mrYush/hint/issues/141) and [#143](https://github.com/mrYush/hint/issues/143).
 - Input completion defaults to off because each request sends the current draft and the previous question to the provider, and the [quality and cost evaluation](docs/plan/phase-1-core-service-tui.md#completion-quality-and-cost-evaluation) remains open.

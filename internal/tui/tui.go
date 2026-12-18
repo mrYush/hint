@@ -22,6 +22,9 @@ import (
 // Options is what the shell needs from the process that starts it.
 type Options struct {
 	Client *rpc.Client
+	// HostShell identifies a session explicitly running on the core host.
+	// With PickSession it requests that policy once the first session is selected.
+	HostShell bool
 	// SessionID is the session the shell continues. Empty with
 	// PickSession opens the session list first and attaches the pick.
 	SessionID string
@@ -32,7 +35,9 @@ type Options struct {
 	// session stays off disk for the whole run.
 	Ephemeral bool
 	// History is the conversation so far, shown before the first prompt.
-	History []agentapi.Message
+	History    []agentapi.Message
+	TotalTurns int
+	Parent     *rpc.Parent
 	// Profile is what the session answers with, for the header.
 	Profile rpc.ProfileRef
 	// PickSession starts in the session list (hint -r).

@@ -146,6 +146,9 @@ type ToolResult struct {
 	// IsError marks a failure. The result is still fed back to the model —
 	// an error the model can read and react to beats a turn that aborts.
 	IsError bool `json:"is_error,omitempty"`
+	// Notice is an optional tool status displayed to the user on completion.
+	// Content carries the corresponding outcome back to the model.
+	Notice string `json:"notice,omitempty"`
 }
 
 // ErrorResult returns a failed ToolResult carrying msg as its text.

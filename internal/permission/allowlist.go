@@ -21,18 +21,24 @@ import (
 // from several goroutines.
 type allowList struct {
 	mu     sync.Mutex
-	scopes []string
+	scopes []commandGrant
+}
+
+type commandGrant struct{ tool, scope, prefix string }
+
+func canRemember(req agentapi.PermissionRequest) bool {
+	return req.Class == agentapi.ClassExecute && !req.OneShot
 }
 
 // allows reports whether an earlier grant covers req.
 func (l *allowList) allows(req agentapi.PermissionRequest) bool {
-	if req.Class != agentapi.ClassExecute {
+	if !canRemember(req) {
 		return false
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, scope := range l.scopes {
-		if commandMatches(scope, req.Detail) {
+		if scope.tool == req.Tool && scope.scope == req.Scope && commandMatches(scope.prefix, req.Detail) {
 			return true
 		}
 	}
@@ -43,7 +49,7 @@ func (l *allowList) allows(req agentapi.PermissionRequest) bool {
 // request has nothing rememberable — a write, or a command that yields
 // no scope — in which case the answer counts as a one-off allow.
 func (l *allowList) grant(req agentapi.PermissionRequest) bool {
-	if req.Class != agentapi.ClassExecute {
+	if !canRemember(req) {
 		return false
 	}
 	scope := CommandScope(req.Detail)
@@ -52,7 +58,7 @@ func (l *allowList) grant(req agentapi.PermissionRequest) bool {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.scopes = append(l.scopes, scope)
+	l.scopes = append(l.scopes, commandGrant{req.Tool, req.Scope, scope})
 	return true
 }
 

@@ -127,3 +127,46 @@ func TestNewRoot_Errors(t *testing.T) {
 		t.Error("file accepted as root")
 	}
 }
+
+func TestRoot_DenyFutureFileThroughAliasedParent(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "project")
+	if err := os.Mkdir(real, 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(dir, "editor-root")
+	if err := os.Symlink(real, alias); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip("directory symlinks require Windows developer privileges")
+		}
+		t.Fatal(err)
+	}
+	root, err := tool.NewRoot(alias)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := root.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	name := filepath.Join("later", "private")
+	root = root.Deny(filepath.Join(alias, name))
+	check := func() {
+		t.Helper()
+		if _, err := root.ResolveExact(name); !errors.Is(err, tool.ErrDenied) {
+			t.Fatalf("expected denied future path, got %v", err)
+		}
+		if _, err := root.ResolveExact(filepath.Join("later", "public")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check()
+	if err := os.Mkdir(filepath.Join(real, "later"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, name), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}

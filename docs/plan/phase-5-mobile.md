@@ -20,6 +20,9 @@ A gRPC adapter is the Phase 4 trigger (a non-Go client of `hint serve`), not thi
 
 - [ ] `pkg/agentapi` surface adapted to gomobile constraints (exported types must be bind-compatible; wrap channels into callback interfaces)
 - [ ] Build pipeline: Go core → xcframework (iOS) and AAR (Android) in CI
+- [ ] Revisit [WP2.14](shell-sandbox-redesign.md#platform-boundaries) on the first signed iOS and Android builds.
+  The current CI check verifies Go package selection only.
+  On each device verify that desktop shell, Docker and host consent are unavailable while offline file tools work.
 - [ ] Verify the mobile core builds and runs with the cgo-free parser adapters selected by WP2.2 and the backend selected by the shared-index foundation; desktop cross-builds do not establish gomobile compatibility.
 - [ ] Keep unsupported native helpers optional and report unavailable or resource-paused capabilities without breaking file navigation; test module availability and process/runtime restrictions on iOS and Android separately.
 - [ ] Adapt storage paths to app sandboxes for sessions, config, memory, root grants, durable navigation notes and rebuildable index caches; keep durable data outside evictable caches and preserve notes on index rebuild.
@@ -33,6 +36,8 @@ A gRPC adapter is the Phase 4 trigger (a non-Go client of `hint serve`), not thi
 - [ ] Chat UI over the event stream (delta/tool_call/permission_request)
 - [ ] Camera/mic capture in the native layer, frames/audio handed to the core → VLM/STT
 - [ ] Background execution rules respected (turns finish or checkpoint on suspension)
+- [ ] Test document picker grants, revocation and concurrent edits through [security-scoped URLs](https://developer.apple.com/documentation/uikit/providing-access-to-directories).
+  Recheck [App Review guideline 2.5.2](https://developer.apple.com/app-store/review/guidelines/) before adding any interpreter.
 
 ### WP5.3 — Android shell (Kotlin/Compose)
 
@@ -40,6 +45,8 @@ A gRPC adapter is the Phase 4 trigger (a non-Go client of `hint serve`), not thi
 
 - [ ] Same feature set as WP5.2
 - [ ] Foreground-service strategy for long turns
+- [ ] Test [Storage Access Framework](https://developer.android.com/training/data-storage/shared/documents-files) grants and revocation.
+  Evaluate an unexported [isolated service](https://developer.android.com/guide/topics/manifest/service-element) for bundled tools with narrow requests and cancellation.
 
 ### WP5.4 — On-device models
 

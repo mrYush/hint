@@ -206,7 +206,7 @@ func (e *rpcEngine) sourceWorkspace(id string, turn int) ([]session.WorkspaceRef
 		if live.file != nil {
 			return live.file.WorkspaceHistoryAtTurn(turn), nil
 		}
-		return session.WorkspaceHistoryForTurn(live.repoHistory, live.repoTurns, session.Turns(live.rec.Messages()), turn), nil
+		return session.WorkspaceHistoryForTurn(live.repoHistory, live.repoTurns, session.Turns(live.Messages()), turn), nil
 	}
 	file, err := e.store.Peek(e.cwd, id)
 	if err != nil {
