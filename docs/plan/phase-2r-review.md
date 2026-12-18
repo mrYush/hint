@@ -137,9 +137,12 @@ The output is not a market report; it is a scored roadmap and a product definiti
 
 - [x] Completed the four-harness pilot on 12 tasks at dataset revision `5c37b41f00ce04719a4453061076ae9f46b74b7d`, with six easy, four medium and two hard tasks selected from the authors’ task metadata.
   Hint v0.4.3 solved 9/12 on its first scored pass and 10/12 on its repeat, counting the repeat deadline as zero.
-- [x] Completed the expanded baseline measurement on the pinned 100-task manifest with two scheduled repetitions per harness.
+- [x] Completed the expanded baseline measurement on the [pinned 100-task manifest](../benchmarks/openthoughts-tblite-2026-12-14/manifest.csv) with two scheduled repetitions per harness at the same dataset revision.
   The December 14 analysis matched the first valid scored observation for each task, repetition and harness, retaining ordinary timeouts and reporting technical failures separately.
-  The common four-way comparison covers 190 task-repetition positions across 96 distinct tasks, with two eligible positions missing a valid reward.
+  The [December 14 reward table](../benchmarks/openthoughts-tblite-2026-12-14/rewards.csv) has one row per task and repetition.
+  A blank marks an excluded run or an eligible run without a valid reward.
+  For the four-way comparison, keep rows with all four rewards present and count rewards equal to 1 in each harness column.
+  This yields 190 task-repetition positions across 96 distinct tasks, with two eligible runs missing a valid reward from the full schedule.
   On those 190 positions, OpenCode fully solved 142, DeepSeek Harness 127, Hint 123 and Hermes 119 under the common Flash profile.
   The observed trajectories have already informed development hypotheses.
 - [ ] Rerun the pinned TBLite suite as a v0.5 regression check and retain the reviewed Terminal-Bench failures as diagnostic cases.
