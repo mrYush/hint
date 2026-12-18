@@ -23,25 +23,55 @@ The 2026-11-25 update added a graph database to the cross-session memory backlog
 | A2A (WP2.6) and integration adapters (WP2.7) | Open, release unassigned | Select a concrete delegation or integration workflow before scheduling. Preserve the sandbox and delegation order for A2A, and the lexical then semantic dependency for document adapters. |
 | Engineering audit (WP2R.1) | Fixes shipped in v0.4.1, full audit open | Finish the findings register, triage outstanding credential handling ([#117](https://github.com/mrYush/hint/issues/117)), and establish efficiency and compatibility baselines. |
 | Harbor (WP2R.3) | Adapter, fake-provider regression and oracle run recorded | Record one GLM attempt on `wal-recovery-ordering` with pinned Hint v0.4.3, including its verifier outcome or failure. Track collection, credential isolation, provenance, CI and lifecycle separately in #110–#114. [Real-route acceptance](https://github.com/mrYush/hint/issues/107) |
-| [Independent verification of task outcomes (WP2R.4)](#wp2r4--independent-verification-of-task-outcomes) | Prioritized follow-up, release chosen after measurement | Check a delivered result against the original requirements, the final artifact and boundary cases. Acceptance needs fewer false success claims on held-out fixtures and a measured comparison with the isolated baseline. |
+| [Independent verification of task outcomes (WP2R.4)](#wp2r4--independent-verification-of-task-outcomes) | Evaluation after v0.5.0 ([#155](https://github.com/mrYush/hint/issues/155)) | Check a delivered result against the original requirements, the final artifact and boundary cases. Acceptance needs fewer false success claims on held-out fixtures and a measured comparison with the isolated baseline. |
 | [SWE-bench Verified comparison (WP2R.5)](#wp2r5--compare-four-deepseek-harnesses-on-swe-bench-verified) ([#144](https://github.com/mrYush/hint/issues/144)) | Planned, release unassigned | Compare Hint 0.4.3, Hermes v0.23.3, OpenCode 1.19.6 and DSH on a fixed 12-instance subset before deciding the full suite. |
-| Product review (WP2R.2) | Open | Use the planned 10–20 pinned tasks, market research, user feedback and UX review to score success, corrections, latency and resource cost. Establish the v0.4.0 baseline, set targets for the next selected release and settle the [local adaptation design](adaptive-tuning.md). |
+| Product review (WP2R.2) | External v0.4.3 measurement recorded, release scopes and Q12 approved | Use the planned 10–20 pinned tasks, market research, user feedback and UX review to score success, corrections, latency and resource cost. Establish the v0.4.0 baseline, quantify v0.5 targets and complete the product and UX evidence. |
 
-### Do v0.5 and v0.6 need separate releases?
+<a id="do-v05-and-v06-need-separate-releases"></a>
 
-**For v0.5, keep a smaller terminal release as the first candidate.**
-A user can attach a screenshot or a document, ask a question about it and reopen the session with the attachment intact.
-This reuses the existing CLI, TUI and session flow and exercises provider support end to end.
-Test that workflow with a native-vision profile and a text-only profile, then use the WP2R.2 tasks to decide whether it earns a release.
-Estimate voice, offline speech and terminal rendering separately, retaining the [full Phase 3 proposal](phase-3-multimodality.md#acceptance-criteria) for comparison.
+### Release decisions for v0.5 and v0.6
 
-**For v0.6, defer scheduling the three desktop widgets** until user research identifies demand for the hotkey and screenshot workflow outside a terminal.
-Evaluate the editors independently of the widgets: WP4.5 uses ACP in Zed, WP4.6 adds a VS Code extension over Hint RPC, and WP4.7 verifies the shared extension in Cursor.
-Each editor candidate must demonstrate a visible edit, a permission decision, cancellation and session resume after restart on that host.
-Assign release versions after reviewing per-editor evidence and estimates. [Phase 4 acceptance](phase-4-desktop-widgets.md#acceptance-criteria)
+On 2026-12-06 the owner selected first-attempt task success as the priority for v0.5 and cost and latency per verified result for v0.6.
+In the [isolated Terminal-Bench comparison](../benchmarks/terminal-bench-cpu-only-4.0.0/deepseek-paid-runs.csv), Hint passed one of five checks on `batched-eval-parity` despite serving 95.8% of its input tokens from cache.
+On the CTR task Hint reported success at 3.30% against a 2.20% target, while the verifier measured 1.5351%.
+These failures motivated [WP2R.4](#wp2r4--independent-verification-of-task-outcomes).
 
-**Owner decision pending.**
-Use the scorecard, user evidence and revised effort estimates to accept, split or defer each candidate and record the selected scope in its phase file.
+**v0.5 — solve more tasks on the first attempt within the same budget.**
+For the release decision, compare default Hint v0.5 with default v0.4.3 on a new benchmark with unseen task families, using the same model profile, allowed tools, deadlines and spend limits.
+Require v0.5 to achieve a higher first-attempt full-solve rate than v0.4.3 under the same external scoring rule.
+If v0.4.3 makes any false claims of success, v0.5 must make fewer.
+If v0.4.3 makes none, v0.5 must also make none.
+Count a full solve only when the independent verifier awards full credit, and count a false success when the final answer claims completion but the verifier finds an unmet requirement.
+Report both counts over the assigned attempts, list tasks gained and lost, and identify unscorable runs separately.
+
+For a competitive claim, compare v0.5 with pinned OpenCode, Hermes and DeepSeek Harness on those same tasks and allowances.
+Before seeing the outcomes, record the minimum practically meaningful full-solve advantage in percentage points, the number of tasks and repetitions, and the rule for missing observations.
+Estimate each paired difference in full-solve rate with a 95% interval by resampling task families together with all their repetitions and harness outcomes.
+Claim an advantage over all three harnesses only if the lower bounds for all three comparisons exceed the frozen margin, using intervals adjusted for the three comparisons.
+Report inconclusive comparisons explicitly.
+Cost, cache usage, model calls and elapsed time are secondary outcomes.
+
+**v0.6 — reduce cost and time while preserving v0.5 quality.**
+Compare against v0.5 on the same tasks and profile, requiring at least its first-attempt full-solve rate and at most its number of false success claims.
+For API runs, divide the cost of all attempts, including failures, by the number of tasks solved and measure time to a verified result.
+Report cached input, uncached input, output tokens, model calls and gaps in usage accounting.
+For local runs, measure time to first token, end-to-end time and peak memory with cold and warm caches.
+Use traces to choose among reducing repeated reads, limiting redundant tool output and preserving reusable prompt prefixes, while respecting the provider's history replay requirements.
+
+**Deferred alternatives.**
+An efficiency-first release would address operating cost before the observed verification failures.
+A coding-only release would narrow the default to repository fixes while the observed failures also affect other terminal tasks.
+[WP2R.5](#wp2r5--compare-four-deepseek-harnesses-on-swe-bench-verified) remains a separate evaluation of coding tasks.
+
+#### v0.7.0 release scope
+
+On 2026-12-06 the owner assigned terminal attachments, image rendering, voice, desktop widgets and editor integrations for Zed, VS Code and Cursor to v0.7.0.
+The work packages and acceptance criteria are in [Phase 3](phase-3-multimodality.md) and [Phase 4](phase-4-desktop-widgets.md).
+
+**Q12 — local adaptation design accepted, implementation deferred beyond v0.6.**
+Revisit when users of the improved default continue to repeat the same explicit correction across sessions.
+The first candidate is a user-approved local preference that can be inspected and reset. [Q12 design decision](adaptive-tuning.md#decision)
+
 The existing long-term v1 target is the [stable SDK and extension catalog](phase-7-feature-store.md#acceptance-criteria).
 A CLI-first v1 would require a separate decision defining the compatibility commitments for CLI, RPC, sessions and the public Go API.
 
@@ -76,6 +106,14 @@ Every finding gets evidence, severity and a disposition; a finding without a tes
 [Issue #140](https://github.com/mrYush/hint/issues/140) tracks this work package.
 
 - ✅ Consolidated the Phase 2 and 2R release decisions and recorded candidate scopes for owner review on 2026-11-24.
+- ✅ Accepted the four-harness DeepSeek comparison on Terminal-Bench CPU-only 4.0.0 as an external measurement of Hint v0.4.3 task quality on 2026-12-06.
+  In the [paid-run CSV](../benchmarks/terminal-bench-cpu-only-4.0.0/deepseek-paid-runs.csv), first keep rows whose `Status` begins with `Completed`, including completed replacements and partial usage records.
+  For `wal-recovery-ordering` and `batched-eval-parity`, keep only those completed rows whose status contains `(isolated pilot)`.
+  For each of the other seven tasks, keep its completed row for each harness.
+  This selects exactly one row per task and harness (36 total), excluding seven technical failures and eight superseded runs.
+  Hint, OpenCode and Hermes each solved one task, and DeepSeek Harness solved two.
+  Hint passed 154 of 190 verifier checks and recorded 211.73 million tokens, a lower bound because five of its nine attempts had partial usage records.
+  The observed failures informed [WP2R.4 on independent verification](#wp2r4--independent-verification-of-task-outcomes).
 
 Find out what users will want next, how the market is moving and what `hint` should do about it.
 The output is not a market report; it is a scored roadmap and a product definition that the next two releases can execute.
@@ -91,9 +129,28 @@ The output is not a market report; it is a scored roadmap and a product definiti
 - [ ] Roadmap reset: re-score every phase and work package with reach, impact, confidence and effort plus a trend-fit judgement; drop, defer or split what no longer earns its place.
 - [ ] Rewrite `PLAN.md`, the phase files, this directory's README, `architecture.md` and `risks.md` in one coherent change; keep the phase numbering stable and record `2R` as an insertion.
 - [ ] Every work package in the rewritten plan gets a branch line, acceptance criteria and a measurable outcome; stale status and tentative proposals are removed or explicitly parked.
-- [ ] Finish [`adaptive-tuning.md`](adaptive-tuning.md): the term, definition, signals, preference model, guardrails, metrics, evaluation and roadmap home; resolve Q12 and do not ship code in `2R`.
-- [ ] Owner review: present the findings, the scorecard, the next two releases and the ATE definition; the owner accepts or returns them before Phase 3 starts.
-- [ ] Record the decisions and rejected alternatives in a dated review note, including what the review deliberately did not change.
+- ✅ The owner accepted the [local adaptation design](adaptive-tuning.md#decision) and resolved Q12 on 2026-12-06.
+- ✅ Recorded the [owner's decision on both release scopes and deferred alternatives](#release-decisions-for-v05-and-v06) on 2026-12-06.
+- [ ] Present the completed product research and quality scorecard to the owner before Phase 3 starts.
+
+#### OpenThoughts-TBLite pilot and release evaluation
+
+- [x] Completed the four-harness pilot on 12 tasks at dataset revision `5c37b41f00ce04719a4453061076ae9f46b74b7d`, with six easy, four medium and two hard tasks selected from the authors’ task metadata.
+  Hint v0.4.3 solved 9/12 on its first scored pass and 10/12 on its repeat, counting the repeat deadline as zero.
+- [x] Completed the expanded baseline measurement on the [pinned 100-task manifest](../benchmarks/openthoughts-tblite-2026-12-14/manifest.csv) with two scheduled repetitions per harness at the same dataset revision.
+  The December 14 analysis matched the first valid scored observation for each task, repetition and harness, retaining ordinary timeouts and reporting technical failures separately.
+  The [December 14 reward table](../benchmarks/openthoughts-tblite-2026-12-14/rewards.csv) has one row per task and repetition.
+  A blank marks an excluded run or an eligible run without a valid reward.
+  For the four-way comparison, keep rows with all four rewards present and count rewards equal to 1 in each harness column.
+  This yields 190 task-repetition positions across 96 distinct tasks, with two eligible runs missing a valid reward from the full schedule.
+  On those 190 positions, OpenCode fully solved 142, DeepSeek Harness 127, Hint 123 and Hermes 119 under the common Flash profile.
+  The observed trajectories have already informed development hypotheses.
+- [ ] Rerun the pinned TBLite suite as a v0.5 regression check and retain the reviewed Terminal-Bench failures as diagnostic cases.
+- [ ] Before tuning against the release evaluation, freeze a new benchmark and disjoint task families, revisions, images, harness versions, model settings, resource limits, task order, repetitions, scoring and technical-retry policy.
+  Keep hidden verifiers and historical solutions outside the agent input.
+  Record CGO-free builds for supported targets and run the existing module activation and tool regression checks alongside the benchmark.
+  Score each assigned first attempt independently of its repeats and retain original attempts alongside any technical replacements.
+  Use these fresh results for the two [release and competitive decisions](#release-decisions-for-v05-and-v06).
 
 ### WP2R.3 — Harbor benchmark integration
 
@@ -258,11 +315,9 @@ The correction shipped with the adapter in [PR #108](https://github.com/mrYush/h
 **Branch:** `feature/independent-result-verification`
 
 Requested on 2026-11-24 after the four-harness DeepSeek comparison.
-This is a prioritized follow-up to the experiment, with implementation and evaluation tracked as their own work package.
-Create its matching issue when implementation is requested, following the repository's planning-only scope rule.
-Use the completed, isolated baseline from WP2R.3 for the comparative evaluation.
-Implementation can proceed on separate fixtures while the baseline series finishes.
-Choose the release after measuring the change.
+[Issue #155](https://github.com/mrYush/hint/issues/155) tracks the built-in verification and repair experiments after v0.5.0 ships.
+Use the reviewed Terminal-Bench and TBLite failures to design regression fixtures, then evaluate candidate behavior on fresh task families before choosing its release.
+The v0.5 acceptance run uses an external verifier to score the default build.
 
 **Outcome.** Before claiming success on a task that changes code, creates an artifact or optimizes a measurable result, Hint checks the delivered result against the user's original requirements and relevant boundary cases. Each success claim is supported by an observed check. When verification is unavailable or incomplete, the final answer identifies the specific unresolved requirement.
 
@@ -299,6 +354,10 @@ The existing integration points are concrete.
 - [ ] Document the resulting behavior with one ordinary task example and one incomplete-verification example, including observed latency and token overhead.
 
 #### Regression fixtures
+
+Retain two hard regressions from Terminal-Bench CPU-only 4.0.0.
+On `batched-eval-parity`, check whether Hint independently tests its model-state assumption and record the token cost alongside the verifier outcome.
+On `ctr-optimization`, compare Hint's final success claim with the verifier's genuine click-through rate. [Original runs](../benchmarks/terminal-bench-cpu-only-4.0.0/deepseek-paid-runs.csv)
 
 Create independent, small fixtures with new inputs and withheld evaluators.
 Implement the acceptance oracle separately from the solution under test.
@@ -387,5 +446,4 @@ The first comparison covers a fixed 12-instance subset. The full 500-instance su
 
 - The fixture repository and the model/profile pair for the scorecard.
 - Whether to invite an external reviewer for the architecture audit.
-- The roadmap home for the first ATE stage.
 - Whether the audit report lives in `docs/plan/` or `docs/plan/evidence/`.

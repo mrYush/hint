@@ -1,6 +1,6 @@
 # Adaptive tuning effect: making `hint` feel fine-tuned without training on the user
 
-> Status: Design spike for Q12 · Awaiting Phase 2R review and work-package assignment.
+> Status: Design spike for Q12 · Design accepted 2026-12-06 · Implementation deferred beyond v0.6.
 
 [WP2.3](phase-2-memory-mcp.md#wp23--cross-session-memory) covers explicit cross-session recall.
 Preference inference and its evaluation are separate proposals in this spike.
@@ -173,10 +173,10 @@ Stage 3 must not write to `.hint/rules` without an explicit approval, and must n
 - Should project preferences be shareable in the repository (a reviewed file) or stay local?
 - How does ATE interact with profile and model switches, offline fallback and compaction?
 - Is actual fine-tuning ever worth it once ICA has a measured baseline?
-- Where does the roadmap put stage 1: after the Phase 3 multimodality work, or a dedicated phase before it?
 
 ## Decision
 
-Working terms: **Adaptive Tuning Effect (ATE)** for the product effect and **In-Context Adaptation (ICA)** for the mechanism.
-The effect must be earned by measurable behavior, not claimed in marketing.
-No code starts before Phase 2R accepts this design, resolves Q12 and names a work package with an evaluation gate.
+On 2026-12-06 the owner accepted the Adaptive Tuning Effect (ATE) design with local In-Context Adaptation (ICA) and resolved Q12.
+Revisit implementation after v0.6 if users of the improved default still repeat the same explicit correction across sessions.
+The first candidate lets users approve, inspect and reset a local preference.
+Evaluate that stage by measuring whether the correction recurs and recording regressions and prompt cost. [Release decisions](phase-2r-review.md#release-decisions-for-v05-and-v06)
