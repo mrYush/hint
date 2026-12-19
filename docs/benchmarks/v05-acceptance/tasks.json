@@ -1,0 +1,42 @@
+{
+  "caption-retime": {
+    "request": "Prepare the caption edit list in report.json as an array of [id,start_ms,end_ms] in playback order. Remove the half-open interval [2000,3500) from the video. Trim intersecting cues to the surviving footage, join adjacent surviving fragments of one cue, drop empty cues and shift later footage back by the removed duration.",
+    "files": {"captions.csv":"id,start_ms,end_ms\na,500,2000\nb,1500,4000\nc,2000,3500\nd,2750,4200\ne,3500,4100\n", "editor.txt":"Sort surviving cues by new start time, breaking ties by original file order. Overlapping cues may remain.\n"}
+  },
+  "archive-embargo": {
+    "request": "For the archive's publication on the cutoff date, write report.json as a sorted array of releasable item IDs. Apply collection policy, then item exceptions.",
+    "files": {"cutoff.txt":"2026-03-01\n","collections.csv":"id,release_on\nA,2026-03-01\nB,2026-03-04\n","inventory.csv":"id,collection,override_date,withdrawn\nax,A,,no\nay,A,2026-03-02,no\naz,A,,yes\nbx,B,2026-02-27,no\nby,B,,no\nbz,B,2026-03-01,yes\n","policy.txt":"An item override replaces its collection release date. A release date is inclusive. Withdrawal always blocks publication.\n"}
+  },
+  "booklet-imposition": {
+    "request": "Produce the printer's report.json as an array from outermost sheet to innermost. Each sheet is [front-left,front-right,back-left,back-right]. Use page numbers and null for blanks.",
+    "files": {"job.txt":"The manuscript contains 9 numbered pages. Saddle stitch, left bound, single signature. Append blank pages through the next multiple of four.\n","press.txt":"For each sheet, the front pairs the highest remaining page on the left with the lowest on the right. On the back put the next lowest on the left and the next highest on the right. Repeat inward. Do not remove blank positions.\n"}
+  },
+  "cue-stack": {
+    "request": "Build report.json mapping each named snapshot to [red,green,blue] channel values. Replay the stage manager's cue log against the console policy.",
+    "files": {"policy.txt":"Start at [0,0,0]. PUSH saves the current state without changing it. SET changes only its named channel. POP restores and removes the last saved state. SNAP records a copy of the current state.\n","show.cues":"SET red 12\nPUSH\nSET blue 80\nPUSH\nSET red 4\nSNAP flash\nPOP\nSET green 9\nSNAP wash\nPOP\nSNAP end\n"}
+  },
+  "edition-concordance": {
+    "request": "Build an index of the final edition in report.json, mapping each term from terms.csv to an ascending array of distinct printed page numbers (including empty arrays).",
+    "files": {"terms.csv":"amber\nfern\nsand\nmoss\n","proof.csv":"leaf,terms\na,amber fern\nb,moss\nc,fern fern\nd,amber\ne,fern\n","binding.txt":"Final order: e a c d. Leaf b was discarded. Leaves e and a are preliminary and have no printed number. Leaf c starts printed page 11. Number subsequent leaves consecutively.\n"}
+  },
+  "film-credit-roll": {
+    "request": "Build the final credits in report.json as a list of [display_name,role] in cue order. Apply signed corrections before deduplication.",
+    "files": {"credits.csv":"person,role\nx,Composer\ny,Editor\nz,Editor\nx,Composer\nx,Arranger\n","names.csv":"person,display_name\nx,Kai Li\ny,Ada Ray\nz,Ada Ray\n","corrections.txt":"Change every credit for person y from Editor to Colorist. Remove the Arranger credit for person x. Deduplicate identical person/role pairs, keeping the earliest cue. Distinct people may share a display name.\n"}
+  },
+  "ballot-transfer": {
+    "request": "Count the club's election and record each round in report.json as an array of objects mapping active candidate names to vote counts plus the key exhausted. Stop as soon as one candidate holds strictly more than half of the non-exhausted votes.",
+    "files": {"ballots.csv":"count,preferences\n3,A>B\n2,B>C\n2,C>B\n1,D\n","rules.txt":"Every ballot counts for its highest remaining choice. In rounds without a winner remove the lowest candidate. Among ties for lowest eliminate the alphabetically last name. Start with A, B, C and D.\n"}
+  },
+  "weaving-draft": {
+    "request": "Render the weaving sample in report.json as an array of strings, one per pick in file order. Use X for a raised warp and . for a lowered warp.",
+    "files": {"threading.txt":"Warp shafts from left to right: 1 3 2 4 1 2\n","tie-up.csv":"treadle,raised_shafts\nA,1 4\nB,2 3\nC,1 2\n","picks.txt":"A\nB+C\nrest\nC\n","loom.txt":"Simultaneous treadles raise the union of their shaft sets. A rest lowers every shaft.\n"}
+  },
+  "parcel-custody": {
+    "request": "Reconcile the custody journal in sequence-number order. Write report.json mapping each parcel to its final custodian. Process each distinct sequence number exactly once.",
+    "files": {"initial.csv":"parcel,holder\np1,desk\np2,desk\n","events.csv":"seq,parcel,from,to\n30,p1,lab,vault\n20,p2,lab,store\n10,p1,desk,lab\n40,p2,desk,store\n10,p1,desk,lab\n50,p1,desk,lab\n","policy.txt":"Accept a transfer only if the stated sender is the current custodian. Ignore rejected transfers.\n"}
+  },
+  "trail-waymarks": {
+    "request": "Publish the revised waymark strip in report.json as a list of [landmark,metres_from_new_start] in walking order.",
+    "files": {"survey.csv":"landmark,metres\ngate,0\noak,180\npond,260\nridge,500\ninn,900\n","amendments.txt":"The revised walk starts at the inn and finishes at the oak, travelling in reverse survey order. A detour between ridge and pond adds 45 metres. The pond sign is retired but its path segment remains. Keep the start and finish signs.\n"}
+  }
+}

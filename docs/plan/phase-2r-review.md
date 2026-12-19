@@ -147,7 +147,10 @@ The output is not a market report; it is a scored roadmap and a product definiti
   On those 190 positions, OpenCode fully solved 142, DeepSeek Harness 127, Hint 123 and Hermes 119 under the common Flash profile.
   The observed trajectories have already informed development hypotheses.
 - [ ] Rerun the pinned TBLite suite as a v0.5 regression check and retain the reviewed Terminal-Bench failures as diagnostic cases.
-- [ ] Before tuning against the release evaluation, freeze a new benchmark and disjoint task families, revisions, images, harness versions, model settings, resource limits, task order, repetitions, scoring and technical-retry policy.
+- [x] Published the [v0.5 acceptance protocol, frozen fixture manifest and offline scorecard](../benchmarks/v05-acceptance/README.md) under #140.
+  The ten original families have independent answer keys, mirrored arm order and deterministic CI controls.
+  Bind scores to the frozen series record, require a completed workspace collection and use the finite-sample interval safeguard for competitive claims.
+- [ ] Before tuning or scoring a candidate, record family exposure, the evaluation revision, candidate and built harness hashes, provider deployment and schedule digest under the frozen protocol.
   Keep hidden verifiers and historical solutions outside the agent input.
   Record CGO-free builds for supported targets and run the existing module activation and tool regression checks alongside the benchmark.
   Score each assigned first attempt independently of its repeats and retain original attempts alongside any technical replacements.
