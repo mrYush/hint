@@ -15,6 +15,7 @@ import (
 
 	"github.com/mrYush/hint/internal/permission"
 	"github.com/mrYush/hint/internal/rpc"
+	"github.com/mrYush/hint/internal/shell"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
 
@@ -991,6 +992,42 @@ func TestMouseModeCopiesTheBlockUnderTheClick(t *testing.T) {
 	h.press("enter")
 	if h.m.mouse {
 		t.Error("/mouse again did not turn it off")
+	}
+}
+
+func TestGoOnAfterTurnLimit(t *testing.T) {
+	t.Parallel()
+	eng := &fakeEngine{script: func(_ context.Context, text string, _ permission.Prompter, out chan<- agentapi.Event) {
+		if text == "new question" {
+			out <- agentapi.Event{Kind: agentapi.EventTurnEnd, FinishReason: agentapi.FinishStop}
+			return
+		}
+		out <- agentapi.Event{Kind: agentapi.EventError, Err: agentapi.NewError(agentapi.ErrTurnLimit, "reached the iteration limit")}
+		out <- agentapi.Event{Kind: agentapi.EventTurnEnd, FinishReason: agentapi.FinishError}
+	}}
+	h := newHarness(t, eng, Options{})
+	h.submit("original request")
+	h.pump(until[turnDoneMsg])
+	if !strings.Contains(h.view(), shell.ContinueHint) {
+		t.Fatalf("missing continuation hint: %s", h.view())
+	}
+	h.submit("/goon extra")
+	if h.m.busy || h.m.status != "/goon takes no argument" {
+		t.Fatalf("invalid /goon: %s", h.m.status)
+	}
+	h.submit("/goon")
+	h.pump(until[turnDoneMsg])
+	if text, ok := h.m.lastOf(entryUser); !ok || text != shell.ContinuePrompt {
+		t.Fatalf("continued with %q", text)
+	}
+	if got := h.m.complete("/goo"); len(got) != 1 || got[0] != "/goon" {
+		t.Fatalf("second limit offers %v", got)
+	}
+	h.submit("new question")
+	h.pump(until[turnDoneMsg])
+	h.submit("/goon")
+	if h.m.busy || h.m.status != "/goon is not available right now" {
+		t.Fatalf("/goon after normal completion: %s", h.m.status)
 	}
 }
 

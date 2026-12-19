@@ -189,6 +189,7 @@ func (m model) attached(msg attachedMsg) model {
 	}
 	m.picker = nil
 	if m.sessionID != msg.view.ID {
+		m.turnLimited = false
 		m.undoToken = ""
 		m.restore = nil
 	}

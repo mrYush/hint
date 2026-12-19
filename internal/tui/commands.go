@@ -51,6 +51,7 @@ func fixed(args ...string) func(model, []string) argSpec {
 // listed.
 func commands() []command {
 	return []command{
+		{name: "/goon", help: "continue the task after the iteration limit", enabled: func(m model) bool { return m.turnLimited && !m.busy }},
 		{name: "/copy", help: "copy the last answer to the clipboard (or: question, code, all)",
 			next: fixed("answer", "question", "code", "all"), enabled: func(m model) bool { return len(m.entries) > 0 }},
 		{name: "/mouse", help: "toggle mouse mode: wheel scrolls, a click copies the block under it (off: select with the terminal)"},

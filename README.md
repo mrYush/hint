@@ -222,6 +222,8 @@ hint --yolo --max-turns 0 -p "..."           # the same, with no cap on tool-cal
 
 `--max-turns` caps how many tool-calling rounds one turn may take.
 The default is 25.
+When the TUI or `hint --plain` reaches the limit, type `/goon` and press Enter to continue the task in the same session.
+Each `/goon` starts a new turn with the previous tool results in context and the same iteration limit.
 `0` removes that cap.
 Hint has no overall wall-clock timeout.
 With `--max-turns 0`, press Ctrl-C to interrupt a running turn or set an external deadline for unattended runs.
