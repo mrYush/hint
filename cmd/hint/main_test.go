@@ -623,6 +623,56 @@ func TestOneShotJSON(t *testing.T) {
 // accumulates, and /exit. Ctrl-C is a signal on the channel the loop
 // watches: at the prompt it prints how to leave, during an answer it
 // cancels that turn and the loop goes on.
+func TestREPLGoOn(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		afterLimit  string
+		wantResume  bool
+		unavailable int
+	}{
+		{"stop", "", false, 1},
+		{"new session", "/new\n/goon\n", false, 2},
+		{"continue", "/goon extra\n/goon\n/goon\n", true, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			chat := &fakeChat{reply: func(int) string { return "done" }, call: readCall("progress")}
+			as, sio, out, stderr := testAssembly(t, chat, "/goon\nread progress\n"+tc.afterLimit)
+			limit := 1
+			as.opts.maxTurns = &limit
+			if err := os.WriteFile(filepath.Join(as.cwd, "progress"), []byte("checkpoint"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			a, err := assemble(t.Context(), as, sio)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer a.close()
+			if err := a.repl(t.Context(), nil); err != nil {
+				t.Fatal(err)
+			}
+			log := stderr.String()
+			if strings.Count(log, shell.ContinueHint) != 1 || strings.Count(log, "/goon is not available") != tc.unavailable {
+				t.Fatalf("unexpected command feedback: %s", log)
+			}
+			reqs := chat.seen()
+			if !tc.wantResume {
+				if len(reqs) != 1 {
+					t.Fatalf("made %d requests without continuation", len(reqs))
+				}
+				return
+			}
+			if len(reqs) != 2 || !strings.Contains(toolResultText(t, chat), "checkpoint") || out.String() != "done\n" {
+				t.Fatalf("requests = %+v, output = %q", reqs, out.String())
+			}
+			history := reqs[1].Messages
+			if history[len(history)-1].Text() != shell.ContinuePrompt || !strings.Contains(log, "/goon takes no argument") {
+				t.Fatalf("continuation history = %+v, command feedback = %s", history, log)
+			}
+		})
+	}
+}
+
 func TestREPL(t *testing.T) {
 	t.Parallel()
 	chat := &fakeChat{reply: func(n int) string { return strings.Repeat("a", n) }}

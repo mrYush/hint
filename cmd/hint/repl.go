@@ -12,11 +12,13 @@ import (
 	"github.com/mrYush/hint/internal/console"
 	"github.com/mrYush/hint/internal/rpc"
 	"github.com/mrYush/hint/internal/shell"
+	"github.com/mrYush/hint/pkg/agentapi"
 )
 
 // replHelp is what /help prints.
 const replHelp = `Commands:
   /help                    show this help
+  /goon                    continue the task after the iteration limit
   /repos                   list roots; add/remove/tree/clone/next; index controls process-wide indexing
   /sandbox                 inspect shell isolation; host | on | once <exact command> | confirm
   /undo [turn]             preview file edits to undo; confirm with the displayed command
@@ -45,6 +47,7 @@ func interrupts() <-chan os.Signal {
 // the permission grants of the run all survive it.
 func (a *app) repl(ctx context.Context, sigs <-chan os.Signal) error {
 	fmt.Fprintln(a.io.err, "hint: interactive session; /help for commands, Ctrl-D or /exit to quit")
+	var limitedSession string
 	for {
 		if ctx.Err() != nil {
 			return nil //nolint:nilerr // a finished context ends the session normally, not as a failure
@@ -78,6 +81,16 @@ func (a *app) repl(ctx context.Context, sigs <-chan os.Signal) error {
 				continue
 			}
 			switch cmd := fields[0]; cmd {
+			case "/goon":
+				if len(fields) != 1 {
+					fmt.Fprintln(a.io.err, "hint: /goon takes no argument")
+					continue
+				}
+				if limitedSession != a.sessionID || limitedSession == "" {
+					fmt.Fprintln(a.io.err, "hint: /goon is not available right now")
+					continue
+				}
+				line = shell.ContinuePrompt
 			case "/exit", "/quit":
 				return nil
 			case "/help":
@@ -150,6 +163,7 @@ func (a *app) repl(ctx context.Context, sigs <-chan os.Signal) error {
 		turnCtx, stop := interruptibleOperation(ctx, sigs)
 		res, err := a.turn(turnCtx, line, a.io.out)
 		stop()
+		limitedSession = ""
 		if res.Answer != "" {
 			fmt.Fprintln(a.io.out)
 		} else if errors.Is(err, shell.ErrInterrupted) {
@@ -158,6 +172,10 @@ func (a *app) repl(ctx context.Context, sigs <-chan os.Signal) error {
 		}
 		if err != nil {
 			fmt.Fprintln(a.io.err, "hint:", shell.Explain(err))
+			if agentapi.KindOf(err) == agentapi.ErrTurnLimit {
+				limitedSession = a.sessionID
+				fmt.Fprintln(a.io.err, shell.ContinueHint)
+			}
 			if help := a.authHelp(err); help != "" {
 				a.offerSetup(ctx, help)
 			}

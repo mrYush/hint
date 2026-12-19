@@ -22,6 +22,12 @@ import (
 // ErrInterrupted is the outcome of a turn cancelled by the user.
 var ErrInterrupted = errors.New("interrupted")
 
+// ContinuePrompt is the user message submitted by /goon after an iteration limit.
+const ContinuePrompt = "Continue the current task from where you stopped."
+
+// ContinueHint tells the user how to grant another turn.
+const ContinueHint = "Type /goon to continue with the same iteration limit."
+
 // cancelWait bounds the turn.cancel sent after the run's own context has
 // ended: that context is gone, and the server may already be too.
 const cancelWait = 5 * time.Second

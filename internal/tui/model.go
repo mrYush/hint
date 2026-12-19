@@ -69,8 +69,9 @@ type model struct {
 	sel   int
 
 	// busy marks an operation using the current session; cancelTurn requests cancellation.
-	busy       bool
-	cancelTurn context.CancelFunc
+	busy        bool
+	turnLimited bool
+	cancelTurn  context.CancelFunc
 
 	dialog *dialog
 	picker *picker
@@ -446,6 +447,7 @@ func (m model) submitText(text string) (model, tea.Cmd) {
 	m.ta.Reset()
 	stop := m.cancelOnSubmit()
 	m.undoToken = ""
+	m.turnLimited = false
 	m.add(entry{kind: entryUser, text: text, done: true})
 	m.add(entry{kind: entryAssistant})
 	m.busy = true
@@ -493,6 +495,10 @@ func (m *model) finishTurn(msg turnDoneMsg) {
 		m.add(entry{kind: entryNotice, text: "interrupted", done: true})
 	case msg.err != nil:
 		text := shell.Explain(msg.err)
+		if agentapi.KindOf(msg.err) == agentapi.ErrTurnLimit {
+			m.turnLimited = true
+			text += "\n" + shell.ContinueHint
+		}
 		var ae *agentapi.Error
 		if m.setup != nil && errors.As(msg.err, &ae) && ae.Kind == agentapi.ErrAuth {
 			text += "\n" + m.setup.Describe
@@ -698,6 +704,12 @@ func (m model) runCommand(line string) (model, tea.Cmd) {
 		return m.expandPrompt(promptServer, promptName, fields[1:])
 	}
 	switch name {
+	case "/goon":
+		if len(fields) != 1 {
+			m.status = "/goon takes no argument"
+			return m, nil
+		}
+		return m.submitText(shell.ContinuePrompt)
 	case "/config":
 		return m.configCommand(fields[1:])
 	case "/exit":

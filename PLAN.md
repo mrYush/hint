@@ -1,6 +1,6 @@
 # hint — Development Plan
 
-> Status: living document · Last updated: 2026-12-15
+> Status: living document · Last updated: 2026-12-18
 > Source of truth for the roadmap.
 > Detailed per-phase breakdowns live in [`docs/plan/`](docs/plan/).
 
@@ -82,6 +82,7 @@ Harbor on `develop` pins the published v0.4.3 build.
 The [Phase 2 and 2R decision register](docs/plan/phase-2r-review.md#phase-2-and-2r-decisions) lists shipped work, outstanding measurements and unassigned capabilities.
 Recorded sessions support [restoring file edits by turn or message](README.md#undo-file-edits).
 The CLI backlog includes [sandboxing shell commands](docs/plan/phase-2-memory-mcp.md#wp214--shell-sandbox) and [recalling facts and their relationships across sessions](docs/plan/phase-2-memory-mcp.md#wp23--cross-session-memory).
+Interactive shells add `/goon` to continue a task after the iteration limit, with release unassigned ([#163](https://github.com/mrYush/hint/issues/163)).
 After v0.5.0 ships, [WP2.15](docs/plan/phase-2-memory-mcp.md#wp215--delegate-independent-checks-to-local-hint-workers) will compare ordinary continuation with one and two local Hint workers by the number of tasks fully solved under the same total budget ([#154](https://github.com/mrYush/hint/issues/154)).
 The [v0.5 evaluation](docs/plan/phase-2r-review.md#openthoughts-tblite-pilot-and-release-evaluation) uses the completed Terminal-Bench and TBLite measurements for regression and a new benchmark with unseen task families for acceptance.
 Compare default Hint against v0.4.3 for release quality and against OpenCode, Hermes and DeepSeek Harness for competitive performance at the same model and budget.
