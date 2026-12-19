@@ -927,6 +927,8 @@ func toolRegistry(root tool.Root, pc *project.Context, secrets func() []string, 
 	return tool.NewRegistry(tools...)
 }
 
+const outcomeVerificationPrompt = "For a task that changes code, creates an artifact, or optimizes a measurable result, check the actual final artifact or running state against every explicit requirement in the user's request before claiming completion. Use an independently derived check where feasible. After the last relevant change, repair any discrepancy and check again. Report any requirement left unverified."
+
 // systemPrompt assembles the run's system message: the product identity and
 // the assistant's standing orders, then the project context — where it is,
 // what it looks like, and what the project's own instruction files say. The
@@ -953,7 +955,8 @@ func systemPrompt(pc *project.Context, instructions []project.Instruction, pendi
 		"and tells which file and line an instruction comes from. " +
 		"You can change the project with edit_file (preferred for targeted changes) and write_file, " +
 		"and run commands with bash; the user is shown each edit as a diff and each command " +
-		"before it runs and may decline it. A declined action must not be retried unchanged.\n\n")
+		"before it runs and may decline it. A declined action must not be retried unchanged.\n\n" +
+		outcomeVerificationPrompt + "\n\n")
 
 	fmt.Fprintf(&b, "Working directory: %s\n", pc.Dir)
 	switch pc.GitRoot {
