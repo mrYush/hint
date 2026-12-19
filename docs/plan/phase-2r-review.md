@@ -12,7 +12,7 @@ The 2026-11-25 update added a graph database to the cross-session memory backlog
 
 | Work | Disposition | Next decision or evidence |
 |---|---|---|
-| Continue an interactive task after the iteration limit with `/goon` ([#163](https://github.com/mrYush/hint/issues/163)) | Implemented, release unassigned | In the TUI and plain REPL, show the command at the limit and wait for the user to submit it. The next turn uses the same iteration limit and retains the task and previous tool results. |
+| Continue an interactive task after the iteration limit with `/goon` ([#163](https://github.com/mrYush/hint/issues/163)) | Implemented, release unassigned | In the TUI and plain REPL, show the command at the limit and wait for the user to submit it. The next turn uses the same iteration limit and retains the task and previous tool results. Backlog: add a plain-REPL regression for limit → `/goon` → second limit → new question, asserting that `/goon` is unavailable after the ordinary turn. |
 | MCP tools, resources and prompts (WP2.1, WP2.9), fresh sessions (WP2.10), multi-root navigation and manual code maps (WP2.2) | Shipped in the 0.4 line | Use these capabilities as the baseline for regression and task-quality comparisons. |
 | Automatic indexing (WP2.2) | Keep paused under the recorded owner decision | Run paired Pi 4 resource and 8k/32k model evaluations, then review the measured profile with the owner before enabling `auto`. [Measurement record](evidence/v0.4.0-preflight-20261107/README.md#release-disposition-and-remaining-work) |
 | Shared document index and durable notes, then [vector and graph memory across sessions (WP2.3)](phase-2-memory-mcp.md#wp23--cross-session-memory) ([#143](https://github.com/mrYush/hint/issues/143)) | Open, release unassigned | Define and size lexical search and source-linked notes first, including revocation and rebuild behavior. Evaluate vector retrieval against that baseline and test a two-step relationship query with source evidence before selecting a graph backend. |
@@ -150,6 +150,10 @@ The output is not a market report; it is a scored roadmap and a product definiti
 - [x] Published the [v0.5 acceptance protocol, frozen fixture manifest and offline scorecard](../benchmarks/v05-acceptance/README.md) under #140.
   The ten original families have independent answer keys, mirrored arm order and deterministic CI controls.
   Bind scores to the frozen series record, require a completed workspace collection and use the finite-sample interval safeguard for competitive claims.
+- [x] Added the limited H1 prompt-only candidate to the shared product instructions.
+  For code changes, artifact creation and measurable optimization, Hint must check every explicit requirement against the actual final artifact or running state, use an independently derived check where feasible, repair discrepancies after the last change and report unverified requirements.
+  The change adds no completion checkpoint, tool schema, helper process or mandatory extra provider call.
+  Prompt tests cover both prompt forms, and an ordinary question still completes in one provider call.
 - [ ] Before tuning or scoring a candidate, record family exposure, the evaluation revision, candidate and built harness hashes, provider deployment and schedule digest under the frozen protocol.
   Keep hidden verifiers and historical solutions outside the agent input.
   Record CGO-free builds for supported targets and run the existing module activation and tool regression checks alongside the benchmark.

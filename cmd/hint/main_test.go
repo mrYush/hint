@@ -397,6 +397,9 @@ func TestSystemPrompt(t *testing.T) {
 		if !strings.HasPrefix(prompt, identity) {
 			t.Errorf("prompt must start with the built-in identity:\n%s", prompt)
 		}
+		if !strings.Contains(prompt, outcomeVerificationPrompt) {
+			t.Errorf("prompt must require verification of the final artifact:\n%s", prompt)
+		}
 		if !strings.Contains(prompt, "The configured provider and model are the engine you run on, not your identity or your developer.") {
 			t.Errorf("prompt must keep the provider out of the product identity:\n%s", prompt)
 		}
@@ -430,6 +433,33 @@ func TestSystemPrompt(t *testing.T) {
 	}
 	if got = systemPrompt(&project.Context{Dir: "/w/app", GitRoot: "/w/app"}, nil, nil); !strings.Contains(got, "It is the root of a git repository") {
 		t.Errorf("root prompt:\n%s", got)
+	}
+}
+
+func TestOutcomeVerificationPromptKeepsSimpleTurnSingleRound(t *testing.T) {
+	t.Parallel()
+	chat := &fakeChat{reply: func(int) string { return "42" }}
+	as, _, _, _ := testAssembly(t, chat, "")
+	eng, client := testEngine(t, as)
+	t.Cleanup(eng.closeMCP)
+	view, err := client.OpenSession(t.Context(), rpc.OpenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	drive(t, client, view.ID, "Given that the answer is 42, reply with the answer only")
+	requests := chat.seen()
+	if len(requests) != 1 {
+		t.Fatalf("simple question made %d provider calls, want one", len(requests))
+	}
+	if !strings.Contains(requests[0].Messages[0].Text(), outcomeVerificationPrompt) {
+		t.Fatal("the ordinary turn did not receive the outcome-verification instruction")
+	}
+	attached, err := client.AttachSession(t.Context(), view.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(attached.Messages) != 2 || attached.Messages[1].Text() != "42" {
+		t.Fatalf("recorded answer = %+v, want one ordinary answer", attached.Messages)
 	}
 }
 
