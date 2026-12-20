@@ -55,17 +55,27 @@ Cost, cache usage, model calls and elapsed time are secondary outcomes.
 **v0.6 — reduce cost and time while preserving v0.5 quality.**
 Compare against v0.5 on the same tasks and profile, requiring at least its first-attempt full-solve rate and at most its number of false success claims.
 Use the same assigned task–repetition pairs and the same deadlines for both versions.
-For each version, let `S` be the number of pairs awarded full credit by the external verifier, counting each pair at most once.
-For API runs, compute cost per verified result as total billed cost divided by `S`, and time per verified result as the sum of attempt durations divided by `S`.
-Measure each attempt from launch until the verifier returns a verdict or the attempt terminates, counting elapsed time separately for concurrent attempts.
-Include cost and elapsed time for failures, timeouts and any technical replacements allowed by the frozen retry policy.
-An attempt stopped at its deadline contributes its full elapsed time and earns no solve.
-The v0.6 release passes the API efficiency gate only if the quality requirements above hold and both ratios are strictly lower than v0.5's.
+For each version, let `S` be the number of task–repetition pairs awarded full credit by the external verifier, counting each pair at most once under the frozen replacement policy.
+Score every collected final workspace, including attempts stopped by a deadline, exhausted budget or harness error.
+For API runs, record actual runtime cost as all billed agent charges and normalized runtime cost as model usage priced with the same frozen tariff card for both versions.
+Include failures, timeouts and permitted technical replacements in both totals and report evaluation-only grading cost separately.
+Compute actual and normalized cost per verified result by dividing the corresponding runtime cost by `S`.
+Measure agent duration from attempt launch until agent termination and compute agent time per verified result as the sum of these durations divided by `S`.
+Measure verifier duration separately and report series wall time at the recorded concurrency alongside aggregate agent time.
+The v0.6 release passes the API efficiency gate only if the quality requirements above hold and both normalized cost and agent time per verified result are strictly lower than v0.5's.
 A tie or regression on either ratio fails the gate even if the other improves.
-If either version has zero verified solves or the totals cannot be established, report the comparison as inconclusive.
+If either version has zero verified solves, incomplete resource accounting or a common infrastructure disruption, report the comparison as inconclusive.
 Report cached input, uncached input, output tokens, model calls and gaps in usage accounting.
 For local runs, measure time to first token, end-to-end time and peak memory with cold and warm caches.
 Use traces to choose among reducing repeated reads, limiting redundant tool output and preserving reusable prompt prefixes, while respecting the provider's history replay requirements.
+
+#### v0.6 efficiency implementation backlog
+
+- [ ] Implement the machine-readable evidence record and offline efficiency scorecard in [#170](https://github.com/mrYush/hint/issues/170) before the first paid v0.6 evaluation.
+  Join attempts with verifier outcomes and preserve original-attempt usage across technical replacements.
+  Cover timeout outcomes, concurrent attempts, tariff normalization, false claims and incomplete accounting with offline controls.
+- [ ] Run the paired v0.5/v0.6 evaluation in [#171](https://github.com/mrYush/hint/issues/171) after v0.5 ships and the offline scorecard is ready.
+  Freeze builds, deployment, schedule and tariffs before scoring, and publish the release decision with its evidence and coverage.
 
 **Deferred alternatives.**
 An efficiency-first release would address operating cost before the observed verification failures.
