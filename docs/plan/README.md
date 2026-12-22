@@ -20,6 +20,8 @@ The Phase 0 and 1 files retain dated delivery decisions and follow-ups, includin
 | `phase-2r-review.md` | [Phase 2 and 2R decision register](phase-2r-review.md#phase-2-and-2r-decisions), post-release audit, product research, scorecard and release recommendations |
 | `phase-0-mvp-cli.md` … `phase-7-feature-store.md` | One file per roadmap phase: goal, work packages, task checklists, acceptance criteria |
 | `adaptive-tuning.md` | Design spike: the Adaptive Tuning Effect (Q12) — terminology, signals, preference model, guardrails, metrics and evaluation for local in-context adaptation |
+| `sandbox-harness-comparison.md` | Dated WP2.14 research comparing ten agent harnesses and execution layers, before the native sandbox decision |
+| `shell-sandbox-redesign-proposal-2026-12-12.md` | Historical direct-workspace proposal and qualification questions, superseded by the native sandbox decision |
 | `risks.md` | Cross-cutting risks and mitigations |
 | `review-2026-09-28-go-practices.md` | Go-practices audit of `release/v0.2`: release blockers, must/should/nit findings with locations and fixes, the issue list they map to |
 | Design spikes | Files that settle one question on paper before code: `Status: Design spike`, a Q number in `PLAN.md` instead of a branch, the alternatives and their price. Today `subscription-access.md`, `delegation.md` and `adaptive-tuning.md` (Q12) |

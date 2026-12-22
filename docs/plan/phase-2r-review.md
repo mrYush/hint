@@ -106,6 +106,23 @@ Every finding gets evidence, severity and a disposition; a finding without a tes
 
 [Issue #140](https://github.com/mrYush/hint/issues/140) tracks this work package.
 
+**Sandbox research and user workflow.**
+
+[Issue #185](https://github.com/mrYush/hint/issues/185) tracks documentation on branch `docs/sandbox-comparison` alongside this product research.
+The [historical harness comparison](sandbox-harness-comparison.md) preserves the ten-product survey and the [historical redesign proposal](shell-sandbox-redesign-proposal-2026-12-12.md) preserves the direct-workspace requirements and policy questions.
+Both predate the [accepted native sandbox decision](shell-sandbox-redesign.md), which uses a filtered synchronized copy.
+
+One candidate workflow is a user running an agent-driven local project task with offline shell execution and protected files, without independently provisioning a container or VM.
+Hint's native backend is experimental and needs platform-specific setup; its filtered copy and synchronization have documented restrictions.
+The cited OpenCode security policy describes its permissions as convenience controls and directs users needing isolation to a container or VM.
+This establishes a workflow to compare, not a measured advantage: compare supported platforms, installation steps, eligible files, synchronization, failure handling and time to an independently verified result under equivalent restrictions.
+
+- [ ] Reconcile the historical requirements and policy questions with the accepted design and remaining WP2.14 qualification.
+- [ ] Record the specific Hint/OpenCode corner case and link its evidence when the document being prepared is available; distinguish observation from hypothesis.
+- [ ] Run or explicitly defer the equivalent-workflow comparison, recording versions, setup, platform, isolation guarantees and limitations without assuming a winner.
+
+**Product review.**
+
 - ✅ Consolidated the Phase 2 and 2R release decisions and recorded candidate scopes for owner review on 2026-11-24.
 - ✅ Accepted the four-harness DeepSeek comparison on Terminal-Bench CPU-only 4.0.0 as an external measurement of Hint v0.4.3 task quality on 2026-12-06.
   In the [paid-run CSV](../benchmarks/terminal-bench-cpu-only-4.0.0/deepseek-paid-runs.csv), first keep rows whose `Status` begins with `Completed`, including completed replacements and partial usage records.
