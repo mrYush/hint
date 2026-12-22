@@ -14,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/mrYush/hint/internal/toolname"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
 
@@ -518,18 +519,67 @@ func TestManagerLegacyServer(t *testing.T) {
 }
 
 func TestSchemaBudgetReservesProviderAlias(t *testing.T) {
-	m, _ := testManager(t, []fakeTool{echoTool()}, ServerConfig{}, Options{})
-	tools, err := m.Tools(context.Background())
+	for _, name := range []string{"echo", strings.Repeat("x", 75)} {
+		t.Run(name, func(t *testing.T) {
+			remote := echoTool()
+			remote.name = name
+			m, _ := testManager(t, []fakeTool{remote}, ServerConfig{}, Options{})
+			tools, err := m.Tools(context.Background())
+			if err != nil || len(tools) != 1 {
+				t.Fatalf("tools = %v, error = %v", tools, err)
+			}
+			schema := agentapi.SchemaOf(tools[0])
+			original, err := json.Marshal(schema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			schema.Name = toolname.ProviderAlias(schema.Name)
+			provider, err := json.Marshal(schema)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, want := schemaSize(tools[0]), max(len(original), len(provider)); got != want {
+				t.Errorf("budget = %d, want larger wire schema size %d", got, want)
+			}
+		})
+	}
+}
+
+func TestManagerBudgetAtDefaultAliasBoundary(t *testing.T) {
+	ctx := context.Background()
+	remote := echoTool()
+	m, _ := testManager(t, []fakeTool{remote}, ServerConfig{}, Options{})
+	tools, err := m.Tools(ctx)
 	if err != nil || len(tools) != 1 {
 		t.Fatalf("tools = %v, error = %v", tools, err)
 	}
 	schema := agentapi.SchemaOf(tools[0])
-	schema.Name = strings.Repeat("a", 61)
+	schema.Name = toolname.ProviderAlias(schema.Name)
 	raw, err := json.Marshal(schema)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := schemaSize(tools[0]); got != len(raw) {
-		t.Fatalf("budget = %d, want provider schema size %d", got, len(raw))
+	// The description contains plain ASCII, so each byte increases the JSON size by one.
+	descriptionSize := len(remote.description) + DefaultPerServerBudget - len(raw)
+	for _, tt := range []struct {
+		name  string
+		extra int
+		want  int
+	}{
+		{name: "fits exactly", want: 1},
+		{name: "one byte over", extra: 1, want: 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			candidate := remote
+			candidate.description = strings.Repeat("d", descriptionSize+tt.extra)
+			manager, _ := testManager(t, []fakeTool{candidate}, ServerConfig{}, Options{})
+			got, err := manager.Tools(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != tt.want {
+				t.Fatalf("tools = %d, want %d; warnings: %v", len(got), tt.want, manager.Warnings())
+			}
+		})
 	}
 }

@@ -56,13 +56,9 @@ func schemaSize(t agentapi.Tool) int {
 		// that cannot marshal here has no place in the request.
 		return 0
 	}
-	// OpenAI-compatible requests use aliases of up to 61 bytes for dotted
-	// MCP names. Reserve the larger size for routes with or without aliases.
+	// Reserve the larger name for routes with or without provider aliases.
 	nameLength := len(t.Name())
-	if nameLength < toolname.MaxAliasBytes {
-		return len(b) + toolname.MaxAliasBytes - nameLength
-	}
-	return len(b)
+	return len(b) + toolname.EstimatedBytes(t.Name()) - nameLength
 }
 
 func hideReasonServer(name string, size, cap int) string {
