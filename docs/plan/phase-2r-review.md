@@ -28,6 +28,19 @@ The 2026-11-25 update added a graph database to the cross-session memory backlog
 | [SWE-bench Verified comparison (WP2R.5)](#wp2r5--compare-four-deepseek-harnesses-on-swe-bench-verified) ([#144](https://github.com/mrYush/hint/issues/144)) | Planned, release unassigned | Compare Hint 0.4.3, Hermes v0.23.3, OpenCode 1.19.6 and DSH on a fixed 12-instance subset before deciding the full suite. |
 | Product review (WP2R.2) | External v0.4.3 measurement recorded, release scopes and Q12 approved | Use the planned 10–20 pinned tasks, market research, user feedback and UX review to score success, corrections, latency and resource cost. Establish the v0.4.0 baseline, quantify v0.5 targets and complete the product and UX evidence. |
 
+### Follow-up requests during an answer
+
+Tracked in [#180](https://github.com/mrYush/hint/issues/180).
+
+- [ ] **Queue user requests in the TUI.**
+  When the user presses Enter while Hint is writing an answer, accept the request, show that it is queued, and leave the input ready for another request.
+  Let the current answer finish, then run each queued request once in submission order in the same session.
+  Verify with two follow-ups submitted during one streamed answer that the first sees the completed answer and the second sees the first follow-up's result.
+- [ ] **Design short parallel sessions for follow-ups (Q13).**
+  Explore how a follow-up could answer the user immediately in a side conversation, wait for the main answer and bring its result back into the main thread, or start a subagent for a separate task.
+  Decide how the user chooses or sees which path was taken, what context the side session receives, and when its result becomes visible in the main thread.
+  Account for the existing [session fork contract](../rpc.md), which requires an idle source, and the [local worker design](delegation.md) for subagent execution.
+
 <a id="do-v05-and-v06-need-separate-releases"></a>
 
 ### Release decisions for v0.5 and v0.6
