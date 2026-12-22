@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/mrYush/hint/pkg/agentapi"
@@ -111,5 +112,50 @@ func TestManagerStatusPing(t *testing.T) {
 	}
 	if got := conn.pings.Load(); got != 1 {
 		t.Errorf("ping calls = %d, want 1", got)
+	}
+}
+
+func TestManagerStatusModern(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		listErr    *jsonrpc.Error
+		wantState  State
+		wantHealth string
+	}{
+		{name: "discovered", wantState: StateRunning, wantHealth: "discover"},
+		{name: "listing fails", listErr: &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "listing failed"}, wantState: StateFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			conn := newHangingConn()
+			conn.modern = true
+			conn.toolsReply = true
+			conn.listErr = tc.listErr
+			conn.pingErr = &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "params._meta must be an object carrying the required envelope keys"}
+			m, err := NewManager([]ServerConfig{{Name: "modern", Transport: TransportStdio, Command: "unused"}}, Options{
+				Dial: func(ctx context.Context, _ ServerConfig) (*sdk.ClientSession, error) {
+					client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v0"},
+						&sdk.ClientOptions{Capabilities: &sdk.ClientCapabilities{}})
+					return client.Connect(ctx, hangingTransport{conn: conn}, nil)
+				},
+			})
+			if err != nil {
+				t.Fatalf("NewManager: %v", err)
+			}
+			t.Cleanup(func() { _ = m.Close() })
+			statuses, err := m.Status(context.Background())
+			if err != nil {
+				t.Fatalf("Status: %v", err)
+			}
+			if len(statuses) != 1 || statuses[0].State != tc.wantState || statuses[0].Protocol != "2026-07-28" || statuses[0].Health != tc.wantHealth {
+				t.Fatalf("statuses = %+v; want %s protocol 2026-07-28 health %q", statuses, tc.wantState, tc.wantHealth)
+			}
+			if tc.listErr != nil && !strings.Contains(statuses[0].Reason, tc.listErr.Message) {
+				t.Errorf("reason = %q; want the listing failure", statuses[0].Reason)
+			}
+			if got := conn.pings.Load(); got != 0 {
+				t.Errorf("ping calls = %d, want none on modern MCP", got)
+			}
+		})
 	}
 }
