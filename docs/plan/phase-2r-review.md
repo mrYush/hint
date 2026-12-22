@@ -118,7 +118,11 @@ The cited OpenCode security policy describes its permissions as convenience cont
 This establishes a workflow to compare, not a measured advantage: compare supported platforms, installation steps, eligible files, synchronization, failure handling and time to an independently verified result under equivalent restrictions.
 
 - [ ] Reconcile the historical requirements and policy questions with the accepted design and remaining WP2.14 qualification.
-- [ ] Record the specific Hint/OpenCode corner case and link its evidence when the document being prepared is available; distinguish observation from hypothesis.
+- [ ] Compare remote delegation from a Mac to a corporate virtual workstation holding the repository, MLSpace model and approved MCP credentials.
+  The working hypothesis is that Hint's owned RPC and planned A2A adapter make it easier to develop and control the integration, while OpenCode is already observed working interactively with MLSpace and a read-only Atlassian MCP server.
+  Neither A2A support nor Hint operation on that workstation has been established.
+  Start with a read-only repository question through an authenticated SSH tunnel, then compare task state, cancellation, permissions, reconnect, model and MCP compatibility, resource use and data boundaries.
+  The source comparison document `docs/hint-vs-opencode-a2a.md` is being prepared separately and must be linked when published.
 - [ ] Run or explicitly defer the equivalent-workflow comparison, recording versions, setup, platform, isolation guarantees and limitations without assuming a winner.
 
 **Product review.**
