@@ -28,6 +28,22 @@ The 2026-11-25 update added a graph database to the cross-session memory backlog
 | [SWE-bench Verified comparison (WP2R.5)](#wp2r5--compare-four-deepseek-harnesses-on-swe-bench-verified) ([#144](https://github.com/mrYush/hint/issues/144)) | Planned, release unassigned | Compare Hint 0.4.3, Hermes v0.23.3, OpenCode 1.19.6 and DSH on a fixed 12-instance subset before deciding the full suite. |
 | Product review (WP2R.2) | External v0.4.3 measurement recorded, release scopes and Q12 approved | Use the planned 10–20 pinned tasks, market research, user feedback and UX review to score success, corrections, latency and resource cost. Establish the v0.4.0 baseline, quantify v0.5 targets and complete the product and UX evidence. |
 
+### Model and connection selection
+
+Tracked in [#181](https://github.com/mrYush/hint/issues/181).
+
+Hint already supports multiple named provider profiles, a default and a fallback, and switching profiles and models with `/profile`.
+It also supports multiple [MCP server connections](phase-2-memory-mcp.md#wp21--mcp-client), while [A2A connections](phase-2-memory-mcp.md#wp26--a2a-hint-among-other-agents) are planned in WP2.6.
+
+- [ ] Let users configure multiple model providers and choose which models are available locally.
+  Build on the existing profiles and cover any gaps in selecting and managing multiple MCP servers and A2A agents.
+- [ ] Provide a `/model` command for selecting an available model during a conversation, following the familiar interaction in Codex.
+  Show the available choices and the active model, and define how the selection relates to the existing profile and fallback.
+- [ ] Explore automatic model selection as a later development.
+  Hint forms rules for choosing among the user's configured models for different tasks.
+  Design how the rules are created, inspected and changed, what information guides selection, and how the user can choose a model explicitly.
+  Evaluate the resulting choices and record how the active model is communicated.
+
 <a id="do-v05-and-v06-need-separate-releases"></a>
 
 ### Release decisions for v0.5 and v0.6
