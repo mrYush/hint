@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
-
-	"github.com/mrYush/hint/internal/config"
+	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"github.com/mrYush/hint/internal/config"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
+
+var providerToolName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 func TestToolNames(t *testing.T) {
 	req := agentapi.ChatRequest{Tools: []agentapi.ToolSchema{{Name: "a.b_c"}, {Name: "a_b.c"}, {Name: strings.Repeat("a", 128)}, {Name: "read_file"}}, Messages: []agentapi.Message{{ToolCalls: []agentapi.ToolCall{{Name: "old.tool"}}}}}

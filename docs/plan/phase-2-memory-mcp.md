@@ -64,7 +64,7 @@ SDK — [modelcontextprotocol/go-sdk](https://github.com/modelcontextprotocol/go
 Provider naming compatibility ([#192](https://github.com/mrYush/hint/issues/192)):
 
 - ✅ Preserve `<server>.<tool>` for registration, permissions, display and session records while OpenAI-compatible requests use deterministic provider-safe aliases.
-- ✅ Translate historical assistant calls and streamed calls at the provider boundary, reject alias collisions, and reserve alias space in the MCP schema budget.
+- ✅ Translate historical assistant calls and streamed calls at the provider boundary, reject alias collisions, and reserve alias space in the MCP schema budget and default context estimate.
 - ✅ Verify strict-provider calls, resumed history, fallback, remote-name filtering and permissions with an in-memory MCP server.
 
 Decisions (2026-11-03, Q6):

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/mrYush/hint/internal/toolname"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
 
@@ -57,10 +58,9 @@ func schemaSize(t agentapi.Tool) int {
 	}
 	// OpenAI-compatible requests use aliases of up to 61 bytes for dotted
 	// MCP names. Reserve the larger size for routes with or without aliases.
-	const providerAliasLength = 61
 	nameLength := len(t.Name())
-	if nameLength < providerAliasLength {
-		return len(b) + providerAliasLength - nameLength
+	if nameLength < toolname.MaxAliasBytes {
+		return len(b) + toolname.MaxAliasBytes - nameLength
 	}
 	return len(b)
 }
