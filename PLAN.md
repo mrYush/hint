@@ -83,6 +83,7 @@ The [Phase 2 and 2R decision register](docs/plan/phase-2r-review.md#phase-2-and-
 Recorded sessions support [restoring file edits by turn or message](README.md#undo-file-edits).
 The CLI backlog includes [sandboxing shell commands](docs/plan/phase-2-memory-mcp.md#wp214--shell-sandbox) and [recalling facts and their relationships across sessions](docs/plan/phase-2-memory-mcp.md#wp23--cross-session-memory).
 Interactive shells add `/goon` to continue a task after the iteration limit, with release unassigned ([#163](https://github.com/mrYush/hint/issues/163)).
+It also includes [configurable rules for autonomous operations and the YOLO mode](docs/plan/phase-2r-review.md#configurable-permission-rules).
 After v0.5.0 ships, [WP2.15](docs/plan/phase-2-memory-mcp.md#wp215--delegate-independent-checks-to-local-hint-workers) will compare ordinary continuation with one and two local Hint workers by the number of tasks fully solved under the same total budget ([#154](https://github.com/mrYush/hint/issues/154)).
 The [v0.5 evaluation](docs/plan/phase-2r-review.md#openthoughts-tblite-pilot-and-release-evaluation) uses the completed Terminal-Bench and TBLite measurements for regression and a new benchmark with unseen task families for acceptance.
 The current candidate adds a prompt-only H1 instruction to verify explicit requirements against the actual final artifact, repair discrepancies and report unverified requirements; its release effect remains unmeasured.

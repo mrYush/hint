@@ -28,6 +28,24 @@ The 2026-11-25 update added a graph database to the cross-session memory backlog
 | [SWE-bench Verified comparison (WP2R.5)](#wp2r5--compare-four-deepseek-harnesses-on-swe-bench-verified) ([#144](https://github.com/mrYush/hint/issues/144)) | Planned, release unassigned | Compare Hint 0.4.3, Hermes v0.23.3, OpenCode 1.19.6 and DSH on a fixed 12-instance subset before deciding the full suite. |
 | Product review (WP2R.2) | External v0.4.3 measurement recorded, release scopes and Q12 approved | Use the planned 10–20 pinned tasks, market research, user feedback and UX review to score success, corrections, latency and resource cost. Establish the v0.4.0 baseline, quantify v0.5 targets and complete the product and UX evidence. |
 
+### Configurable permission rules
+
+Tracked in [#182](https://github.com/mrYush/hint/issues/182).
+
+The existing `--ask`, `--auto-edit` and `--yolo` modes select how Hint asks for tool permissions.
+The [shell sandbox](shell-sandbox-redesign.md) controls isolation independently of that choice.
+
+- [ ] Design a flexible policy for which operations Hint may perform automatically, which require user approval and which are denied.
+  Evaluate existing agent permission schemes and adapt a suitable approach, or document a new one.
+  Cover built-in tools, shell commands and MCP tools, including how rules match operations, how broad or specific rules interact, and how the effective policy is inspected.
+  Decide how user, project and session settings combine and how rules are added, changed and removed.
+- [ ] Design a workflow in which the agent can propose a rule or configuration change for the user to review and approve.
+  Show the proposed change and its scope, and specify how the user accepts or rejects it.
+  Verify that a rejected or unanswered proposal leaves the effective configuration unchanged.
+- [ ] Develop the YOLO mode as part of the policy design, starting from the existing `--yolo` behavior.
+  Specify how the mode interacts with configured rules, project and session settings, the shell sandbox and subagents, and make its effective behavior visible to the user.
+  Record the intended behavior for interactive and unattended runs and cover it in acceptance tests.
+
 <a id="do-v05-and-v06-need-separate-releases"></a>
 
 ### Release decisions for v0.5 and v0.6
