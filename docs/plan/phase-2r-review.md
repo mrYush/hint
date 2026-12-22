@@ -28,6 +28,25 @@ The 2026-11-25 update added a graph database to the cross-session memory backlog
 | [SWE-bench Verified comparison (WP2R.5)](#wp2r5--compare-four-deepseek-harnesses-on-swe-bench-verified) ([#144](https://github.com/mrYush/hint/issues/144)) | Planned, release unassigned | Compare Hint 0.4.3, Hermes v0.23.3, OpenCode 1.19.6 and DSH on a fixed 12-instance subset before deciding the full suite. |
 | Product review (WP2R.2) | External v0.4.3 measurement recorded, release scopes and Q12 approved | Use the planned 10–20 pinned tasks, market research, user feedback and UX review to score success, corrections, latency and resource cost. Establish the v0.4.0 baseline, quantify v0.5 targets and complete the product and UX evidence. |
 
+### Configurable MCP and tool budgets
+
+Tracked in [#183](https://github.com/mrYush/hint/issues/183).
+
+The current MCP schema limits are 48 KiB in total and 20 KiB per server.
+When a server exceeds a limit, Hint hides the server's tools and reports the reason.
+For example, a Firecrawl catalog of 20,601 bytes exceeds the 20,480-byte per-server cap.
+Another reported Firecrawl catalog reached 20,823 bytes, while a Bitbucket server separately failed during initialization with a connection-closed EOF.
+
+- [ ] Investigate these recurring warnings, reproduce the budget exclusion and the Bitbucket initialization failure, and identify their independent causes and user impact.
+  Evaluate whether to expand the schema budget automatically when a catalog slightly exceeds it, including context and resource costs, limits, and alternatives such as lazy disclosure.
+  Record the decision and how users can diagnose or recover from each failure.
+- [ ] Let the user configure MCP schema budgets, including the total and per-server limits, and consider which other tool budgets should be configurable.
+  Show the effective limits and why a server or tool was excluded.
+- [ ] Design and implement agent-adjusted budgets based on the task, circumstances and available resources, including model context capacity.
+  Define how automatic adjustments interact with user settings, how long they apply and how the user sees the effective budget and changes.
+- [ ] Coordinate with [WP2.8 lazy MCP tool disclosure](phase-2-memory-mcp.md#wp28--lazy-mcp-tool-disclosure).
+  Cover a catalog just over the per-server limit, total-budget exhaustion, user settings and agent adjustments in acceptance tests.
+
 <a id="do-v05-and-v06-need-separate-releases"></a>
 
 ### Release decisions for v0.5 and v0.6
