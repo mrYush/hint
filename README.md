@@ -693,7 +693,7 @@ If a resumed journal contains a compaction summary or answers recorded without r
 
 ### MCP servers
 
-`mcp_servers:` in the global config connects hint to servers that speak the [Model Context Protocol](https://modelcontextprotocol.io); their tools are offered to the model as `<server>.<tool>` next to the built-ins, under the permission class the entry declares (`execute` by default):
+`mcp_servers:` in the global config connects hint to servers that speak the [Model Context Protocol](https://modelcontextprotocol.io); their tools are registered as `<server>.<tool>` next to the built-ins, under the permission class the entry declares (`execute` by default):
 
 ```yaml
 mcp_servers:
@@ -714,9 +714,13 @@ mcp_servers:
     permission: execute
 ```
 
+Hint displays and records MCP tools as `<server>.<tool>`, and `tools.allow` and `tools.deny` match the remote tool name.
+For OpenAI-compatible providers, Hint replaces names outside `[A-Za-z0-9_-]` or longer than 64 characters with stable aliases, and translates calls and existing session history back to the original names.
+If two names would produce the same alias, the request fails with an explicit error.
+
 A stdio server runs with the variables its entry declares plus a base stripped of hint's API keys; a project-added server gets only a minimal base (`PATH`, `HOME`, the locale).
 HTTP headers support `${VAR}`, are sent only to the configured origin, and a redirect to another host is refused before a credential can follow it.
-The MCP schema budget is 48 KiB with a 20 KiB per-server cap; a server that does not fit is hidden as a whole and a warning names it, and `tools.allow` or `tools.deny` narrows a large server.
+The MCP schema budget is 48 KiB with a 20 KiB per-server cap and reserves space for provider aliases; a server that does not fit is hidden as a whole and a warning names it, and `tools.allow` or `tools.deny` narrows a large server.
 A project `.hint/config.yaml` may add a server but may not set `env` or `headers`; it stays disabled until `hint mcp enable <name>` is run in that repository, and any change to `command`, `args`, `url`, `permission` or `resources` resets that approval.
 Resources named by `resources` load like instruction files, sharing their budget, outline and `instructions` tool.
 Global resource URIs expand `${VAR}` and redact the referenced values; project resource URIs stay literal.

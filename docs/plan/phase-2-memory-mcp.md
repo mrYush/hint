@@ -61,6 +61,12 @@ SDK — [modelcontextprotocol/go-sdk](https://github.com/modelcontextprotocol/go
 - ✅ Security tests: project-server consent resets on config change, cross-origin redirects and a direct off-origin request do not receive credentials, and a bare `${VAR}` token is redacted
 - ✅ Integration test with a reference MCP server for tools, resources and prompts: moved to WP2.9
 
+Provider naming compatibility ([#192](https://github.com/mrYush/hint/issues/192)):
+
+- ✅ Preserve `<server>.<tool>` for registration, permissions, display and session records while OpenAI-compatible requests use deterministic provider-safe aliases.
+- ✅ Translate historical assistant calls and streamed calls at the provider boundary, reject alias collisions, and reserve alias space in the MCP schema budget.
+- ✅ Verify strict-provider calls, resumed history, fallback, remote-name filtering and permissions with an in-memory MCP server.
+
 Decisions (2026-11-03, Q6):
 
 - **SDK and spec.**

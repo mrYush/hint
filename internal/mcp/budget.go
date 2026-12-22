@@ -9,8 +9,8 @@ import (
 
 // Budget bounds the MCP tool descriptions that travel to the provider.
 // The numbers are bytes of the compact {name, description, input_schema}
-// JSON, the same shape [agentapi.ToolSchema] sends, not bytes of the full
-// MCP descriptor: the adapter has already dropped title, outputSchema and
+// JSON shape [agentapi.ToolSchema] sends, with room for provider aliases.
+// This is not the full MCP descriptor: the adapter has already dropped title, outputSchema and
 // annotations by the time a schema is counted.
 type Budget struct {
 	// Total is the whole MCP share of the prompt. Zero selects the
@@ -47,13 +47,20 @@ func (b Budget) normalize() Budget {
 	return b
 }
 
-// schemaSize is the byte cost of one tool in the provider request.
+// schemaSize bounds the byte cost of one tool in the provider request.
 func schemaSize(t agentapi.Tool) int {
 	b, err := json.Marshal(agentapi.SchemaOf(t))
 	if err != nil {
 		// The registry validates the schema before it is sent; a tool
 		// that cannot marshal here has no place in the request.
 		return 0
+	}
+	// OpenAI-compatible requests use aliases of up to 61 bytes for dotted
+	// MCP names. Reserve the larger size for routes with or without aliases.
+	const providerAliasLength = 61
+	nameLength := len(t.Name())
+	if nameLength < providerAliasLength {
+		return len(b) + providerAliasLength - nameLength
 	}
 	return len(b)
 }

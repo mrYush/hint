@@ -516,3 +516,20 @@ func TestManagerLegacyServer(t *testing.T) {
 		t.Errorf("result = %+v", res)
 	}
 }
+
+func TestSchemaBudgetReservesProviderAlias(t *testing.T) {
+	m, _ := testManager(t, []fakeTool{echoTool()}, ServerConfig{}, Options{})
+	tools, err := m.Tools(context.Background())
+	if err != nil || len(tools) != 1 {
+		t.Fatalf("tools = %v, error = %v", tools, err)
+	}
+	schema := agentapi.SchemaOf(tools[0])
+	schema.Name = strings.Repeat("a", 61)
+	raw, err := json.Marshal(schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := schemaSize(tools[0]); got != len(raw) {
+		t.Fatalf("budget = %d, want provider schema size %d", got, len(raw))
+	}
+}

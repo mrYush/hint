@@ -39,7 +39,7 @@ const (
 // The wire protocol itself lives in decoder, which is deliberately sans-IO
 // (fed line by line, no HTTP anywhere), so the dialect quirks are testable
 // from string literals.
-func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<- agentapi.ChatEvent) {
+func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<- agentapi.ChatEvent, names map[string]string) {
 	defer close(out)
 	defer func() { _ = resp.Body.Close() }()
 
@@ -50,6 +50,11 @@ func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<-
 	// obliges the consumer to either read or cancel; selecting on ctx keeps
 	// an abandoned-after-cancel stream from leaking this goroutine.
 	emit := func(ev agentapi.ChatEvent) bool {
+		if ev.Call != nil {
+			if name, ok := names[ev.Call.Name]; ok {
+				ev.Call.Name = name
+			}
+		}
 		select {
 		case out <- ev:
 			delivered = true

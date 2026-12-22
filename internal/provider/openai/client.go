@@ -124,9 +124,22 @@ func (c *Client) Stream(ctx context.Context, req agentapi.ChatRequest) (<-chan a
 	if model == "" {
 		model = c.profile.Model
 	}
+	names, err := makeToolNames(req)
+	if err != nil {
+		return nil, c.attributed(agentapi.WrapError(agentapi.ErrInvalidRequest, err, "map tool names"))
+	}
 	wire, err := convertRequest(model, c.profile.DeepSeekThinking(), req)
 	if err != nil {
 		return nil, c.attributed(err)
+	}
+	for i := range wire.Tools {
+		wire.Tools[i].Function.Name = names.forward[wire.Tools[i].Function.Name]
+	}
+	for i := range wire.Messages {
+		for j := range wire.Messages[i].ToolCalls {
+			call := &wire.Messages[i].ToolCalls[j]
+			call.Function.Name = names.forward[call.Function.Name]
+		}
 	}
 	if c.profile.MaxTokensField == config.FieldMaxCompletionTokens {
 		wire.MaxCompletionTokens, wire.MaxTokens = wire.MaxTokens, 0
@@ -162,7 +175,7 @@ func (c *Client) Stream(ctx context.Context, req agentapi.ChatRequest) (<-chan a
 	c.debugf("response %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
 
 	events := make(chan agentapi.ChatEvent)
-	go c.readStream(ctx, resp, events)
+	go c.readStream(ctx, resp, events, names.reverse)
 	return events, nil
 }
 
