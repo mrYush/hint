@@ -28,6 +28,17 @@ The 2026-11-25 update added a graph database to the cross-session memory backlog
 | [SWE-bench Verified comparison (WP2R.5)](#wp2r5--compare-four-deepseek-harnesses-on-swe-bench-verified) ([#144](https://github.com/mrYush/hint/issues/144)) | Planned, release unassigned | Compare Hint 0.4.3, Hermes v0.23.3, OpenCode 1.19.6 and DSH on a fixed 12-instance subset before deciding the full suite. |
 | Product review (WP2R.2) | External v0.4.3 measurement recorded, release scopes and Q12 approved | Use the planned 10–20 pinned tasks, market research, user feedback and UX review to score success, corrections, latency and resource cost. Establish the v0.4.0 baseline, quantify v0.5 targets and complete the product and UX evidence. |
 
+### Discover commands by familiar names
+
+Tracked in [#179](https://github.com/mrYush/hint/issues/179).
+
+- [ ] Make TUI slash-command search suggest Hint commands when a user types a name used for an equivalent operation in another agent harness.
+  Identify the harnesses and verify each mapping against the behavior it represents.
+  Show the Hint command and its purpose so the user can choose it.
+- [ ] Handle misspelled command names as well as known equivalents, including a query such as `/sessiong` that should suggest `/sessions`.
+  Cover exact commands, equivalent names, typos, multiple matches and searches with no match.
+  Selecting a suggestion must make the chosen command explicit to the user.
+
 <a id="do-v05-and-v06-need-separate-releases"></a>
 
 ### Release decisions for v0.5 and v0.6
