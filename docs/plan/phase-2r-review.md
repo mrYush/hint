@@ -28,6 +28,18 @@ The 2026-11-25 update added a graph database to the cross-session memory backlog
 | [SWE-bench Verified comparison (WP2R.5)](#wp2r5--compare-four-deepseek-harnesses-on-swe-bench-verified) ([#144](https://github.com/mrYush/hint/issues/144)) | Planned, release unassigned | Compare Hint 0.4.3, Hermes v0.23.3, OpenCode 1.19.6 and DSH on a fixed 12-instance subset before deciding the full suite. |
 | Product review (WP2R.2) | External v0.4.3 measurement recorded, release scopes and Q12 approved | Use the planned 10–20 pinned tasks, market research, user feedback and UX review to score success, corrections, latency and resource cost. Establish the v0.4.0 baseline, quantify v0.5 targets and complete the product and UX evidence. |
 
+### Review the TUI conversation layout
+
+Tracked in [#184](https://github.com/mrYush/hint/issues/184).
+
+- [ ] Review how user messages, assistant answers, tool activity and status use the terminal area.
+  Explore layouts that make answers easier to read and use available space more effectively.
+  Compare the current view with proposed layouts at narrow and wide terminal sizes, including streaming answers and long conversations.
+  Record the chosen direction and the effect on scrolling, selection and copying.
+- [ ] Investigate and fix the reported TUI behavior where MCP warnings appear in the input area and persist for the entire session.
+  Reproduce it with the Firecrawl schema-budget warning and the Bitbucket initialization EOF, including warnings arriving while an answer is being generated.
+  Keep warnings readable without obscuring or contaminating user input, and verify that they do not remain stuck across subsequent turns.
+
 <a id="do-v05-and-v06-need-separate-releases"></a>
 
 ### Release decisions for v0.5 and v0.6
