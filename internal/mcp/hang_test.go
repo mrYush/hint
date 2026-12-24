@@ -25,6 +25,9 @@ type hangingConn struct {
 	// toolsReply answers tools/list with an empty list instead of hanging;
 	// a status test uses it to reach the ping path.
 	toolsReply bool
+	modern     bool
+	pingErr    *jsonrpc.Error
+	listErr    *jsonrpc.Error
 }
 
 func newHangingConn() *hangingConn {
@@ -52,6 +55,10 @@ func (c *hangingConn) Write(_ context.Context, msg jsonrpc.Message) error {
 	}
 	switch req.Method {
 	case "server/discover":
+		if c.modern {
+			c.enqueue(&jsonrpc.Response{ID: req.ID, Result: json.RawMessage(`{"supportedVersions":["2026-07-28"],"capabilities":{"tools":{}},"_meta":{"io.modelcontextprotocol/serverInfo":{"name":"hang","version":"v0"}}}`)})
+			break
+		}
 		// The client falls back to initialize on a non-modern error.
 		c.enqueue(&jsonrpc.Response{ID: req.ID, Error: &jsonrpc.Error{
 			Code:    jsonrpc.CodeMethodNotFound,
@@ -63,9 +70,17 @@ func (c *hangingConn) Write(_ context.Context, msg jsonrpc.Message) error {
 		)})
 	case "ping":
 		c.pings.Add(1)
+		if c.pingErr != nil {
+			c.enqueue(&jsonrpc.Response{ID: req.ID, Error: c.pingErr})
+			break
+		}
 		c.enqueue(&jsonrpc.Response{ID: req.ID, Result: json.RawMessage(`{}`)})
 	case "tools/list":
 		c.lists.Add(1)
+		if c.listErr != nil {
+			c.enqueue(&jsonrpc.Response{ID: req.ID, Error: c.listErr})
+			break
+		}
 		if c.toolsReply {
 			c.enqueue(&jsonrpc.Response{ID: req.ID, Result: json.RawMessage(`{"tools":[]}`)})
 		}
