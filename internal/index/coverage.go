@@ -85,12 +85,12 @@ func (s *Store) CoverageStatus(ctx context.Context, rootID string) (status Statu
 		return status, nil, storeError("read counters", err)
 	}
 	if status.Omitted == 0 {
-		return status, nil, commitTransaction(tx)
+		return status, nil, commitTransaction(ctx, tx)
 	}
 	var cutover uint64
 	err = tx.QueryRowContext(ctx, "SELECT cutover FROM coverage_roots WHERE root=?", rootID).Scan(&cutover)
 	if errors.Is(err, sql.ErrNoRows) {
-		return status, map[string]int64{"unclassified": status.Omitted}, commitTransaction(tx)
+		return status, map[string]int64{"unclassified": status.Omitted}, commitTransaction(ctx, tx)
 	}
 	if err != nil {
 		return status, nil, storeError("read coverage state", err)
@@ -119,5 +119,5 @@ func (s *Store) CoverageStatus(ctx context.Context, rootID string) (status Statu
 	if total != status.Omitted {
 		return status, nil, errors.New("index: omission buckets do not match aggregate count")
 	}
-	return status, omissions, commitTransaction(tx)
+	return status, omissions, commitTransaction(ctx, tx)
 }

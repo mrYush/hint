@@ -33,7 +33,10 @@ An archived implementation does not count as a completed package on develop.
    Verify both reasoning field spellings, confirmed zero usage, empty, missing and interrupted responses, multi-turn tools and retention of nonempty history.
    Keep strict failure for lost required history.
    Triage MCP fixes and the SQLite deadline race from [#168](https://github.com/mrYush/hint/pull/168) separately.
-   Reproduce the [repo map transaction lifecycle issue](https://github.com/mrYush/hint/issues/172) separately from the documentation in #169.
+   [#172](https://github.com/mrYush/hint/issues/172) is isolated from the documentation in #169 on `fix/index-transaction-cancellation`.
+   When `database/sql` rolls back before commit, the index preserves both `sql.ErrTxDone` and the transaction context error.
+   This lets RepoMap return a continuation when a scan exhausts its own time budget while the caller remains active.
+   Regression tests cover automatic rollback on cancellation and deadline, retry on the same key and duplicate commit with a live context.
    Recheck the v0.4.3 repo map tests under concurrent load before attributing failures to a port.
    The roadmap check observed intermittent Git ignore-policy errors (exit 128) and directory-stream fixture failures.
    Their relationship to #172 remains unverified.

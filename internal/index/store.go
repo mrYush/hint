@@ -244,7 +244,7 @@ func (s *Store) initializeSchema(ctx context.Context) (err error) {
 	if _, err = tx.ExecContext(ctx, schema); err != nil {
 		return err
 	}
-	return commitTransaction(tx)
+	return commitTransaction(ctx, tx)
 }
 
 func normalizeOptions(o Options) (Options, error) {
@@ -465,7 +465,7 @@ func (s *Store) PutSource(ctx context.Context, file File, symbols []Symbol) (gen
 		stateCount(file, StateOmitted)-stateCount(old, StateOmitted), file.RootID); err != nil {
 		return 0, storeError("update root counters", err)
 	}
-	return generation, commitTransaction(tx)
+	return generation, commitTransaction(ctx, tx)
 }
 
 func fileCount(file File) int64 {
@@ -488,8 +488,13 @@ func rollbackTransaction(tx *sql.Tx, err *error) {
 	}
 }
 
-func commitTransaction(tx *sql.Tx) error {
+func commitTransaction(ctx context.Context, tx *sql.Tx) error {
 	if err := tx.Commit(); err != nil {
+		// If database/sql won the race to roll back, Commit only reports
+		// ErrTxDone. Keep the deadline visible to callers paging the index.
+		if errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
+			err = errors.Join(err, ctx.Err())
+		}
 		return storeError("commit transaction", err)
 	}
 	return nil
