@@ -202,17 +202,20 @@ type wireUsage struct {
 		CachedTokens int64 `json:"cached_tokens"`
 	} `json:"prompt_tokens_details"`
 	CompletionTokensDetails struct {
-		ReasoningTokens int64 `json:"reasoning_tokens"`
+		ReasoningTokens *int64 `json:"reasoning_tokens"`
 	} `json:"completion_tokens_details"`
 }
 
 func (u *wireUsage) toUsage() *agentapi.Usage {
-	return &agentapi.Usage{
+	usage := &agentapi.Usage{
 		InputTokens:       u.PromptTokens,
 		OutputTokens:      u.CompletionTokens,
 		CachedInputTokens: u.PromptTokensDetails.CachedTokens,
-		ReasoningTokens:   u.CompletionTokensDetails.ReasoningTokens,
 	}
+	if tokens := u.CompletionTokensDetails.ReasoningTokens; tokens != nil {
+		usage.ReasoningTokens = *tokens
+	}
+	return usage
 }
 
 // decoder turns SSE lines into ChatEvents. It is sans-IO: feedLine consumes
@@ -230,9 +233,14 @@ type decoder struct {
 	keepEmptyReasoning bool
 	sawReasoningField  bool
 	emittedReasoning   bool
-	calls              callAccumulator
-	usage              *agentapi.Usage
-	finish             agentapi.FinishReason
+	// Missing usage also decodes to zero in agentapi.Usage. Only an explicit
+	// count can confirm that a provider omitted an empty trace.
+	confirmedZero    bool
+	nonzeroReasoning bool
+	malformed        bool
+	calls            callAccumulator
+	usage            *agentapi.Usage
+	finish           agentapi.FinishReason
 	// done is set by the [DONE] sentinel.
 	done bool
 	// failure is a provider-reported in-stream error; it terminates the
@@ -282,8 +290,9 @@ func (d *decoder) flushRecord() []agentapi.ChatEvent {
 
 	var chunk wireChunk
 	if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
-		// A single malformed frame from a flaky gateway must not kill the
-		// turn; log and keep reading.
+		// Continue for tolerant gateways, but remember possible data loss
+		// when a tool turn requires full replay.
+		d.malformed = true
 		d.logf("skipping unparseable stream chunk: %v", err)
 		return nil
 	}
@@ -294,6 +303,11 @@ func (d *decoder) flushRecord() []agentapi.ChatEvent {
 	}
 	if chunk.Usage != nil {
 		d.usage = chunk.Usage.toUsage()
+		tokens := chunk.Usage.CompletionTokensDetails.ReasoningTokens
+		d.confirmedZero = tokens != nil && *tokens == 0
+		if tokens != nil && *tokens != 0 {
+			d.nonzeroReasoning = true
+		}
 	}
 	// A chunk may carry no choices at all: the usage-only final chunk, or
 	// Azure's prompt-filter annotations. Indexing blindly would panic.
@@ -373,7 +387,18 @@ func (d *decoder) finalizeAfter(delivered bool) ([]agentapi.ChatEvent, *agentapi
 	}
 
 	var events []agentapi.ChatEvent
-	if d.keepEmptyReasoning && d.sawReasoningField && !d.emittedReasoning {
+	replayTools := d.keepEmptyReasoning && len(calls) > 0
+	if replayTools {
+		// Validate before exposing calls to the agent. A truncated turn may
+		// otherwise execute a tool whose result cannot be sent back.
+		if !d.done || d.finish != agentapi.FinishToolCalls || d.malformed {
+			return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "incomplete DeepSeek tool stream for reasoning replay")
+		}
+		if !d.emittedReasoning && (d.nonzeroReasoning || (!d.sawReasoningField && !d.confirmedZero)) {
+			return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "missing reasoning_content for DeepSeek tool call without confirmed zero reasoning usage")
+		}
+	}
+	if !d.emittedReasoning && (replayTools || (d.keepEmptyReasoning && d.sawReasoningField)) {
 		events = append(events, agentapi.ChatEvent{Kind: agentapi.ChatThinkingDelta})
 	}
 	for i := range calls {

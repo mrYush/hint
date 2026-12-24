@@ -640,6 +640,8 @@ such profiles.
 
 For a direct DeepSeek profile (`deepseek.com` or a subdomain), `thinking: enabled` is the default.
 When tools are available, Hint sends the reasoning from earlier assistant messages along with their answers, which consumes context and can increase input cost.
+When a completed tool call omits reasoning, Hint replays an empty string only if the provider reports zero reasoning tokens.
+An explicit empty `reasoning_content` remains valid unless the provider reports nonzero reasoning usage.
 Hint sends the full conversation, including completed turns, even when its estimated size crosses the compaction threshold.
 If the provider rejects that history for context overflow, the turn ends without a summary or retry.
 Hint also preserves the full conversation when a direct DeepSeek profile with thinking enabled is configured only as the fallback.
@@ -847,7 +849,8 @@ sent, the responses, the tools called — to a file under
 run; the path is printed at the start.
 When a new trace opens, timestamped Hint logs older than seven days are removed if they have also gone seven days without modification.
 Cleanup failures are recorded in the new trace and do not prevent logging.
-API keys are masked, but traces contain full prompts, responses, tool calls, and project-file content.
+Hint masks API keys and omits reasoning fields from logged requests and messages.
+Traces still contain prompts, visible responses, tool calls, and project-file content.
 Review the file for sensitive content before attaching it to a problem report.
 
 ```bash

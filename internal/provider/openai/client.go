@@ -147,7 +147,18 @@ func (c *Client) Stream(ctx context.Context, req agentapi.ChatRequest) (<-chan a
 		// Bearer header — some servers reject it.
 		httpReq.Header.Set("Authorization", "Bearer "+c.profile.APIKey)
 	}
-	c.debugf("POST %s model=%s key=%s body=%s", c.url, model, config.Mask(c.profile.APIKey), body)
+	if c.log.Enabled(ctx, slog.LevelDebug) {
+		// The HTTP body is already encoded. Omit private traces from the log
+		// without changing the request or the caller's replay history.
+		for i := range wire.Messages {
+			wire.Messages[i].ReasoningContent = nil
+		}
+		if safe, err := json.Marshal(wire); err != nil {
+			c.debugf("cannot encode debug request: %v", err)
+		} else {
+			c.debugf("POST %s model=%s key=%s body=%s", c.url, model, config.Mask(c.profile.APIKey), safe)
+		}
+	}
 
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
