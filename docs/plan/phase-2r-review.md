@@ -19,7 +19,7 @@ An archived implementation does not count as a completed package on develop.
 
 | Order | Original PR and issue | Decision required |
 |---|---|---|
-| 1 | [#196](https://github.com/mrYush/hint/pull/196) for #192 and [#197](https://github.com/mrYush/hint/pull/197) for #193 | Reproduce strict MCP tool naming and modern health checks separately on v0.4.3 before selecting patch fixes. |
+| 1 | [#196](https://github.com/mrYush/hint/pull/196) for #192 and [#197](https://github.com/mrYush/hint/pull/197) for #193 | The strict fixture rejected dotted names before dispatch on v0.4.3 and develop (`b4e9132`). The [#192 port](phase-2-memory-mcp.md#provider-tool-names) uses `fix/mcp-tool-aliases`. Evaluate #197 separately. |
 | 2 | [#169](https://github.com/mrYush/hint/pull/169) for #140, #170 and #171 | Reconcile the CTR evidence and efficiency definitions with this plan before scoring. |
 | 3 | [#186](https://github.com/mrYush/hint/pull/186) for #179 and [#187](https://github.com/mrYush/hint/pull/187) for #180 | Review command discovery and follow-up queues individually as backlog proposals. |
 | 4 | [#188](https://github.com/mrYush/hint/pull/188) for #181 and [#189](https://github.com/mrYush/hint/pull/189) for #182 | Reconcile connection selection and permission policy with the new core. |
