@@ -174,3 +174,112 @@ func TestToolReplayEvidence(t *testing.T) {
 		t.Fatal("zero usage changed a non-replay stream")
 	}
 }
+
+func TestDeepSeekToolUsageOrder(t *testing.T) {
+	zero := fmt.Sprintf(usageFrame, "0")
+	call := fmt.Sprintf(probeFrame, 1)
+	together := strings.TrimSuffix(call, "}") + "," + strings.TrimPrefix(zero, `data: {"choices":[],`)
+	for _, tc := range []struct {
+		name   string
+		frames []string
+		allow  bool
+	}{
+		{"before", []string{zero, call}, false},
+		{"together", []string{together}, true},
+		{"after", []string{call, zero}, true},
+		{"before_and_after", []string{zero, call, zero}, true},
+		{"contradiction", []string{fmt.Sprintf(usageFrame, "3"), call, zero}, false},
+		{"null_final", []string{zero, call, fmt.Sprintf(usageFrame, "null")}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &decoder{keepEmptyReasoning: true}
+			for _, f := range tc.frames {
+				feedAll(d, f, "")
+			}
+			feedAll(d, "data: [DONE]", "")
+			tail, err := d.finalize(false)
+			if tc.allow {
+				if err != nil || len(tail) != 4 || tail[0].Kind != agentapi.ChatThinkingDelta || tail[1].Kind != agentapi.ChatToolCall {
+					t.Errorf("valid replay rejected: %v", err)
+				}
+			} else if err == nil || len(tail) != 0 {
+				t.Error("unsafe tool turn accepted")
+			}
+		})
+	}
+}
+
+func TestDeepSeekTextReplayAcrossTurns(t *testing.T) {
+	zero := fmt.Sprintf(usageFrame, "0")
+	pos := fmt.Sprintf(usageFrame, "3")
+	for _, tc := range []struct {
+		name, field, before, after, finish string
+		allow                              bool
+	}{
+		{"zero", "", "", zero, "stop", true},
+		{"positive_empty", `,"reasoning_content":""`, "", pos, "stop", false},
+		{"alias_null", `,"reasoning":null`, "", zero, "stop", true},
+		{"unknown", "", "", "", "stop", false},
+		{"interim", "", zero, "", "stop", false},
+		{"explicit", `,"reasoning_content":""`, "", "", "stop", true},
+		{"length", "", "", zero, "length", false},
+		{"end_turn", "", "", zero, "end_turn", true},
+		{"positive_then_zero", `,"reasoning_content":""`, pos, zero, "stop", false},
+		{"unknown_finish", "", "", zero, "unrecognized", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var n atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if n.Add(1) == 1 {
+					fmt.Fprintf(w, "%s\n\n"+`data: {"choices":[{"delta":{"content":"first"%s},"finish_reason":"%s"}]}`+"\n\n%s\n\ndata: [DONE]\n\n", tc.before, tc.field, tc.finish, tc.after)
+					return
+				}
+				var req wireRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+				if len(req.Messages) != 3 || req.Thinking == nil || req.Thinking.Type != "enabled" || len(req.Tools) != 1 {
+					t.Error("lost history, thinking or tools")
+					return
+				}
+				prior := req.Messages[1]
+				if prior.Role != "assistant" || prior.Content == nil || *prior.Content != "first" ||
+					prior.ReasoningContent == nil || *prior.ReasoningContent != "" {
+					t.Error("incorrect replay body")
+				}
+				fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"second","reasoning_content":""},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+			}))
+			defer srv.Close()
+			c := New(testProfile("https://api.deepseek.com"), WithHTTPClient(srv.Client()))
+			c.url = srv.URL
+			a := agent.New(c, agent.WithTools(probeTool{}))
+			var history []agentapi.Message
+			for i, q := range []string{"one", "two"} {
+				history = append(history, agentapi.UserMessage(q))
+				var failure error
+				for ev := range a.RunTurn(t.Context(), history) {
+					if ev.Kind == agentapi.EventMessage {
+						history = append(history, *ev.Message)
+					}
+					if ev.Kind == agentapi.EventError {
+						failure = ev.Err
+					}
+				}
+				if i == 0 {
+					if failure != nil || len(history) != 2 || history[1].Text() != "first" {
+						t.Fatalf("first answer lost: %v", failure)
+					}
+					continue
+				}
+				if tc.allow {
+					if failure != nil || n.Load() != 2 || len(history) != 4 || history[3].Text() != "second" {
+						t.Errorf("follow-up failed: requests=%d error=%v", n.Load(), failure)
+					}
+				} else if agentapi.KindOf(failure) != agentapi.ErrInvalidRequest || n.Load() != 1 {
+					t.Errorf("expected local rejection: requests=%d error=%v", n.Load(), failure)
+				}
+			}
+		})
+	}
+}

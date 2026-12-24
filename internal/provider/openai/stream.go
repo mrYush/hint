@@ -236,6 +236,7 @@ type decoder struct {
 	// Missing usage also decodes to zero in agentapi.Usage. Only an explicit
 	// count can confirm that a provider omitted an empty trace.
 	confirmedZero    bool
+	textStop         bool
 	nonzeroReasoning bool
 	malformed        bool
 	calls            callAccumulator
@@ -301,10 +302,18 @@ func (d *decoder) flushRecord() []agentapi.ChatEvent {
 			"provider reported: %s", chunk.Error.describe())
 		return nil
 	}
+	// Only a count at or after the explicit finish can establish zero.
+	if len(chunk.Choices) > 0 && chunk.Choices[0].FinishReason != "" {
+		raw := chunk.Choices[0].FinishReason
+		d.finish = mapFinishReason(raw)
+		// Unknown finish reasons also map to FinishStop but cannot prove completion.
+		d.textStop = raw == "stop" || raw == "end_turn"
+		d.confirmedZero = false
+	}
 	if chunk.Usage != nil {
 		d.usage = chunk.Usage.toUsage()
 		tokens := chunk.Usage.CompletionTokensDetails.ReasoningTokens
-		d.confirmedZero = tokens != nil && *tokens == 0
+		d.confirmedZero = d.finish != "" && tokens != nil && *tokens == 0
 		if tokens != nil && *tokens != 0 {
 			d.nonzeroReasoning = true
 		}
@@ -333,11 +342,6 @@ func (d *decoder) flushRecord() []agentapi.ChatEvent {
 	}
 	for _, frag := range choice.Delta.ToolCalls {
 		d.calls.add(frag)
-	}
-	if choice.FinishReason != "" {
-		d.finish = mapFinishReason(choice.FinishReason)
-		// Keep reading: the usage chunk arrives after finish_reason and
-		// before [DONE].
 	}
 	return events
 }
@@ -388,17 +392,20 @@ func (d *decoder) finalizeAfter(delivered bool) ([]agentapi.ChatEvent, *agentapi
 
 	var events []agentapi.ChatEvent
 	replayTools := d.keepEmptyReasoning && len(calls) > 0
+	complete := d.done && !d.malformed
+	emptyReplay := d.keepEmptyReasoning && complete && !d.nonzeroReasoning &&
+		(d.sawReasoningField || d.confirmedZero) && (replayTools || d.textStop)
 	if replayTools {
 		// Validate before exposing calls to the agent. A truncated turn may
 		// otherwise execute a tool whose result cannot be sent back.
-		if !d.done || d.finish != agentapi.FinishToolCalls || d.malformed {
+		if !complete || d.finish != agentapi.FinishToolCalls {
 			return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "incomplete DeepSeek tool stream for reasoning replay")
 		}
-		if !d.emittedReasoning && (d.nonzeroReasoning || (!d.sawReasoningField && !d.confirmedZero)) {
+		if !d.emittedReasoning && !emptyReplay {
 			return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "missing reasoning_content for DeepSeek tool call without confirmed zero reasoning usage")
 		}
 	}
-	if !d.emittedReasoning && (replayTools || (d.keepEmptyReasoning && d.sawReasoningField)) {
+	if !d.emittedReasoning && emptyReplay {
 		events = append(events, agentapi.ChatEvent{Kind: agentapi.ChatThinkingDelta})
 	}
 	for i := range calls {

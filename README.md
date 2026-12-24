@@ -640,8 +640,9 @@ such profiles.
 
 For a direct DeepSeek profile (`deepseek.com` or a subdomain), `thinking: enabled` is the default.
 When tools are available, Hint sends the reasoning from earlier assistant messages along with their answers, which consumes context and can increase input cost.
-When a completed tool call omits reasoning, Hint replays an empty string only if the provider reports zero reasoning tokens.
-An explicit empty `reasoning_content` remains valid unless the provider reports nonzero reasoning usage.
+When a completed tool call or text response omits reasoning, Hint replays an empty string only if the provider reports zero reasoning tokens alongside or after the finish reason.
+An explicit empty `reasoning_content` on a complete response remains valid unless the provider reports nonzero reasoning usage.
+If reasoning is missing and cannot be verified, Hint keeps the visible answer but blocks the next request that requires full replay.
 Hint sends the full conversation, including completed turns, even when its estimated size crosses the compaction threshold.
 If the provider rejects that history for context overflow, the turn ends without a summary or retry.
 Hint also preserves the full conversation when a direct DeepSeek profile with thinking enabled is configured only as the fallback.
