@@ -128,6 +128,10 @@ func (c *Client) Stream(ctx context.Context, req agentapi.ChatRequest) (<-chan a
 	if err != nil {
 		return nil, c.attributed(err)
 	}
+	names, err := wire.mapToolNames()
+	if err != nil {
+		return nil, c.attributed(agentapi.WrapError(agentapi.ErrInvalidRequest, err, "map tool names"))
+	}
 	if c.profile.MaxTokensField == config.FieldMaxCompletionTokens {
 		wire.MaxCompletionTokens, wire.MaxTokens = wire.MaxTokens, 0
 	}
@@ -173,7 +177,7 @@ func (c *Client) Stream(ctx context.Context, req agentapi.ChatRequest) (<-chan a
 	c.debugf("response %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
 
 	events := make(chan agentapi.ChatEvent)
-	go c.readStream(ctx, resp, events)
+	go c.readStream(ctx, resp, events, names)
 	return events, nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mrYush/hint/internal/toolname"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
 
@@ -136,5 +137,56 @@ func TestCompactReservesToolCatalogBeforeSplittingTail(t *testing.T) {
 	}
 	if len(result) != 4 || !result[0].Summary || result[1].Text() != "question" || result[3].ToolCallID != "c2" {
 		t.Errorf("compacted tail = %+v, want summary + current question + last complete tool pair", result)
+	}
+}
+
+func TestCharEstimatorCountsProviderAliases(t *testing.T) {
+	e := charEstimator{}
+	name := "demo.search"
+	alias := toolname.ProviderAlias(name)
+	if len(alias) <= len(name) {
+		t.Fatalf("expected longer alias, got %q", alias)
+	}
+	messages := []agentapi.Message{{Role: agentapi.RoleAssistant, ToolCalls: []agentapi.ToolCall{{Name: name, Arguments: json.RawMessage(`{}`)}, {Name: name, Arguments: json.RawMessage(`{}`)}}}}
+	wantMessages := int64((2 * (len(alias) + 2)) / 4)
+	if got := e.Estimate(messages); got != wantMessages {
+		t.Errorf("history cost = %d, want %d", got, wantMessages)
+	}
+	tools := []agentapi.ToolSchema{{Name: name, InputSchema: json.RawMessage(`{}`)}, {Name: "read_file", InputSchema: json.RawMessage(`{}`)}}
+	wireTools := append([]agentapi.ToolSchema(nil), tools...)
+	wireTools[0].Name = alias
+	raw, err := json.Marshal(wireTools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTools := (int64(len(raw)) + 3) / 4
+	if got := e.EstimateTools(tools); got != wantTools {
+		t.Errorf("catalog cost = %d, want %d", got, wantTools)
+	}
+	tools[0].InputSchema = json.RawMessage(`invalid`)
+	wantFallback := (int64(len(alias)+len("invalid")+len("read_file")+len(`{}`)) + 3) / 4
+	if got := e.EstimateTools(tools); got != wantFallback {
+		t.Errorf("malformed catalog cost = %d, want %d", got, wantFallback)
+	}
+}
+
+func TestAliasCostsTriggerProactiveCompaction(t *testing.T) {
+	name := "demo.search"
+	messages := []agentapi.Message{{Role: agentapi.RoleAssistant, ToolCalls: []agentapi.ToolCall{{Name: name, Arguments: json.RawMessage(`{}`)}}}}
+	tools := []agentapi.ToolSchema{{Name: name, InputSchema: json.RawMessage(`{}`)}}
+	e := charEstimator{}
+	a := &Agent{estimator: e}
+	got := a.occupancy(messages, e.EstimateTools(tools), usageBaseline{})
+	originalCatalog, err := json.Marshal(tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withoutAliases := int64((len(name)+2)/4) + (int64(len(originalCatalog))+3)/4
+	if got <= withoutAliases {
+		t.Fatalf("occupancy %d does not exceed unadjusted cost %d", got, withoutAliases)
+	}
+	a.limits = Limits{MaxContextTokens: int(got), CompactThreshold: 1}
+	if !a.overflowing(got) || a.overflowing(withoutAliases) {
+		t.Fatalf("alias cost did not cross compaction threshold: got %d, old %d", got, withoutAliases)
 	}
 }

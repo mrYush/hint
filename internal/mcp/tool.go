@@ -28,8 +28,8 @@ type toolAdapter struct {
 	class       agentapi.ActionClass
 }
 
-// newToolAdapter converts one SDK tool. It rejects a name the provider
-// could not carry and a schema with an unsafe number instead of sending a
+// newToolAdapter converts one SDK tool. It rejects an invalid MCP
+// name and a schema with an unsafe number instead of sending a
 // silently altered tool.
 func newToolAdapter(srv *server, remote *mcp.Tool) (*toolAdapter, error) {
 	if remote == nil {

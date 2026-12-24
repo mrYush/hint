@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 
+	"github.com/mrYush/hint/internal/toolname"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
 
@@ -27,6 +28,9 @@ type ToolEstimator interface {
 // charEstimator is the default Estimator: total UTF-8 byte count of text
 // content and tool-call JSON, divided by 4.
 //
+// Tool names reserve enough bytes for either provider aliases or the original
+// names used by a fallback route.
+//
 // This is not a tokenizer. A real one (tiktoken-style) is per-model, needs
 // its vocabulary shipped or fetched, and the project's "no cgo" rule (see
 // CONTRIBUTING.md) rules out the common C-binding implementations. bytes/4
@@ -42,7 +46,7 @@ func (charEstimator) Estimate(messages []agentapi.Message) int64 {
 			bytes += int64(len(p.Text))
 		}
 		for _, c := range m.ToolCalls {
-			bytes += int64(len(c.Name)) + int64(len(c.Arguments))
+			bytes += int64(toolname.EstimatedBytes(c.Name)) + int64(len(c.Arguments))
 		}
 	}
 	return bytes / 4
@@ -57,13 +61,17 @@ func (charEstimator) EstimateTools(tools []agentapi.ToolSchema) int64 {
 	}
 	data, err := json.Marshal(tools)
 	if err == nil {
-		return (int64(len(data)) + 3) / 4
+		bytes := int64(len(data))
+		for _, tool := range tools {
+			bytes += int64(toolname.EstimatedBytes(tool.Name) - len(tool.Name))
+		}
+		return (bytes + 3) / 4
 	}
 	// A malformed raw schema will be rejected by the provider's validation.
 	// Until then, count its fields rather than silently treating it as free.
 	var bytes int64
 	for _, tool := range tools {
-		bytes += int64(len(tool.Name)) + int64(len(tool.Description)) + int64(len(tool.InputSchema))
+		bytes += int64(toolname.EstimatedBytes(tool.Name)) + int64(len(tool.Description)) + int64(len(tool.InputSchema))
 	}
 	return (bytes + 3) / 4
 }

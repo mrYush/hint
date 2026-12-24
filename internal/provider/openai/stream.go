@@ -39,7 +39,7 @@ const (
 // The wire protocol itself lives in decoder, which is deliberately sans-IO
 // (fed line by line, no HTTP anywhere), so the dialect quirks are testable
 // from string literals.
-func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<- agentapi.ChatEvent) {
+func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<- agentapi.ChatEvent, names map[string]string) {
 	defer close(out)
 	defer func() { _ = resp.Body.Close() }()
 
@@ -148,6 +148,12 @@ func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<-
 		return
 	}
 	for _, ev := range tail {
+		// Names may arrive in fragments. Resolve only fully assembled calls.
+		if ev.Kind == agentapi.ChatToolCall {
+			if name, ok := names[ev.Call.Name]; ok {
+				ev.Call.Name = name
+			}
+		}
 		if ev.Terminal() {
 			terminal(ev)
 			return
