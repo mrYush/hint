@@ -18,23 +18,11 @@ import (
 // bashCall makes the fake model call bash with command on its first
 // request and answer with text afterwards.
 func bashCall(command string) func(int) *agentapi.ToolCall {
-	return bashCallWithRuntime(command, "")
-}
-
-func bashCallWithRuntime(command, runtime string) func(int) *agentapi.ToolCall {
-	args := map[string]string{"command": command}
-	if runtime != "" {
-		args["runtime"] = runtime
-	}
-	raw, err := json.Marshal(args)
-	if err != nil {
-		panic(err)
-	}
 	return func(n int) *agentapi.ToolCall {
 		if n != 1 {
 			return nil
 		}
-		return &agentapi.ToolCall{ID: "call-1", Name: "bash", Arguments: raw}
+		return &agentapi.ToolCall{ID: "call-1", Name: "bash", Arguments: json.RawMessage(`{"command":` + strconv.Quote(command) + `}`)}
 	}
 }
 
@@ -95,7 +83,6 @@ func TestBashRunsWithoutTheKeys(t *testing.T) {
 	}
 	cfg.Overview = as.cfg.Overview
 	as.cfg = cfg
-	as.opts.hostShell = true
 	a, err := assemble(context.Background(), as, sio)
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +116,6 @@ func TestToolOutputWithTheKeyIsRedacted(t *testing.T) {
 		t.Fatal(err)
 	}
 	as.opts.session = sessionNew
-	as.opts.hostShell = true
 	a, err := assemble(context.Background(), as, sio)
 	if err != nil {
 		t.Fatal(err)

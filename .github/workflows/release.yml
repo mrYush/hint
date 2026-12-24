@@ -23,13 +23,7 @@ permissions:
   contents: write
 
 jobs:
-  native:
-    uses: ./.github/workflows/native-shell.yml
-    permissions:
-      contents: read
-
   goreleaser:
-    needs: native
     name: goreleaser
     runs-on: ubuntu-latest
     steps:
@@ -40,22 +34,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: hint-sandbox-*
-          path: .tmp/packages
-      - name: Require this run's tested installers before publishing
-        run: |
-          test -s .tmp/packages/hint-sandbox-darwin/hint-sandbox.pkg
-          for arch in amd64 arm64; do
-            test -s ".tmp/packages/hint-sandbox-windows_$arch/hint-sandbox.msi"
-          done
       - name: Test before publishing
         run: go test ./...
       - uses: goreleaser/goreleaser-action@v6
         with:
           distribution: goreleaser
-          version: v2.19.0
+          version: "~> v2"
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

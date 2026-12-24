@@ -39,10 +39,7 @@ func (t fakeTool) Describe(context.Context, json.RawMessage) (tool.Description, 
 	if t.described != nil {
 		*t.described++
 	}
-	return tool.Description{
-		Scope: t.desc.Scope, OneShot: t.desc.OneShot,
-		Summary: t.desc.Summary, Detail: t.desc.Detail, Path: t.desc.Path,
-	}, nil
+	return tool.Description{Summary: t.desc.Summary, Detail: t.desc.Detail, Path: t.desc.Path}, nil
 }
 
 func reqCall(req agentapi.PermissionRequest) agentapi.ToolCall {

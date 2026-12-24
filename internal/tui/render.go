@@ -8,7 +8,6 @@ import (
 	gstyles "charm.land/glamour/v2/styles"
 	"charm.land/lipgloss/v2"
 
-	"github.com/mrYush/hint/internal/rpc"
 	"github.com/mrYush/hint/internal/shell"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
@@ -39,8 +38,7 @@ type entry struct {
 	// A fork from an entry is "the turns up to this one", which a client
 	// can count; an index into the session's messages it cannot, since
 	// the tools add messages it never sees.
-	turn         int
-	recordedTurn int
+	turn int
 }
 
 // styles are the colors of the shell, chosen once for a dark or a light
@@ -192,7 +190,7 @@ func colorDiff(detail string, sty styles) string {
 // user's questions, the assistant's answers and the tools it called.
 // Tool results and the system prompt are not shown; they were not shown
 // when the conversation happened either.
-func fromHistory(msgs []agentapi.Message, totalTurns int, parent *rpc.Parent) []entry {
+func fromHistory(msgs []agentapi.Message) []entry {
 	var entries []entry
 	turn := 0
 	for _, msg := range msgs {
@@ -212,14 +210,6 @@ func fromHistory(msgs []agentapi.Message, totalTurns int, parent *rpc.Parent) []
 		case agentapi.RoleSystem, agentapi.RoleTool:
 			// Not shown: the prompt is the core's, a tool result was never
 			// shown in full when it happened either.
-		}
-	}
-	if totalTurns >= turn {
-		for i := range entries {
-			absolute := totalTurns - turn + entries[i].turn
-			if entries[i].kind == entryUser && (parent == nil || absolute > parent.Turn) {
-				entries[i].recordedTurn = absolute
-			}
 		}
 	}
 	return entries

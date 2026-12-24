@@ -12,9 +12,9 @@ back to a local [Ollama](https://github.com/ollama/ollama).
 
 - A full-screen interactive session by default (a line REPL with
   `--plain`); a one-shot answer with `-p`, plain text or JSON, for scripts
-- File reads, searches, edits and shell commands with diff previews and configurable permissions. [Run modes](#run-modes)
-- Multiple workspace roots in one session, with explicit indexing controls and an on-demand code map. [Workspace guide](docs/workspaces.md)
-- MCP tools, resources and prompts from configured servers. [MCP configuration](#mcp-servers)
+- Tools the agent uses itself: read, list, glob, grep, edit and write files,
+  run shell commands — every edit shown as a diff and every command
+  confirmed before it runs
 - Automatic context: an overview of the directory (respecting `.gitignore`)
   and your own instructions from a `HINT.md`, global or per project
 - Conversations recorded as sessions you can continue, list, pick up by id
@@ -33,11 +33,6 @@ Every release ships prebuilt binaries for Linux, macOS and Windows on
 amd64 and arm64 (a Raspberry Pi 4/5 runs the `linux_arm64` build) on the
 [Releases page](https://github.com/mrYush/hint/releases). `hint --version`
 tells which build you have.
-
-For isolated shell commands, see [native sandbox installation](packaging/native-sandbox/README.md).
-The macOS and Windows release archives include a separate installer for the helper.
-Install it on the machine that runs the core and check `hint sandbox status`.
-Chat, file tools and explicitly approved host commands can run without the helper.
 
 `hint` uses [ripgrep](https://github.com/BurntSushi/ripgrep) for its `grep`
 and `glob` tools when it is installed and falls back to a pure-Go search
@@ -58,9 +53,8 @@ sudo apt install hint
 
 One `stable` suite serves every release of every apt-based distribution
 on amd64 and arm64: the binary is static and does not depend on the
-distribution's libraries.
-The package also installs `ripgrep` and `bubblewrap`.
-Updates arrive with `sudo apt update && sudo apt upgrade`.
+distribution's libraries. The package depends on `ripgrep`, so apt installs
+it too. Updates arrive with `sudo apt update && sudo apt upgrade`.
 The `Release` file is signed; `hint.gpg` is the public half of the key
 and `signed-by` limits it to this one repository. Pre-releases are not
 published to the repository. A single `.deb` is also attached to each
@@ -205,8 +199,7 @@ note pointing at `-p`.
 `hint` can edit files in the working directory and run shell commands.
 The `bash` tool uses bash (or sh as a fallback) on Linux and macOS, and `cmd.exe /D /S /C` on Windows.
 On Windows, write commands in `cmd.exe` syntax; POSIX shell syntax is not translated.
-Timeouts and cancellation stop the isolated job and its descendants.
-An explicitly authorized Unix host shell can start detached work that outlives its foreground timeout.
+Timeouts and cancellation terminate the command's process tree.
 Windows also terminates remaining background processes when the command finishes, so use a separate terminal for a persistent server.
 
 What it may do without asking is a per-run choice:
@@ -222,25 +215,18 @@ hint --yolo --max-turns 0 -p "..."           # the same, with no cap on tool-cal
 
 `--max-turns` caps how many tool-calling rounds one turn may take.
 The default is 25.
-When the TUI or `hint --plain` reaches the limit, type `/goon` and press Enter to continue the task in the same session.
-Each `/goon` starts a new turn with the previous tool results in context and the same iteration limit.
 `0` removes that cap.
 Hint has no overall wall-clock timeout.
 With `--max-turns 0`, press Ctrl-C to interrupt a running turn or set an external deadline for unattended runs.
 
-Shell commands default to the experimental offline [native sandbox](docs/shell-sandbox.md).
-If isolation is unavailable, the command stops before launch.
-Use `/sandbox once <command>` followed by `/sandbox confirm` for one host command, or `/sandbox host` for the current connection and session.
-Use `/sandbox on` to restore isolation.
-Host commands run with your OS permissions on the machine running the core.
-The confirmation identifies the executor as `native sandbox`, `Docker VM`, `HOST` or `HOST once`.
-The approval mode controls prompting independently of isolation, so `--auto-edit` still asks about commands and `--yolo` keeps the sandbox default.
-
-When offered, `a` remembers a program and subcommand for the current session, workspace root and execution scope.
-For example, approving `go test` in the native sandbox covers `go test ./...` there, but `go build` and the same test in a Docker VM need separate approval.
-One-time host commands never offer or reuse an `always` approval.
-File tools stay within the authorized workspace, and each edit in `--ask` mode requires confirmation.
-Without a terminal on stdin, Hint denies any request that needs an answer.
+Answering `a` to a command remembers its program and subcommand for the
+rest of the run: `go test` covers `go test ./...` but not `go build`, and
+it is offered only for programs with subcommands (`go`, `git`, `npm`,
+`cargo`, `docker`, …); anything else, and every edit, is confirmed each
+time. File tools never leave the working directory in any mode; `bash` is
+not confined, which is why `--auto-edit` keeps asking for it. Without a
+terminal on stdin (a script, `< /dev/null`) anything that needs an answer
+is denied.
 
 ### One core, several shells
 
@@ -296,46 +282,6 @@ commands. The provider profile a session was switched to is recorded, so
 `-c` continues with it. When the conversation outgrows the model's
 context window it is summarized, and the summary is what a later run
 continues from.
-
-### Undo file edits
-
-In the TUI or `hint --plain`, enter `/undo` to preview the latest turn with a retained file checkpoint.
-Use `/undo 3` to select the third user turn of this session.
-Review the per-file changes, then enter `/undo confirm` to apply that preview.
-A new conversation turn invalidates the confirmation.
-
-To restore files to before a message in the TUI, press `Esc` in an empty input, select your message with the arrows, and press `r`.
-The preview combines edits from that turn and every later turn into one diff per file.
-Use ↑/↓ to review files, Space to include or exclude the current file, and PgUp/PgDn to scroll its diff.
-Press `y` to restore the selected files or `Esc` to cancel.
-A manual edit between two recorded edits makes that file a conflict even if the latest edit came from Hint.
-Hint restores each selected file directly to its version before the message, even if several turns edited it.
-You can also undo successive turns on the same file, including after reopening the session.
-A range containing a known expired checkpoint cannot be restored.
-
-Undo covers approved `write_file` and `edit_file` calls in recorded sessions, including explicitly attached roots.
-It restores the contents and permissions from before the first edit in that turn and removes files the turn created.
-It preserves the conversation, Git staging area and changes made before the turn.
-Shell commands, external tools, directory creation and earlier turns inherited by a fork have no file checkpoint.
-A session created with `--no-session` keeps file editing available without saving checkpoints.
-
-After `hint -c` or `hint --session <id>`, the same preview and confirmation work again.
-If a file was replaced, modified or became inaccessible, the report identifies it and skips it.
-After an interruption, preview the same turn or message again to see which files were restored and which still need attention.
-Confirm that new preview to continue with the remaining files.
-In the TUI, wait for the restore report before forking or switching sessions.
-Hint serializes its recorded edits and rechecks file identity, contents and mode immediately before each replacement.
-Recovery uses the journal when a Hint process stops between a file replacement and recording its outcome.
-An unrelated process can still write between the final filesystem check and the rename or removal.
-
-Each session keeps private checkpoints in a sibling `<session>.jsonl.undo` directory under the session store.
-To forget the saved file contents as well as the conversation, delete that directory with its session file.
-Checkpoints expire after seven days without a checkpoint update and are cleaned up on the next capture or undo in that session.
-Limits are 10 MiB per regular file, 128 files per turn and 32 MiB of checkpoint records per session.
-The session budget includes space for recording a restore in progress.
-If Hint reports that an edit was applied but checkpoint finalization needs attention, leave the edit in place and preview its turn to check the recorded state.
-If Hint cannot record the checkpoint before editing, it refuses the file write and reports the reason.
-This includes session storage inside the edited root and special permission bits that Hint cannot safely reproduce.
 
 ### Profiles
 
@@ -468,18 +414,28 @@ hint config show-key vllm            # the one way to see a key again: asks, pri
 hint config show-key vllm --reveal   # in full; terminal only, no RPC method, no tool
 ```
 
-**Tool access to keys.** Shell and search subprocesses receive a filtered environment.
-Hint removes variables referenced by profiles, known key variables and variables whose values match a configured key.
-File tools open paths through `os.Root` within the authorized workspace and deny access to Hint's protected config and session files.
-Project rules under `.hint/rules` remain readable.
-Hint masks known key strings in tool results before they reach the model, transcript or session file.
+**What the agent cannot do.** The `bash` tool and ripgrep behind `glob`
+and `grep` start without the key variables: every `${VAR}` a profile
+refers to, the well-known ones (`APIBAR_KEY`, `APIBAR_TOKEN`,
+`OPENAI_API_KEY`, `HINT_API_KEY`) and any variable whose value equals a
+configured key, so `env` shows none of them. The file tools refuse
+`~/.config/hint`, the session directory and the project's own
+`.hint/config.yaml` even when the working directory contains them (a run
+from your home directory); `.hint/rules` stays readable. Every tool
+result is scrubbed against the configured keys before the model, the
+transcript or the session file sees it, so a key that leaks some other
+way arrives as `***`. The file tools open everything through `os.Root`,
+so a symlink swapped in between the check and the open cannot lead
+outside the working directory either.
 
-Native shell calls default to an experimental offline sandbox with a filtered project copy.
-Allowed edits synchronize in both directions with a delay, and deleting a file in the sandbox leaves the original in place.
-The agent can require isolation for an individual command even when you have authorized host execution for the session.
-Use `/sandbox` to inspect the core or explicitly authorize host execution for one command or the current connection and session.
-A host shell runs with your OS permissions and can access credentials available to your account.
-See [shell isolation](docs/shell-sandbox.md) for platform availability and Docker VM requirements.
+**What stays open, and why.** `bash` is not sandboxed: a command that
+reads a 0600 file you own, or asks the secret store itself
+(`secret-tool lookup`, `security find-generic-password`), works, because
+it runs as you. With the key in the secret store the config file has
+nothing to read; with the file fallback it does, which is what the
+warning says. A model can also transform a value before printing it,
+which defeats scrubbing. Closing those needs a sandbox for `bash`, which
+is its own work package.
 
 ### Models
 
@@ -801,43 +757,41 @@ your convenience.
 The confirmed bugs this list tracked are fixed; the notes below say when.
 Details and the full audit: [`docs/plan/review-2026-09-28-go-practices.md`](docs/plan/review-2026-09-28-go-practices.md).
 
-**Fixed in `v0.4.1`.**
+**Fixed in `fix/config-show-keyring`, pending merge.**
 With `api_key: keyring:<account>`, configuration display could fail before producing output.
 It now displays unresolved references as `keyring:<account> (no key came back)` and masks resolved keys.
 The failure was present since `v0.3.0`; see [#94](https://github.com/mrYush/hint/issues/94).
 
-**Fixed in `v0.4.1`.**
-Errors such as `context_length_exceeded` or numeric `401` inside an HTTP 200 stream now retain their error kind instead of always triggering transient retries.
+**Fixed in `fix/issue-39-provider-hardening`, pending merge.** Errors such as `context_length_exceeded` or numeric `401` inside an HTTP 200 stream now retain their error kind instead of always triggering transient retries.
 Context overflow before output can trigger compaction; after partial output it ends the turn without repeating the answer.
 The stream-stall watchdog also synchronizes timeout state.
 These issues were present since `v0.2.0-alpha`; see [#39](https://github.com/mrYush/hint/issues/39).
 
-**Fixed in `v0.4.1`.**
-An unset or empty reference such as `api_key: ${API_BAR_KE}` now produces a warning naming the variable and field, including when loading fails or `hint config` displays a valid configuration.
+**Fixed in `fix/issue-37-config-diagnostics`, pending merge.** An unset or empty reference such as `api_key: ${API_BAR_KE}` now produces a warning naming the variable and field, including when loading fails or `hint config` displays a valid configuration.
 Errors no longer repeat `loading configuration: config:`.
 Silent expansion and repeated error context were present since `v0.2.0-alpha`.
 See [#37](https://github.com/mrYush/hint/issues/37).
 
-**Fixed in `v0.4.1`.**
-CLI usage errors now exit with status 2, and one-shot, RPC, and serve invocations exit quietly with status 130 for SIGINT or 143 for SIGTERM.
+**Fixed in `fix/issue-38-runtime-hardening`, pending merge.** CLI usage errors now exit with status 2, and one-shot, RPC, and serve invocations exit quietly with status 130 for SIGINT or 143 for SIGTERM.
 `--help` and `--version` work without a home directory.
 Debug traces older than seven days are pruned when they have also gone seven days without modification.
 Duplicate flag errors, undifferentiated exit codes, and unbounded debug trace retention were present since `v0.2.0-alpha`.
 See [#38](https://github.com/mrYush/hint/issues/38).
 
-**Fixed in `v0.4.1`.**
-Windows shell quoting and cancellation were broken in `v0.4.0`: a command with quotes, such as `go test -run "TestX"`, could be misquoted, and canceling a command could leave its child processes running.
+**Fixed on `develop`, not in a release yet.** Windows shell quoting and cancellation were broken in `v0.4.0`: a command with quotes, such as `go test -run "TestX"`, could be misquoted, and canceling a command could leave its child processes running.
 `bash` now passes the command line to `cmd.exe /D /S /C` itself and supervises the process tree with a Job Object, and CI runs the Windows shell and process-tree tests.
 Present since `v0.2.0-alpha`.
 
-**Fixed in `v0.4.1`.**
-A session file could become unreadable when `hint` was interrupted at the exact end of a write.
-The reader accepted a complete record without its newline, and the next append glued two records together so the following `hint -c` failed.
-Opening a session now drops an unterminated tail and locks the file so a second run cannot append to it.
-Present since `v0.2.0-alpha`.
+**Fixed on `develop`, not in a release yet.** A session file could become
+unreadable when `hint` was interrupted at the exact end of a write: a
+complete record without its newline was accepted, and the next append glued
+a record onto the same line, so the following `hint -c` failed to open the
+file. A record now counts only when its newline is there, and opening the
+file drops an unterminated tail. The open session is also locked, so a
+second run on it fails with a message instead of appending to it. Present
+since `v0.2.0-alpha`.
 
-**Fixed in `v0.4.1`.**
-`write_file` on a file `hint` cannot read showed the overwrite prompt as "too large to diff" instead of the read error.
+**Fixed on `develop`, not in a release yet.** `write_file` on a file `hint` cannot read showed the overwrite prompt as "too large to diff" instead of the read error.
 Present since `v0.2.0-alpha`.
 
 **Fixed in `v0.4.0`.** `grep` on a single file with more than 200 matches returned the walk's internal stop sentinel (`hay.txt: skip everything and stop the walk`) as a tool error instead of the first 200 matches.
@@ -868,13 +822,22 @@ short `error` and a longer `message` — the NestJS shape
 the `error` field alone. Present since `v0.3.0`. The message now comes
 first, with the error as a suffix when the two differ.
 
-**Current limitations**
+**Limits of this release.** Three things are known and accepted for
+`v0.3.2` (unchanged from `v0.3.1`), not bugs to be fixed in a patch:
 
-- Explicitly authorized host commands run with the core user's permissions. [Shell and key access](#api-keys-and-what-the-agent-can-see)
-- Automatic background code indexing stays paused pending Pi 4 resource and model measurements. [Workspace indexing](docs/workspaces.md)
-- You can resume a saved session today. Per-turn file restoration and opt-in recall across separate sessions are tracked in [#141](https://github.com/mrYush/hint/issues/141) and [#143](https://github.com/mrYush/hint/issues/143).
-- Input completion defaults to off because each request sends the current draft and the previous question to the provider, and the [quality and cost evaluation](docs/plan/phase-1-core-service-tui.md#completion-quality-and-cost-evaluation) remains open.
-- The WP1.7 secret-store verification covered Linux. Manual verification of macOS Keychain and Windows Credential Manager was outstanding at the v0.3.2 release. [Key storage and file fallback](#api-keys-and-what-the-agent-can-see)
+- `bash` is not sandboxed. The file tools refuse hint's own config and
+  session files, and every tool result is scrubbed against the configured
+  keys, but an approved shell command runs as you and can read those
+  files. A sandbox for `bash` is a later work package (see [API
+  keys](#api-keys-and-what-the-agent-can-see)).
+- Input completion stays off by default (`completion.mode: off`). Every
+  request sends the text typed so far and the last question of the
+  conversation to the provider. Whether any other mode may become the
+  default waits on the quality evaluation, which did not gate this release.
+- The OS secret store behind `api_key: keyring:<profile>` is exercised on
+  Linux. On macOS and Windows the same call goes to the Keychain and the
+  Credential Manager, and those two paths are unverified for this release.
+  `secrets.store: file` does not need a store.
 
 ### Debug mode
 

@@ -69,8 +69,7 @@ Linux and macOS have local resource samplers; unsupported Windows background tel
 Indexing does not emit unsolicited progress messages; `/repos index` reports its effective state and reason.
 
 The experimental resource envelope is a configuration for evaluation, not a measured performance guarantee.
-The manual workspace smoke ran on v0.4.0 release candidates. [Acceptance record](plan/evidence/v0.4.0-preflight-20261107/README.md#release-disposition-and-remaining-work)
-Automatic indexing still awaits paired Pi 4 resource and 8k/32k model measurements and owner approval. [Evaluation protocol](plan/repo-map-evaluation.md)
+The user's manual smoke, Pi 4/local-model measurements and 8k/32k usefulness evaluation remain pending in the [v0.4.0 release gate #95](https://github.com/mrYush/hint/issues/95), under the [manual methodology](plan/repo-map-evaluation.md).
 An automatically paused run is not an indexing-on benchmark.
 
 The catalog is local, outside source roots, under the operating system's user cache directory at `hint/index/code-v2.sqlite`.
@@ -119,8 +118,7 @@ Existing primary-root instruction behavior remains in effect.
 
 The file tools accept `repo`; file reads/writes/edits can also use a scoped `entry_id` instead of a path.
 Every use rechecks authority, nested boundaries and configured exclusions, and existing write/execute permission rules still apply.
-Shell commands use the selected root through the core-owned [shell execution policy](shell-sandbox.md).
-The offline shell synchronizes ordinary files with a private copy and never propagates deletions back to the original.
+Shell commands run with the selected working directory under the existing execute policy; they are not an operating-system filesystem sandbox.
 
 Map pages contain a retained generation, scope, coverage, source versions and freshness.
 `content_checked` records a complete current-request reread/hash observation; `observed` records older extraction evidence that passed current mandatory access/stat checks.
@@ -130,6 +128,6 @@ A complete query exhausts the retained generation and releases its reservation, 
 A missing or replaced attached root returns `root_unavailable`; a missing file in an available root returns `scope_not_found`.
 Definitive root loss invalidates retained cursors; transient I/O errors allow retrying the same cursor.
 Integrations configuring tool output below 1024 bytes omit `repo_map` from the catalog and explain the limit in `repo_list` diagnostics/description.
-The [contract](../internal/repomap/README.md) specifies exact output limits and error/freshness semantics.
+The [contract](plan/repo-map-contract.md) specifies exact output limits and error/freshness semantics.
 
-Document search, document extractors, durable notes, embeddings and reference-graph ranking remain in the backlog without an assigned release. [Phase 2 and 2R decisions](plan/phase-2r-review.md#phase-2-and-2r-decisions)
+Document full-text search, PDF/DOCX/OCR modules, durable navigation notes, embeddings and reference-graph ranking remain later v0.4 work; this implementation does not claim those capabilities.

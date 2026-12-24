@@ -16,7 +16,6 @@ import (
 	"github.com/mrYush/hint/internal/agent"
 	"github.com/mrYush/hint/internal/config"
 	"github.com/mrYush/hint/internal/debuglog"
-	"github.com/mrYush/hint/internal/fileundo"
 	"github.com/mrYush/hint/internal/index"
 	"github.com/mrYush/hint/internal/mcp"
 	"github.com/mrYush/hint/internal/permission"
@@ -218,7 +217,7 @@ func newRPCEngine(ctx context.Context, opts options, notices io.Writer) (*rpcEng
 // config file the loader reads, under its current or legacy name and
 // whether it exists yet, the global config directory, and the sessions.
 func deniedPaths(home, cwd string, lookupEnv func(string) (string, bool), sessions string) []string {
-	return append(config.Paths(home, cwd, lookupEnv), config.GlobalDir(home, lookupEnv), sessions, rpc.RuntimeDir(home, lookupEnv), debuglog.DefaultDir(home, lookupEnv))
+	return append(config.Paths(home, cwd, lookupEnv), config.GlobalDir(home, lookupEnv), sessions)
 }
 
 // newEngine builds the stack for as: the working-directory root, the
@@ -580,9 +579,6 @@ func (e *rpcEngine) newSession(sess *session.Session, id string) *rpcSession {
 		notices:   e.notices,
 		trace:     e.trace,
 	}
-	if sess != nil {
-		live.undo = fileundo.New(e.store, sess.Path(), live.workspace)
-	}
 	live.restoreWorkspace()
 	pre.lookup = live.lookupSessionTool
 	// The default profile as the configuration stands now; the engine's
@@ -610,11 +606,6 @@ func (e *rpcEngine) newSession(sess *session.Session, id string) *rpcSession {
 // rpcSession is one open conversation. The server does not call RunTurn
 // twice at once.
 type rpcSession struct {
-	undo             *fileundo.Store
-	undoPlan         fileundo.Plan
-	rangePlan        fileundo.RangePlan
-	historyMu        sync.RWMutex
-	undoToken        string
 	workspace        *workspace.Session
 	repoInstructions repoInstructions
 	reposMu          sync.Mutex
@@ -660,33 +651,9 @@ type rpcSession struct {
 	closeErr   error
 }
 
-func (s *rpcSession) ID() string         { return s.id }
-func (s *rpcSession) Created() time.Time { return s.created }
-func (s *rpcSession) Messages() []agentapi.Message {
-	messages, _ := s.RecordedHistory()
-	return messages
-}
-
-// RecordedHistory snapshots visible messages and their absolute turn count together.
-func (s *rpcSession) RecordedHistory() ([]agentapi.Message, int) {
-	s.historyMu.RLock()
-	defer s.historyMu.RUnlock()
-	return s.rec.Messages(), s.recordedTurn()
-}
-
-// RecordedTurn identifies the latest user prompt in the on-disk session.
-func (s *rpcSession) RecordedTurn() int {
-	s.historyMu.RLock()
-	defer s.historyMu.RUnlock()
-	return s.recordedTurn()
-}
-
-func (s *rpcSession) recordedTurn() int {
-	if s.file == nil || s.rec.Err() != nil {
-		return 0
-	}
-	return s.file.UserTurns()
-}
+func (s *rpcSession) ID() string                   { return s.id }
+func (s *rpcSession) Created() time.Time           { return s.created }
+func (s *rpcSession) Messages() []agentapi.Message { return s.rec.Messages() }
 
 func (s *rpcSession) Warnings() []string {
 	var out []string
@@ -724,7 +691,6 @@ func (s *rpcSession) RunTurn(ctx context.Context, text string, ask permission.Pr
 		s.eng.indexModeMu.RUnlock()
 		return nil, fmt.Errorf("begin workspace turn: %w", err)
 	}
-	s.undoToken = ""
 	releaseWorkspace := release
 	release = func() {
 		releaseWorkspace()
@@ -740,16 +706,13 @@ func (s *rpcSession) RunTurn(ctx context.Context, text string, ask permission.Pr
 	}
 	s.applyMCP(ctx)
 	user := agentapi.UserMessage(text)
-	s.historyMu.Lock()
-	err = s.rec.Append(user)
-	s.historyMu.Unlock()
-	if err != nil {
+	if err := s.rec.Append(user); err != nil {
 		release()
 		s.slot.set(nil)
 		return nil, err
 	}
 	s.repoTurns++
-	history := append(append([]agentapi.Message{}, s.pre.initial()...), s.Messages()...)
+	history := append(append([]agentapi.Message{}, s.pre.initial()...), s.rec.Messages()...)
 	s.agMu.Lock()
 	ag := s.ag
 	s.agMu.Unlock()
@@ -763,9 +726,7 @@ func (s *rpcSession) RunTurn(ctx context.Context, text string, ask permission.Pr
 		defer release()
 		defer s.slot.set(nil)
 		for ev := range out {
-			s.historyMu.Lock()
 			s.rec.Observe(ev)
-			s.historyMu.Unlock()
 			s.traceEvent(ev)
 			ch <- ev
 		}
@@ -927,8 +888,6 @@ func toolRegistry(root tool.Root, pc *project.Context, secrets func() []string, 
 	return tool.NewRegistry(tools...)
 }
 
-const outcomeVerificationPrompt = "For a task that changes code, creates an artifact, or optimizes a measurable result, check the actual final artifact or running state against every explicit requirement in the user's request before claiming completion. Use an independently derived check where feasible. After the last relevant change, repair any discrepancy and check again. Report any requirement left unverified."
-
 // systemPrompt assembles the run's system message: the product identity and
 // the assistant's standing orders, then the project context — where it is,
 // what it looks like, and what the project's own instruction files say. The
@@ -955,8 +914,7 @@ func systemPrompt(pc *project.Context, instructions []project.Instruction, pendi
 		"and tells which file and line an instruction comes from. " +
 		"You can change the project with edit_file (preferred for targeted changes) and write_file, " +
 		"and run commands with bash; the user is shown each edit as a diff and each command " +
-		"before it runs and may decline it. A declined action must not be retried unchanged.\n\n" +
-		outcomeVerificationPrompt + "\n\n")
+		"before it runs and may decline it. A declined action must not be retried unchanged.\n\n")
 
 	fmt.Fprintf(&b, "Working directory: %s\n", pc.Dir)
 	switch pc.GitRoot {

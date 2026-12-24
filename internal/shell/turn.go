@@ -22,12 +22,6 @@ import (
 // ErrInterrupted is the outcome of a turn cancelled by the user.
 var ErrInterrupted = errors.New("interrupted")
 
-// ContinuePrompt is the user message submitted by /goon after an iteration limit.
-const ContinuePrompt = "Continue the current task from where you stopped."
-
-// ContinueHint tells the user how to grant another turn.
-const ContinueHint = "Type /goon to continue with the same iteration limit."
-
 // cancelWait bounds the turn.cancel sent after the run's own context has
 // ended: that context is gone, and the server may already be too.
 const cancelWait = 5 * time.Second
@@ -48,7 +42,8 @@ type Sink interface {
 	ToolStart(call agentapi.ToolCall)
 	// ToolEnd carries a tool's result, error or not.
 	ToolEnd(result agentapi.ToolResult)
-	// Notice reports tool warnings and turn status to the user.
+	// Notice is a one-line remark about the turn itself: a compaction, a
+	// truncated answer.
 	Notice(line string)
 	// Permission puts a question to the user and returns the decision.
 	// ctx ends when the turn is cancelled; a Sink then returns whatever it
@@ -58,7 +53,6 @@ type Sink interface {
 
 // Result is what one turn produced, in the shape the outputs print.
 type Result struct {
-	RecordedTurn int
 	// Answer is every text fragment the model wrote this turn, joined:
 	// what a streaming output already showed, what a JSON output reports.
 	Answer string
@@ -106,7 +100,7 @@ func RunTurn(ctx context.Context, cl *rpc.Client, sessionID, text string, sink S
 		}
 	}()
 
-	res := Result{RecordedTurn: t.RecordedTurn}
+	var res Result
 	var answer strings.Builder
 	// lastErr remembers the most recent EventError. Per the contract,
 	// EventError does not necessarily end the turn — a non-terminal
@@ -144,9 +138,6 @@ func RunTurn(ctx context.Context, cl *rpc.Client, sessionID, text string, sink S
 			sink.ToolStart(*ev.Call)
 		case agentapi.EventToolEnd:
 			sink.ToolEnd(*ev.Result)
-			if ev.Result.Notice != "" {
-				sink.Notice(ev.Result.Notice)
-			}
 		case agentapi.EventCompaction:
 			sink.Notice(fmt.Sprintf("compacted %d messages into a summary", ev.Compaction.MessagesReplaced))
 		case agentapi.EventUsage:

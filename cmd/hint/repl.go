@@ -8,20 +8,17 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 
 	"github.com/mrYush/hint/internal/console"
 	"github.com/mrYush/hint/internal/rpc"
 	"github.com/mrYush/hint/internal/shell"
-	"github.com/mrYush/hint/pkg/agentapi"
 )
 
 // replHelp is what /help prints.
 const replHelp = `Commands:
   /help                    show this help
-  /goon                    continue the task after the iteration limit
   /repos                   list roots; add/remove/tree/clone/next; index controls process-wide indexing
-  /sandbox                 inspect shell isolation; host | on | once <exact command> | confirm
-  /undo [turn]             preview file edits to undo; confirm with the displayed command
   /new                     start a fresh session; the current one stays
   /profile                 list the provider profiles; the one in use is marked
   /profile <name> [model]  answer with that profile (and model) from now on
@@ -47,17 +44,12 @@ func interrupts() <-chan os.Signal {
 // the permission grants of the run all survive it.
 func (a *app) repl(ctx context.Context, sigs <-chan os.Signal) error {
 	fmt.Fprintln(a.io.err, "hint: interactive session; /help for commands, Ctrl-D or /exit to quit")
-	var limitedSession string
 	for {
 		if ctx.Err() != nil {
 			return nil //nolint:nilerr // a finished context ends the session normally, not as a failure
 		}
 		drain(sigs)
-		if a.hostShell {
-			fmt.Fprint(a.io.err, "\nHOST> ")
-		} else {
-			fmt.Fprint(a.io.err, "\n> ")
-		}
+		fmt.Fprint(a.io.err, "\n> ")
 		line, err := readLine(ctx, a.lines, sigs)
 		switch {
 		case errors.Is(err, errPromptInterrupted):
@@ -81,16 +73,6 @@ func (a *app) repl(ctx context.Context, sigs <-chan os.Signal) error {
 				continue
 			}
 			switch cmd := fields[0]; cmd {
-			case "/goon":
-				if len(fields) != 1 {
-					fmt.Fprintln(a.io.err, "hint: /goon takes no argument")
-					continue
-				}
-				if limitedSession != a.sessionID || limitedSession == "" {
-					fmt.Fprintln(a.io.err, "hint: /goon is not available right now")
-					continue
-				}
-				line = shell.ContinuePrompt
 			case "/exit", "/quit":
 				return nil
 			case "/help":
@@ -102,31 +84,6 @@ func (a *app) repl(ctx context.Context, sigs <-chan os.Signal) error {
 					continue
 				}
 				a.newSession(ctx)
-				continue
-			case "/sandbox":
-				status, err := shell.Sandbox(ctx, a.client, a.sessionID, line, a.shellToken)
-				a.shellToken = status.Token
-				if err != nil {
-					fmt.Fprintln(a.io.err, "hint:", err)
-				} else {
-					a.hostShell = status.Host
-					fmt.Fprintln(a.io.err, status.Text)
-				}
-				continue
-			case "/undo":
-				opCtx, stop := interruptibleOperation(ctx, sigs)
-				confirming := len(fields) == 2 && fields[1] == "confirm" && a.undoToken != ""
-				report, err := shell.Undo(opCtx, a.client, a.sessionID, fields[1:], a.undoToken)
-				stop()
-				a.undoToken = report.Confirmation
-				if err != nil {
-					fmt.Fprintln(a.io.err, "hint:", err)
-					if confirming {
-						fmt.Fprintln(a.io.err, "Preview the same turn again to see which files still need attention.")
-					}
-				} else {
-					fmt.Fprintln(a.io.err, report.Text)
-				}
 				continue
 			case "/repos":
 				a.reposCommand(ctx, sigs, fields[1:])
@@ -159,11 +116,16 @@ func (a *app) repl(ctx context.Context, sigs <-chan os.Signal) error {
 			}
 		}
 
-		a.undoToken = ""
-		turnCtx, stop := interruptibleOperation(ctx, sigs)
+		turnCtx, cancel := context.WithCancel(ctx)
+		go func() {
+			select {
+			case <-sigs:
+				cancel()
+			case <-turnCtx.Done():
+			}
+		}()
 		res, err := a.turn(turnCtx, line, a.io.out)
-		stop()
-		limitedSession = ""
+		cancel()
 		if res.Answer != "" {
 			fmt.Fprintln(a.io.out)
 		} else if errors.Is(err, shell.ErrInterrupted) {
@@ -172,10 +134,6 @@ func (a *app) repl(ctx context.Context, sigs <-chan os.Signal) error {
 		}
 		if err != nil {
 			fmt.Fprintln(a.io.err, "hint:", shell.Explain(err))
-			if agentapi.KindOf(err) == agentapi.ErrTurnLimit {
-				limitedSession = a.sessionID
-				fmt.Fprintln(a.io.err, shell.ContinueHint)
-			}
 			if help := a.authHelp(err); help != "" {
 				a.offerSetup(ctx, help)
 			}
@@ -193,9 +151,6 @@ func (a *app) newSession(ctx context.Context) {
 		return
 	}
 	a.sessionID = view.ID
-	a.shellToken = ""
-	a.hostShell = false
-	a.undoToken = ""
 	a.history = nil
 	a.profile = rpc.ProfileRef{Profile: view.Profile, Model: view.Model}
 	fmt.Fprintf(a.io.err, "hint: left session %s; this is session %s\n", left, view.ID)
@@ -281,21 +236,20 @@ var errPromptInterrupted = errors.New("interrupted at the prompt")
 // the terminal, which flushes its input on Ctrl-C.
 func readLine(ctx context.Context, lines *console.LineReader, sigs <-chan os.Signal) (string, error) {
 	readCtx, cancel := context.WithCancel(ctx)
-	// Relinquish the signal channel before the operation on the next line starts.
-	stopped := make(chan bool, 1)
+	defer cancel()
+	var interrupted atomic.Bool
+	done := make(chan struct{})
+	defer close(done)
 	go func() {
 		select {
 		case <-sigs:
+			interrupted.Store(true)
 			cancel()
-			stopped <- true
-		case <-readCtx.Done():
-			stopped <- false
+		case <-done:
 		}
 	}()
 	line, err := lines.ReadLine(readCtx)
-	cancel()
-	interrupted := <-stopped
-	if err != nil && interrupted {
+	if err != nil && interrupted.Load() {
 		return "", errPromptInterrupted
 	}
 	return line, err
@@ -315,8 +269,17 @@ func drain(sigs <-chan os.Signal) {
 }
 
 func (a *app) reposCommand(ctx context.Context, sigs <-chan os.Signal, args []string) {
-	ctx, stop := interruptibleOperation(ctx, sigs)
-	defer stop()
+	ctx, cancel := context.WithCancel(ctx)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		select {
+		case <-sigs:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	defer func() { cancel(); <-stopped; drain(sigs) }()
 	req, err := shell.ParseRepos(a.sessionID, args)
 	if err != nil {
 		fmt.Fprintln(a.io.err, "hint:", err)
@@ -328,18 +291,4 @@ func (a *app) reposCommand(ctx context.Context, sigs <-chan os.Signal, args []st
 		return
 	}
 	fmt.Fprintln(a.io.err, result.Text)
-}
-
-func interruptibleOperation(ctx context.Context, sigs <-chan os.Signal) (context.Context, func()) {
-	ctx, cancel := context.WithCancel(ctx)
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		select {
-		case <-sigs:
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
-	return ctx, func() { cancel(); <-stopped; drain(sigs) }
 }

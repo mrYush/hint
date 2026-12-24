@@ -1,10 +1,7 @@
 # Phase 1 — Core as a service + TUI
 
 > Status: Released v0.3.0 · Estimate: 4–6 weeks (part-time)
-> Phase 1 followed v0.2.0 and shipped independently of the WP0.14 install indexes delivered in v0.3.1.
-
-Current behavior is documented in the [CLI guide](../../README.md) and [RPC reference](../rpc.md).
-The [completion quality and cost evaluation](#completion-quality-and-cost-evaluation) remains open.
+> Depends on: Phase 0 (`v0.2.0` shipped) · Does not wait on: WP0.14 (install indexes; that track runs in parallel)
 
 ## Goal
 
@@ -341,8 +338,8 @@ Decisions (2026-10-19):
   This is why the refactor is right rather than belt-and-braces: the lexical check is advisory, the kernel's resolution is the enforcement.
 
 Limits to state, not to hide: a process running as the same user can ask the secret store itself (`secret-tool lookup`, `security find-generic-password`), and a determined model can transform a value before printing it, which defeats redaction.
-[WP2.14](phase-2-memory-mcp.md#wp214--shell-sandbox) tracks OS-level confinement for shell commands and Docker workloads.
-An explicitly authorized host shell can access the user's file-backed configuration.
+Closing that needs a sandbox for `bash` (bubblewrap or Landlock on Linux, `sandbox-exec` on macOS), which is its own work package; this one removes every accidental path and the easy deliberate ones.
+With the file fallback (`secrets.store: file`, or `auto` without a store) `cat ~/.config/hint/config.yaml` still works through `bash`, and the save message says so.
 
 ## Acceptance criteria
 

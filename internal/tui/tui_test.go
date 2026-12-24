@@ -15,7 +15,6 @@ import (
 
 	"github.com/mrYush/hint/internal/permission"
 	"github.com/mrYush/hint/internal/rpc"
-	"github.com/mrYush/hint/internal/shell"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
 
@@ -43,12 +42,10 @@ type script func(ctx context.Context, text string, ask permission.Prompter, out 
 // session map and echoScript. infos is what List reports; a test sets it
 // before opening the picker. mu guards sessions and every session's msgs.
 type fakeEngine struct {
-	allowHostShell bool
-	mu             sync.Mutex
-	sessions       map[string]*fakeSession
-	script         script
-	undo           func(context.Context, rpc.UndoRequest) (rpc.UndoResult, error)
-	infos          []rpc.Info
+	mu       sync.Mutex
+	sessions map[string]*fakeSession
+	script   script
+	infos    []rpc.Info
 	// profiles is what profile.list answers; every name in it is one
 	// SetProfile accepts, unless the row says it is not usable.
 	profiles []rpc.ProfileInfo
@@ -326,7 +323,7 @@ func newHarness(t *testing.T, eng *fakeEngine, opts Options) *harness {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	shellConn, core := net.Pipe()
-	srv := &rpc.Server{Engine: eng, Version: testVersion, AllowHostShell: eng.allowHostShell}
+	srv := &rpc.Server{Engine: eng, Version: testVersion}
 	go func() { _ = srv.ServeConn(ctx, core) }()
 	cl, err := rpc.Dial(ctx, shellConn, "")
 	if err != nil {
@@ -995,42 +992,6 @@ func TestMouseModeCopiesTheBlockUnderTheClick(t *testing.T) {
 	}
 }
 
-func TestGoOnAfterTurnLimit(t *testing.T) {
-	t.Parallel()
-	eng := &fakeEngine{script: func(_ context.Context, text string, _ permission.Prompter, out chan<- agentapi.Event) {
-		if text == "new question" {
-			out <- agentapi.Event{Kind: agentapi.EventTurnEnd, FinishReason: agentapi.FinishStop}
-			return
-		}
-		out <- agentapi.Event{Kind: agentapi.EventError, Err: agentapi.NewError(agentapi.ErrTurnLimit, "reached the iteration limit")}
-		out <- agentapi.Event{Kind: agentapi.EventTurnEnd, FinishReason: agentapi.FinishError}
-	}}
-	h := newHarness(t, eng, Options{})
-	h.submit("original request")
-	h.pump(until[turnDoneMsg])
-	if !strings.Contains(h.view(), shell.ContinueHint) {
-		t.Fatalf("missing continuation hint: %s", h.view())
-	}
-	h.submit("/goon extra")
-	if h.m.busy || h.m.status != "/goon takes no argument" {
-		t.Fatalf("invalid /goon: %s", h.m.status)
-	}
-	h.submit("/goon")
-	h.pump(until[turnDoneMsg])
-	if text, ok := h.m.lastOf(entryUser); !ok || text != shell.ContinuePrompt {
-		t.Fatalf("continued with %q", text)
-	}
-	if got := h.m.complete("/goo"); len(got) != 1 || got[0] != "/goon" {
-		t.Fatalf("second limit offers %v", got)
-	}
-	h.submit("new question")
-	h.pump(until[turnDoneMsg])
-	h.submit("/goon")
-	if h.m.busy || h.m.status != "/goon is not available right now" {
-		t.Fatalf("/goon after normal completion: %s", h.m.status)
-	}
-}
-
 func TestFailedTurnExplainsAuth(t *testing.T) {
 	t.Parallel()
 	eng := &fakeEngine{script: func(_ context.Context, _ string, _ permission.Prompter, out chan<- agentapi.Event) {
@@ -1451,51 +1412,5 @@ func TestOneLetterKeysInAnyLayout(t *testing.T) {
 	b.typeText("привет")
 	if b.m.ta.Value() != "привет" {
 		t.Errorf("the input got %q", b.m.ta.Value())
-	}
-}
-
-func (*fakeSession) ShellRoot(string) (string, string, func() error, error) {
-	return "", "", nil, errors.New("no workspace")
-}
-
-func (*fakeSession) ShellBackend() string { return "sandbox" }
-
-func TestPickerRequestsHostForFirstSessionOnly(t *testing.T) {
-	for _, allowed := range []bool{false, true} {
-		t.Run(fmt.Sprintf("allowed=%v", allowed), func(t *testing.T) {
-			eng := &fakeEngine{allowHostShell: allowed}
-			h := newHarness(t, eng, Options{PickSession: true, HostShell: true})
-			eng.add(&fakeSession{id: "previous", eng: eng})
-			eng.infos = []rpc.Info{{ID: "previous"}}
-			h.run(h.m.Init())
-			if h.m.hostShell {
-				t.Fatal("host displayed before a session was selected")
-			}
-			cmd := h.press("enter")
-			if cmd == nil {
-				t.Fatal("picker did not request the selected session")
-			}
-			host := h.update(cmd())
-			if !h.m.busy || h.m.hostShell || host == nil {
-				t.Fatal("must wait for the core to confirm host execution")
-			}
-			h.run(host)
-			if h.m.busy || h.m.hostShell != allowed || h.m.sessionID != "previous" {
-				t.Fatalf("selected=%q host=%v status=%q", h.m.sessionID, h.m.hostShell, h.m.status)
-			}
-			if !allowed && !strings.Contains(h.m.status, "host execution disabled") {
-				t.Fatalf("missing denial: %q", h.m.status)
-			}
-			h.m, cmd = h.m.attach("missing")
-			h.run(cmd)
-			status, err := h.m.cl.Sandbox(t.Context(), rpc.SandboxRequest{SessionID: "previous", Action: "status"})
-			if err != nil || h.m.sessionID != "previous" || h.m.hostShell != allowed || status.Host != h.m.hostShell {
-				t.Fatalf("failed attach changed session or executor: session=%q host=%v status=%+v err=%v", h.m.sessionID, h.m.hostShell, status, err)
-			}
-			h.run(h.submit("/new"))
-			if h.m.busy || h.m.hostShell || h.m.sessionID == "previous" {
-				t.Fatal("host request followed the user to another session")
-			}
-		})
 	}
 }

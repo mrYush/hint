@@ -59,8 +59,6 @@ func testEngineServer(t *testing.T, as assembly) (*rpcEngine, *rpc.Client, func(
 	cl, err := rpc.Dial(ctx, shell, "")
 	if err != nil {
 		cancel()
-		srv.Close()
-		eng.closeMCP()
 		t.Fatal(err)
 	}
 	var once sync.Once
@@ -69,7 +67,6 @@ func testEngineServer(t *testing.T, as assembly) (*rpcEngine, *rpc.Client, func(
 			_ = cl.Close()
 			srv.Close()
 			cancel()
-			eng.closeMCP()
 		})
 	}
 	t.Cleanup(stop)

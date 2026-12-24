@@ -123,20 +123,6 @@ func TestAllowList_ExecutePrefix(t *testing.T) {
 	}
 }
 
-func TestAllowList_OneShotNeverStoresOrUsesGrants(t *testing.T) {
-	t.Parallel()
-	regular := execReq("go test ./...")
-	once := regular
-	once.OneShot = true
-	// Even a client that sends an unoffered "always" can only approve this call.
-	if asks, ask := grantThenReview(t, once, regular); !asks || ask.Request.Always != "" {
-		t.Fatalf("one-shot prompt offered %q, asks again = %v", ask.Request.Always, asks)
-	}
-	if asks, _ := grantThenReview(t, regular, once); !asks {
-		t.Fatal("an existing grant skipped a one-shot confirmation")
-	}
-}
-
 func TestAllowList_WriteIsNeverRemembered(t *testing.T) {
 	t.Parallel()
 	// "always" is not offered for a write, and answering it anyway is a
