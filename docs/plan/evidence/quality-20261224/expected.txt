@@ -1,0 +1,26 @@
+TBLite 93 tasks
+  release: 137/186, mean reward 0.7780
+  candidate: 131/186, mean reward 0.7415
+  opencode: 128/186, mean reward 0.7291
+  release vs candidate: W/L/T 16/10/67, gap 3.23 pp, sign p=0.3269, swap p=0.3794
+  release vs opencode: W/L/T 18/13/62, gap 4.84 pp, sign p=0.4731, swap p=0.2237
+Terminal Bench 8 tasks
+  release: 1/8, mean reward 0.1250
+  candidate: 1/8, mean reward 0.1250
+  opencode: 1/8, mean reward 0.1250
+Terminal Bench including graded budget stops 9 tasks
+  release: 2/9, mean reward 0.2222
+  candidate: 1/9, mean reward 0.1111
+  opencode: 1/9, mean reward 0.1111
+Matched historical positions 185
+  old_hint 119
+  old_opencode 137
+  new_hint 137
+  new_opencode 128
+Hub A: 17/20, missing history 0
+Hub B: 2/20, missing history 15
+Hub C: 17/20, missing history 0
+Hub D: 3/20, missing history 15
+Hub E: 20/20, missing history 0
+All 108 attempts, 41091771 tokens
+Excluded 8 attempts, 3252258 tokens

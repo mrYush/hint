@@ -1,13 +1,13 @@
 # Phase 3 — Multimodality: VLM, attachments, terminal images, STT, TTS
 
-> Status: Planned · Target release: **v0.7.0** · Estimate: 6–8 weeks for WP3.1–WP3.4 (part-time); WP3.5–WP3.6 are re-estimated with the phase
+> Status: Planned · Target release: **v0.6.0** · Estimate: 6–8 weeks for WP3.1–WP3.4 (part-time); WP3.5–WP3.6 are re-estimated with the phase
 > Depends on: Phase 2 (provider maturity), Phase 2R (post-v0.4 review), Phase 1 (TUI and RPC client)
 > The full phase includes voice on Raspberry Pi.
 
 The terminal attachment proposal covers attaching a screenshot or document, asking a question and reopening the session with the attachment intact.
 Voice, offline speech and terminal image rendering need separate estimates.
 
-[Release decision for v0.7.0](phase-2r-review.md#v070-release-scope)
+[Release decision for v0.6.0](phase-2r-review.md#v060-release-scope)
 
 ## Goal
 

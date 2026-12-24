@@ -61,13 +61,14 @@ Estimates assume one developer part-time; roughly halve them for full-time.
 | 2 | Workspace/index, memory, MCP client, A2A, open integration surfaces, code maturity | v0.4.0 shipped part of this scope | Size remaining work after review | [phase-2-memory-mcp.md](docs/plan/phase-2-memory-mcp.md) |
 | 2 | Local delegation: one Hint worker and a two-worker experiment | After v0.5.0 | — | [WP2.15](docs/plan/phase-2-memory-mcp.md#wp215--delegate-independent-checks-to-local-hint-workers) |
 | 2R | Post-v0.4 global review, product research and roadmap reset | Review in progress | Original timebox 2–3 wk | [phase-2r-review.md](docs/plan/phase-2r-review.md) |
-| — | First-attempt full solves scored by an external verifier | v0.5 | To estimate | [Release criteria](docs/plan/phase-2r-review.md#release-decisions-for-v05-and-v06) |
-| — | Lower cost and time per verified result | v0.6 | To estimate | [Release criteria](docs/plan/phase-2r-review.md#release-decisions-for-v05-and-v06) |
-| 3 | Multimodality: VLM, attachments, terminal images, STT, TTS | v0.7.0 | 6–8 wk for WP3.1–WP3.4; WP3.5–WP3.6 re-estimated with the phase | [phase-3-multimodality.md](docs/plan/phase-3-multimodality.md) |
-| 4 | Desktop widgets and editor integration (Zed, VS Code and Cursor) | v0.7.0 | 6–10 wk for widgets only, editor estimates pending | [phase-4-desktop-widgets.md](docs/plan/phase-4-desktop-widgets.md) |
-| 5 | Mobile: iPhone / iPad / Android | v0.7 | 10–16 wk | [phase-5-mobile.md](docs/plan/phase-5-mobile.md) |
-| 6 | Sensors and devices (parallel with 5) | v0.8 | 8–12 wk | [phase-6-sensors.md](docs/plan/phase-6-sensors.md) |
-| 7 | Feature store (third-party catalog) | v0.9–v1.0 | 10–14 wk | [phase-7-feature-store.md](docs/plan/phase-7-feature-store.md) |
+| — | First-attempt full solves scored by an external verifier | v0.5.0 | To estimate | [Release criteria](docs/plan/phase-2r-review.md#release-decisions) |
+| 3 | Multimodality, attachments, terminal images and voice | v0.6.0 | Re-estimate with Phase 4 | [Phase 3](docs/plan/phase-3-multimodality.md) |
+| 4 | Desktop GUI, editor and application integrations | v0.6.0 | Joint scope with Phase 3 | [Phase 4](docs/plan/phase-4-desktop-widgets.md) |
+| 5 | iPhone, iPad and Android clients | v0.7.0 | 10–16 wk | [Phase 5](docs/plan/phase-5-mobile.md) |
+| 6 | Sensors and devices, parallel with Phase 5 | v0.7.0 | 8–12 wk | [Phase 6](docs/plan/phase-6-sensors.md) |
+| — | System efficiency, energy use and SDK readiness | v0.8.0 | Continuous from v0.5.0 | [Efficiency criteria](docs/plan/phase-2r-review.md#continuous-optimization-and-v080-acceptance) |
+| 7 | Preview SDK, extension API and Feature Store | v0.9.0 | Re-estimate after v0.8.0 | [Phase 7](docs/plan/phase-7-feature-store.md) |
+| 7 | Stable public platform and extension ecosystem | v1.0.0 | After compatibility testing | [Release boundaries](docs/plan/phase-7-feature-store.md#release-boundaries) |
 
 Version numbers start at `v0.2.0` (decided 2026-09-27): the `v0.1.0` tag already in the repository belongs to the earlier, substantially different application and is left as is.
 Pre-release tags carry a suffix (`v0.2.0-alpha`); every tag is full semver, as Go modules require.
@@ -80,7 +81,9 @@ File undo, native shell isolation, sandbox timestamp preservation, `/goon` and t
 
 **The primary measure for v0.5.0 is the number of tasks fully solved on the first attempt at equal allowances.**
 An independent verifier grades the submitted work.
-Track elapsed time and tokens immediately and optimize both per verified result in v0.6 without losing quality.
+Run optimization alongside product development from v0.5.0 onward.
+Ship measured improvements in any release that preserves verified quality.
+Apply the full efficiency and SDK readiness checks in v0.8.0 before distributing extensions.
 
 1. Reproduce [#198](https://github.com/mrYush/hint/issues/198) on both builds and check the two archived MCP fixes against the release.
    Send confirmed patch-compatible fixes through v0.4.x and integrate them into develop.

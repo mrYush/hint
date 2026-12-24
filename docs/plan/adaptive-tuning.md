@@ -179,4 +179,4 @@ Stage 3 must not write to `.hint/rules` without an explicit approval, and must n
 On 2026-12-06 the owner accepted the Adaptive Tuning Effect (ATE) design with local In-Context Adaptation (ICA) and resolved Q12.
 Revisit implementation after v0.6 if users of the improved default still repeat the same explicit correction across sessions.
 The first candidate lets users approve, inspect and reset a local preference.
-Evaluate that stage by measuring whether the correction recurs and recording regressions and prompt cost. [Release decisions](phase-2r-review.md#release-decisions-for-v05-and-v06)
+Evaluate that stage by measuring whether the correction recurs and recording regressions and prompt cost. [Release decisions](phase-2r-review.md#release-decisions)

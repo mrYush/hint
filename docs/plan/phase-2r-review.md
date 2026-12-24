@@ -55,7 +55,7 @@ An archived implementation does not count as a completed package on develop.
    Run the release comparison only after recording the selected configuration.
 
 Automatic indexing remains paused pending Pi 4 and 8k/32k evidence.
-Keep [memory](https://github.com/mrYush/hint/issues/143), [file mind maps](https://github.com/mrYush/hint/issues/158), configurable instruction presets and routing in the backlog.
+Keep [memory](https://github.com/mrYush/hint/issues/143), [file mind maps](https://github.com/mrYush/hint/issues/158) and automatic preset routing in the backlog.
 For presets, compare user-editable built-ins with manual choice and an optional low-overhead selector.
 Evaluate wrong selections, extra context and verified solves against a fixed preset under equal allowances.
 For the file mind map, test bounded expansion when search stalls, freshness after edits and removal of inaccessible paths.
@@ -63,11 +63,16 @@ Apply the [module controls](architecture.md#planned-controls-for-standalone-modu
 
 <a id="do-v05-and-v06-need-separate-releases"></a>
 
-### Release decisions for v0.5 and v0.6
+<a id="release-decisions-for-v05-and-v06"></a>
 
-On 2026-12-06 the owner selected first-attempt task success as the priority for v0.5 and cost and latency per verified result for v0.6.
+### Release decisions
+
+The December 24 revision keeps the December 6 priority for v0.5.0 and moves the final efficiency decision to v0.8.0.
+Earlier client releases provide real desktop, mobile and device workloads for optimization.
+Phase numbers remain stable.
+
 In the [isolated Terminal-Bench comparison](https://github.com/mrYush/hint/blob/ae8562546d9aeb63a83b1d72cd3f684eaad684e8/docs/benchmarks/terminal-bench-cpu-only-4.0.0/deepseek-paid-runs.csv), Hint passed one of five checks on `batched-eval-parity` despite serving 95.8% of its input tokens from cache.
-On the CTR task Hint reported success at 3.30% against a 2.20% target, while the verifier measured 1.5351%.
+On the CTR task Hint reported success at 3.30% against a 2.20% target, while the [independent verifier measured 1.5351%](https://github.com/mrYush/hint/blob/65593f014ae82d60c49deeccd6d2dbb6551c6006/docs/benchmarks/terminal-bench-cpu-only-4.0.0/ctr-optimization-hint.md).
 These failures motivated [WP2R.4](#wp2r4--independent-verification-of-task-outcomes).
 
 **v0.5 — solve more tasks on the first attempt within the same budget.**
@@ -83,7 +88,9 @@ Require v0.5 to achieve a higher first-attempt full-solve rate than v0.4.3 under
 If v0.4.3 makes any false claims of success, v0.5 must make fewer.
 If v0.4.3 makes none, v0.5 must also make none.
 Count a full solve only when the independent verifier awards full credit, and count a false success when the final answer claims completion but the verifier finds an unmet requirement.
-Report both counts over the assigned attempts, list tasks gained and lost, and identify unscorable runs separately.
+Report both counts over the assigned first pass, list tasks gained and lost and report the second pass separately.
+An unresolved first-pass comparison slot makes the decision inconclusive.
+Use the [new series protocol](review-2026-12-24-quality.md#release-measurement) for every new run.
 
 For a competitive claim, freeze a separate study comparing v0.5 with pinned OpenCode, Hermes and DeepSeek Harness on identical unseen families and allowances across arms.
 Before seeing the outcomes, record the minimum practically meaningful full-solve advantage in percentage points, the number of tasks and repetitions, and the rule for missing observations.
@@ -92,29 +99,70 @@ Claim an advantage over all three harnesses only if the lower bounds for all thr
 Report inconclusive comparisons explicitly.
 Cost, cache usage, model calls and elapsed time are secondary outcomes.
 
-**v0.6 — reduce cost and time while preserving v0.5 quality.**
-Prepare the offline scorecard in [#170](https://github.com/mrYush/hint/issues/170) before the evaluation in [#171](https://github.com/mrYush/hint/issues/171).
-Compare against v0.5 on the same tasks and profile, requiring at least its first-attempt full-solve rate and at most its number of false success claims.
-For API runs, divide the cost of all attempts, including failures, by the number of tasks solved and measure time to a verified result.
+#### v0.6.0 release scope
+
+Deliver images, documents, VLM, terminal rendering, speech input and output in [Phase 3](phase-3-multimodality.md).
+Deliver GUI clients for Linux, macOS and Windows, Zed, VS Code, Cursor and application integration through RPC, ACP and MCP in [Phase 4](phase-4-desktop-widgets.md).
+Include model and connection selection ([#181](https://github.com/mrYush/hint/issues/181)) and user-editable presets.
+Automatic routing remains experimental.
+Verify that clients share permissions and cancellation behavior and that text-only workflows remain usable without media providers.
+
+#### v0.7.0 release scope
+
+Deliver [mobile clients](phase-5-mobile.md) alongside [sensors and devices](phase-6-sensors.md).
+Test offline operation, denied and revoked sensor access, background cancellation and resource use on representative phones and Raspberry Pi.
+
+#### Continuous optimization and v0.8.0 acceptance
+
+Start [#170](https://github.com/mrYush/hint/issues/170) with v0.5.0 instrumentation and use [#171](https://github.com/mrYush/hint/issues/171) for repeated paired evaluations through v0.8.0.
+These responsibilities supersede the earlier v0.6 scheduling in the archived [PR #169](https://github.com/mrYush/hint/pull/169).
+Keep one change per experiment and allow improvements in any release when the intended metric improves without a lower solve rate or more false success claims.
+Track context compaction, prompt and schema size, cache reuse, repeated tool calls, routing, CPU, peak RAM, disk activity and concurrency.
+Record device, workload, cache state and power measurement method when comparing energy per verified result.
+
+- [ ] #170 provides a machine-readable ledger and offline controls for retries, missing receipts, zero solves, concurrency, pricing changes and claims.
+- [ ] #171 freezes builds, deployment, task families, tariffs, limits and scoring before each comparison.
+  Report actual cost per assigned pair alongside cost per verified result.
+- [ ] Compare v0.8.0 against frozen v0.5.0 on common tasks and against v0.7.0 on workloads first supported in v0.6.0 or v0.7.0.
+  Keep these panels separate and verify each against its own comparator.
+  Require at least the comparator's first-pass full-solve rate and no increase in false success claims.
+- [ ] Before SDK preview, verify cross-platform builds, backward compatibility, module startup and shutdown, permission isolation and enforceable per-module budgets.
+
+Use the same assigned task–repetition pairs and the same deadlines for both versions within each panel.
+For each version, let `S` be the number of task–repetition pairs awarded full credit by the external verifier, counting each pair at most once under the frozen replacement policy.
+Score every collected final workspace, including attempts stopped by a deadline, exhausted budget or harness error.
+For API runs, record actual runtime cost as all billed agent charges and normalized runtime cost as model usage priced with the same frozen tariff card for both versions.
+Include failures, timeouts and permitted technical replacements in both totals and report evaluation-only grading cost separately.
+Compute actual and normalized cost per verified result by dividing the corresponding runtime cost by `S`.
+Measure agent duration from attempt launch until agent termination and compute agent time per verified result as the sum of these durations divided by `S`.
+Measure verifier duration separately and report series wall time at the recorded concurrency alongside aggregate agent time.
+The v0.8.0 release passes the API efficiency gate only if the quality requirements above hold and both normalized cost and agent time per verified result are strictly lower than the corresponding comparator ratios.
+A tie or regression on either ratio fails the gate even if the other improves.
+If either version has zero verified solves, unresolved pairs, incomplete resource accounting or a common infrastructure disruption, report the comparison as inconclusive.
 Report cached input, uncached input, output tokens, model calls and gaps in usage accounting.
 For local runs, measure time to first token, end-to-end time and peak memory with cold and warm caches.
 Use traces to choose among reducing repeated reads, limiting redundant tool output and preserving reusable prompt prefixes, while respecting the provider's history replay requirements.
 
+Apply the inconclusive rule before evaluating ratios.
+Report each required API panel separately and require all to pass for an overall pass.
+A conclusive failure blocks acceptance even when another panel is inconclusive.
+For local workloads freeze device-specific resource and energy limits before measurement and publish deviations separately.
+
+#### Extension platform
+
+[Phase 7](phase-7-feature-store.md#release-boundaries) introduces the preview SDK, extension API and Feature Store in v0.9.0.
+Reserve v1.0.0 for stable public contracts and tested upgrades.
+
 **Deferred alternatives.**
-An efficiency-first release would address operating cost before the observed verification failures.
-A coding-only release would narrow the default to repository fixes while the observed failures also affect other terminal tasks.
-[WP2R.5](#wp2r5--compare-four-deepseek-harnesses-on-swe-bench-verified) remains a separate evaluation of coding tasks.
-
-#### v0.7.0 release scope
-
-On 2026-12-06 the owner assigned terminal attachments, image rendering, voice, desktop widgets and editor integrations for Zed, VS Code and Cursor to v0.7.0.
-The work packages and acceptance criteria are in [Phase 3](phase-3-multimodality.md) and [Phase 4](phase-4-desktop-widgets.md).
+An efficiency-first release would delay new client workloads and leave their resource costs unmeasured.
+A coding-only release would miss failures on other terminal tasks.
+[WP2R.5](#wp2r5--compare-four-deepseek-harnesses-on-swe-bench-verified) remains a separate coding evaluation.
 
 **Q12 — local adaptation design accepted, implementation deferred beyond v0.6.**
 Revisit when users of the improved default continue to repeat the same explicit correction across sessions.
 The first candidate is a user-approved local preference that can be inspected and reset. [Q12 design decision](adaptive-tuning.md#decision)
 
-The existing long-term v1 target is the [stable SDK and extension catalog](phase-7-feature-store.md#acceptance-criteria).
+The [stable SDK and extension catalog](phase-7-feature-store.md#acceptance-criteria) remain the v1 target.
 A CLI-first v1 would require a separate decision defining the compatibility commitments for CLI, RPC, sessions and the public Go API.
 
 ## Work packages
@@ -166,13 +214,13 @@ The output is not a market report; it is a scored roadmap and a product definiti
 - [ ] Product principles and non-goals: quality, convenience, efficiency, local-first, privacy, no lock-in and one core with many shells; use them as the scoring function.
 - [ ] Trend radar with three horizons (now, next, later), a confidence for each bet and a falsifiable signal that would change the decision; include a "stop doing" list.
 - [ ] Quality scorecard: task success, time to first useful answer, correction rate, tool calls and prompt tokens per task, cost per task, latency, peak RSS, crash and error rate, permission prompts and first-run success.
-- [ ] Benchmark suite: 10–20 reproducible fixture tasks on a pinned repository, model and profile; record the `v0.4.3` baseline, set targets for the next selected feature release and add a deterministic regression gate where CI can carry it.
+- [ ] Benchmark suite: 10–20 reproducible fixture tasks on a pinned repository, model and profile; record the historical `v0.4.0` baseline separately from the `v0.4.3` release comparator, set targets for the next selected feature release and add a deterministic regression gate where CI can carry it.
 - [ ] UX audit: onboarding, provider and key setup, model choice, error messages, help, session resume, attach and paste flows, cancellation, recovery, accessibility and keyboard-only use, install and update; fix high-friction items or schedule them.
 - [ ] Roadmap reset: re-score every phase and work package with reach, impact, confidence and effort plus a trend-fit judgement; drop, defer or split what no longer earns its place.
 - [ ] Rewrite `PLAN.md`, the phase files, this directory's README, `architecture.md` and `risks.md` in one coherent change; keep the phase numbering stable and record `2R` as an insertion.
 - [ ] Every work package in the rewritten plan gets a branch line, acceptance criteria and a measurable outcome; stale status and tentative proposals are removed or explicitly parked.
 - ✅ The owner accepted the [local adaptation design](adaptive-tuning.md#decision) and resolved Q12 on 2026-12-06.
-- ✅ Recorded the [owner's decision on both release scopes and deferred alternatives](#release-decisions-for-v05-and-v06) on 2026-12-06.
+- ✅ Recorded the [owner's decision on both release scopes and deferred alternatives](#release-decisions) on 2026-12-06.
 - [ ] Present the completed product research and quality scorecard to the owner before Phase 3 starts.
 
 #### OpenThoughts-TBLite pilot and release evaluation
@@ -189,6 +237,7 @@ The output is not a market report; it is a scored roadmap and a product definiti
   The observed trajectories have already informed development hypotheses.
 - [ ] Rerun the pinned TBLite suite as a v0.5 regression check and retain the reviewed Terminal-Bench failures as diagnostic cases.
 - ✅ Archived the [v0.5 acceptance protocol, frozen fixture manifest and offline scorecard](https://github.com/mrYush/hint/blob/ae8562546d9aeb63a83b1d72cd3f684eaad684e8/docs/benchmarks/v05-acceptance/README.md) under #140.
+  This historical protocol cannot authorize or configure a new series.
   The ten original families have independent answer keys, mirrored arm order and deterministic CI controls.
   Bind scores to the frozen series record, require a completed workspace collection and use the finite-sample interval safeguard for competitive claims.
 - ✅ The archived build added the limited H1 prompt-only candidate to the shared product instructions.
@@ -199,7 +248,7 @@ The output is not a market report; it is a scored roadmap and a product definiti
   Keep hidden verifiers and historical solutions outside the agent input.
   Record CGO-free builds for supported targets and run the existing module activation and tool regression checks alongside the benchmark.
   Score each assigned first attempt independently of its repeats and retain original attempts alongside any technical replacements.
-  Use these fresh results for the two [release and competitive decisions](#release-decisions-for-v05-and-v06).
+  Evaluate the release and competitive claims in separate preregistered series.
 
 ### WP2R.3 — Harbor benchmark integration
 
@@ -480,8 +529,8 @@ The remaining WP2R.6 experiments, the CPU study [#157](https://github.com/mrYush
 Freeze the WP2R.12 controls first.
 WP2R.8 and WP2R.9 can proceed independently.
 WP2R.10 builds on WP2R.9 and WP2R.11 builds on both.
-The [v0.5.0 prerequisite checklist](#release-decisions-for-v05-and-v06) tracks completion of all five packages.
-The existing [v0.5 acceptance criteria](#release-decisions-for-v05-and-v06) apply to the selected build.
+The [v0.5.0 prerequisite checklist](#release-decisions) tracks completion of all five packages.
+The existing [v0.5 acceptance criteria](#release-decisions) apply to the selected build.
 
 ### WP2R.8 — Create a working deliverable early in artifact tasks
 
@@ -618,7 +667,7 @@ Test whether the agent can choose the next request settings to recover additiona
 
 - A code and architecture findings register with dispositions and links to the releases that shipped each fix.
 - A product research note with dated sources, a competitor matrix, a trend radar and a stop-doing list.
-- A reproducible quality and efficiency scorecard with a `v0.4.3` baseline and targets for the next selected feature release.
+- A reproducible quality and efficiency scorecard with separate `v0.4.0` historical and `v0.4.3` comparison arms and targets for the next selected feature release.
 - A rewritten roadmap with scored packages, the next two releases in detail and the `2R` insertion recorded.
 - A settled Adaptive Tuning Effect design and a roadmap home for its first stage.
 

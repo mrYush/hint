@@ -6,7 +6,8 @@ The baseline change makes individual comparisons easier but cannot repair defect
 
 ## Matched outcomes
 
-Each cell counts full verifier passes over matched attempts.
+Fractions count full verifier passes over matched attempts.
+The reward row averages all scores, including partial credit.
 The December 24 TBLite panel includes 93 tasks twice, while Terminal Bench has eight complete triples and one release success without a valid candidate counterpart.
 The Hub study uses ten diagnostic tasks twice per configuration with DeepSeek v4.1 Flash, thinking enabled, a 256,000-token window and temperature omitted.
 
@@ -33,7 +34,7 @@ OpenCode used its own replay behavior and avoided the six header timeouts observ
 
 | Issue | Observation and next check |
 |---|---|
-| [#198](https://github.com/mrYush/hint/issues/198) | Each replay-enabled Hint build rejected 15 of 20 follow-ups after complete tool responses with explicit zero reasoning usage. Reproduce with synthetic streams and keep missing or interrupted history distinct. |
+| [#198](https://github.com/mrYush/hint/issues/198) | Each replay-enabled Hint build rejected a follow-up in 15 of 20 trials after complete tool responses with explicit zero reasoning usage. Reproduce with synthetic streams and keep missing or interrupted history distinct. |
 | [#199](https://github.com/mrYush/hint/issues/199) | Check the actual follow-up payload through an explicitly configured gateway. Preserve unrelated provider defaults and user settings. |
 | [#200](https://github.com/mrYush/hint/issues/200) | Forward headers before the slow body completes. Verify that genuinely late headers still time out. Rerun the six failures separately and establish a new paired baseline. |
 | [#201](https://github.com/mrYush/hint/issues/201) | In one successful card-recognition repetition the two Hint builds made 108 and 129 requests versus six for OpenCode. Separate retries, repeated exploration, context growth and work after a valid answer. Report totals with and without this task. |
@@ -73,6 +74,23 @@ Use the separate [WP2R.12 comparison](phase-2r-review.md#wp2r12--compare-early-d
 
 ## Release measurement
 
+Use a new token-budgeted series for v0.5.0.
+The [archived protocol](https://github.com/mrYush/hint/blob/ae8562546d9aeb63a83b1d72cd3f684eaad684e8/docs/benchmarks/v05-acceptance/README.md) documents a historical setup with temperature zero, thinking off, a dollar cap and older harness versions.
+Reuse validated grading controls and retire exposed families.
+Do not inherit those runtime settings or pool the old series with new results.
+
+Keep three distinct identifiers in the release manifest.
+Report `v040` (7d1f347) as historical product evidence, compare `v043` (0144015) with `v05` (the frozen candidate) and keep ae85625 for diagnostics.
+If the historical build cannot run the selected profile, report the incompatibility separately.
+Only `v043` and `v05` determine acceptance.
+
+Before admission, publish a versioned manifest and bind every observation to its digest.
+Require explicit numeric per-attempt and series token caps, output and context limits, model-call and time limits and a reserve for in-flight work.
+Count all provider receipts, including failed requests and technical replacements.
+Leave temperature omitted for every arm and pin the same thinking mode across arms.
+Record the requested and effective replay policy, verify transmitted settings with synthetic tool turns and reject unsupported profiles before scoring.
+Start a new series on any build, provider, pricing, profile or schedule change.
+
 1. Verify the binary version and digest in every arm.
    The [Harbor pin](../../integrations/harbor/hint_harbor/baseline.py) at the release revision selects v0.4.2.
    Requalify the v0.4.3 adapter from [#138](https://github.com/mrYush/hint/pull/138) before using Harbor for the release comparison.
@@ -86,7 +104,11 @@ Use the separate [WP2R.12 comparison](phase-2r-review.md#wp2r12--compare-early-d
    Sum input and output once, report reasoning within output and cached input within input, and mark missing or estimated usage.
    Retain original charges and distinguish setup failures from client errors.
    Grade surviving submissions even after a timeout.
-5. Score first attempts separately from repeats and report gains, losses and false claims under the [release criteria](phase-2r-review.md#release-decisions-for-v05-and-v06).
+   Allow at most one linked replacement for a documented infrastructure failure.
+   A missing deliverable after successful collection is a scored failure.
+   A failed collection is technical and an unresolved first-pass pair makes release acceptance inconclusive.
+   Blind the claim reviewer to the build and count a completion claim on a failed submission as a false success.
+5. Score first attempts separately from repeats and report gains, losses and false claims under the [release criteria](phase-2r-review.md#release-decisions).
    Preserve portability, permission checks and the core/client boundary.
 
 ## Separate competitive study
@@ -96,10 +118,15 @@ Then assess stability on 93 known tasks over five fresh paired rounds.
 The proposed confirmatory sample of 1,050 independent unseen families needs a new power and token estimate for the selected builds before scheduling.
 Freeze one primary contrast, a practical margin and a two-sided 5% test before scoring.
 Keep repetitions together by family and report paired 95% intervals.
-Apply multiplicity adjustment for simultaneous claims against OpenCode, Hermes and DeepSeek Harness.
+For simultaneous claims against OpenCode, Hermes and DeepSeek Harness, use Bonferroni-adjusted tails of 0.05/6.
+Retain the archived finite-sample safeguard by taking the outer envelope of the task-family bootstrap and finite-sample intervals.
+Require complete paired scores and every adjusted lower bound above the frozen practical margin for a claim against all three.
+Report a missing pair or a common disruption that breaks family independence as inconclusive.
 A diagnostic win does not satisfy the release or competitive criteria.
 
 ## Evidence locations
+
+The [sanitized tables and offline calculator](evidence/quality-20261224/README.md) reproduce the matched study, historical ranking and Hub totals from a clean checkout.
 
 The local study archive contains the paired tables and ranking analysis in `.tmp/tblite-arm-trio-20261221/{PAIRED_RESULTS,REVERSAL_ANALYSIS}.md`, the Hub records in `.tmp/hub-deepseek/diagnostic/{RESULTS,DIAGNOSIS}.md` and the loop trials in `.tmp/continuous-hint/csv-recovery-20261221`.
 The shared ledger is `.tmp/tblite-pilot/evidence/isolated/scorecard.csv`.

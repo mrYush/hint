@@ -1,9 +1,16 @@
 # Phase 4 — Desktop widgets and editor integration (macOS / Windows / Linux)
 
-> Status: Planned · Target release: **v0.7.0** · Estimate: 6–10 weeks for WP4.1–WP4.4 (part-time); WP4.5–WP4.7 require separate estimates
+> Status: Planned · Target release: **v0.6.0** · Estimate: 6–10 weeks for WP4.1–WP4.4 (part-time); WP4.5–WP4.7 require separate estimates
 > Dependencies: all clients use the Phase 1 core, and widget capture scenarios also use Phase 3.
 
-[Release decision for v0.7.0](phase-2r-review.md#v070-release-scope)
+[Release decision for v0.6.0](phase-2r-review.md#v060-release-scope)
+
+## Application integration for v0.6.0
+
+Exercise a local application through the shared RPC core and expose an application action through MCP.
+Verify consent, cancellation, failure reporting and session continuity with a scripted client.
+Use ACP for the editor path where supported and keep orchestration in the core.
+The [release schedule](phase-2r-review.md#v060-release-scope) also covers model selection and presets.
 
 ## Goal
 
