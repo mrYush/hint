@@ -371,3 +371,25 @@ func TestDeepSeekPartialReasoningAcrossTurns(t *testing.T) {
 		})
 	}
 }
+
+func TestDeepSeekExplicitTextTermination(t *testing.T) {
+	for _, tc := range []struct {
+		reason string
+		want   agentapi.FinishReason
+	}{
+		{"length", agentapi.FinishLength},
+		{"max_tokens", agentapi.FinishLength},
+		{"content_filter", agentapi.FinishContentFilter},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			d := &decoder{preserveReasoning: true}
+			events := feedAll(d, `data: {"choices":[{"delta":{"reasoning":"trace"}}]}`, "",
+				fmt.Sprintf(`data: {"choices":[{"delta":{},"finish_reason":%q}]}`, tc.reason), "",
+				fmt.Sprintf(usageFrame, "1"), "", "data: [DONE]", "")
+			tail, err := d.finalize(len(events) > 0)
+			if err != nil || len(tail) != 2 || tail[0].Kind != agentapi.ChatUsage || tail[1].Kind != agentapi.ChatDone || tail[1].FinishReason != tc.want {
+				t.Errorf("expected usage and %s, got %v events and error %v", tc.want, len(tail), err)
+			}
+		})
+	}
+}

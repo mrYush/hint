@@ -395,7 +395,9 @@ func (d *decoder) finalizeAfter(delivered bool) ([]agentapi.ChatEvent, *agentapi
 		// A terminal error keeps the agent from committing streamed fragments
 		// to history or executing a tool whose result cannot be replayed.
 		hasCalls := len(calls) > 0
-		validFinish := d.textStop
+		// An explicit limit or filter ends a well-formed text stream. Forward
+		// the provider's reason and usage without inferring an empty trace.
+		validFinish := d.textStop || d.finish == agentapi.FinishLength || d.finish == agentapi.FinishContentFilter
 		if hasCalls {
 			validFinish = d.finish == agentapi.FinishToolCalls
 		}
@@ -404,7 +406,7 @@ func (d *decoder) finalizeAfter(delivered bool) ([]agentapi.ChatEvent, *agentapi
 			return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "incomplete DeepSeek stream for reasoning replay")
 		}
 		if !d.emittedReasoning {
-			if complete && !d.nonzeroReasoning && (d.sawReasoningField || d.confirmedZero) {
+			if complete && (d.textStop || hasCalls) && !d.nonzeroReasoning && (d.sawReasoningField || d.confirmedZero) {
 				events = append(events, agentapi.ChatEvent{Kind: agentapi.ChatThinkingDelta})
 			} else if hasCalls {
 				return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "missing reasoning_content for DeepSeek tool call without confirmed zero reasoning usage")
