@@ -12,7 +12,8 @@ The top-level roadmap lives in [`../../PLAN.md`](../../PLAN.md).
 | `subscription-access.md` | Design spike: how a subscription-gated model credential can be made useless outside the product (Q9, WP7.6) |
 | `repo-map-contract.md` | Supporting contract for WP2.2: requests, bounded output, freshness, consumed workspace/scheduler interfaces and context-cost evaluation; phase-2 owns scope and status |
 | `repo-map-evaluation.md` | WP2.2 manual device/model evaluation: reproducible Pi 4 and 8k/32k runs, paired baselines, process-family resource accounting and explicit unmeasured gates |
-| `phase-2r-review.md` | Inserted review phase after `v0.4.0` (target `v0.4.1`, conditional): code, architecture and efficiency audit, product research, scorecard, roadmap reset and the ATE design |
+| [Phase 2R](phase-2r-review.md) | Release priorities, archive transfers, v0.5.0 quality criteria and continuous optimization and v0.8.0 acceptance |
+| [December quality review](review-2026-12-24-quality.md) | Matched cohorts, provider failures and experiment design for WP2R.2 |
 | `phase-0-mvp-cli.md` … `phase-7-feature-store.md` | One file per roadmap phase: goal, work packages, task checklists, acceptance criteria |
 | `adaptive-tuning.md` | Design spike: the Adaptive Tuning Effect (Q12) — terminology, signals, preference model, guardrails, metrics and evaluation for local in-context adaptation |
 | `risks.md` | Cross-cutting risks and mitigations |

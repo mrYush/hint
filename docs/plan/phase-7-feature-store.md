@@ -1,7 +1,13 @@
 # Phase 7 — Feature store (third-party catalog)
 
-> Status: Planned · Target release: **v0.9–v1.0** · Estimate: 10–14 weeks (part-time)
+> Status: Planned · Target release: **v0.9.0 preview and v1.0.0 stable** · Estimate: 10–14 weeks (part-time)
 > Depends on: Phase 2 (MCP), Phase 1 (stable agentapi)
+
+## Release boundaries
+
+- **v0.8.0** reviews contract compatibility, extension lifecycle, isolation and resource budgets before external distribution.
+- **v0.9.0** delivers a preview SDK, extension API, templates and Feature Store with installation, update and trust checks.
+- **v1.0.0** requires the acceptance criteria below, documented compatibility guarantees and an upgrade test using a third-party preview extension.
 
 ## Goal
 
@@ -13,12 +19,16 @@ install them safely.
 
 ### WP7.1 — Package formats
 
+**Branch:** `dev/wp7.1-package-formats`
+
 - [ ] **MCP server** (any language) — primary format
 - [ ] **Declarative skill**: folder with manifest + prompt + resources (the common skills layout)
 - [ ] **Go plugin** compiled to a separate binary (spawned, not `plugin.so`)
 - [ ] Manifest schema: name, version, entry point, declared permission classes, platforms
 
 ### WP7.2 — Installation and updates
+
+**Branch:** `dev/wp7.2-install-updates`
 
 Reference — Pi packages.
 
@@ -28,6 +38,8 @@ Reference — Pi packages.
 - [ ] Project-local vs. global installs
 
 ### WP7.3 — Trust model
+
+**Branch:** `dev/wp7.3-trust-model`
 
 Reference — Pi trust.json.
 
@@ -39,6 +51,8 @@ Reference — Pi trust.json.
 
 ### WP7.4 — Catalog
 
+**Branch:** `dev/wp7.4-catalog`
+
 - [ ] Stage 1: static registry — a git repository with an index (early-Homebrew model)
 - [ ] CI validation of submitted manifests (schema, signature, permission sanity)
 - [ ] Stage 2: website with search and ratings
@@ -46,11 +60,15 @@ Reference — Pi trust.json.
 
 ### WP7.5 — SDK and templates
 
+**Branch:** `dev/wp7.5-sdk-templates`
+
 - [ ] Publish `pkg/agentapi` as a stable, semver-ed module
 - [ ] `hint-tool-template` repositories (Go and TypeScript)
 - [ ] Developer docs: how to build, test, and publish an extension
 
 ### WP7.6 — Subscription-gated model access (design spike first)
+
+**Branch:** `dev/wp7.6-subscription-access`
 
 Design and rejected alternatives: [`subscription-access.md`](subscription-access.md).
 Open question Q9 in [`../../PLAN.md`](../../PLAN.md); risk R9 in [`risks.md`](risks.md).

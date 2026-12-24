@@ -1,6 +1,6 @@
 # Phase 6 — Sensors and devices
 
-> Status: Planned · Target release: **v0.8** · Estimate: 8–12 weeks (part-time)
+> Status: Planned · Target release: **v0.7.0** · Estimate: 8–12 weeks (part-time)
 > Depends on: Phase 2 (MCP client) · Can run in parallel with: Phase 5
 
 ## Goal
@@ -20,11 +20,15 @@ the ordinary MCP client from Phase 2: everything extends through MCP.
 
 ### WP6.1 — SensorSource abstraction and client-side MCP
 
+**Branch:** `dev/wp6.1-sensor-source`
+
 - [ ] `SensorSource` contract: identity, permission class, sampling policy, freshness
 - [ ] Client-hosted MCP server skeleton (one per shell platform), registered with the core automatically
 - [ ] Permission model: every sensor read is user-visible and per-sensor grantable
 
 ### WP6.2 — Desktop/mobile sensors
+
+**Branch:** `dev/wp6.2-platform-sensors`
 
 - [ ] Geolocation, motion/pedometer (mobile), network state, battery, calendar, clipboard
 - [ ] Per-platform capability table documented (what exists where)
@@ -32,11 +36,15 @@ the ordinary MCP client from Phase 2: everything extends through MCP.
 
 ### WP6.3 — Raspberry Pi: GPIO/I2C
 
+**Branch:** `dev/wp6.3-pi-sensors`
+
 - [ ] GPIO/I2C sensor MCP server (temperature, humidity, motion, etc.)
 - [ ] Wiring/config docs for common HATs
 - [ ] Example: "tell me when the room gets cold" end-to-end
 
 ### WP6.4 — Proactive scenarios
+
+**Branch:** `dev/wp6.4-proactive-scenarios`
 
 - [ ] Subscriptions to sensor events → trigger an agent turn (opt-in)
 - [ ] Trigger rules live in config with explicit permission grants

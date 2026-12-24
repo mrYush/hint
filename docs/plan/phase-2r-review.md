@@ -1,18 +1,169 @@
 # Phase 2R — Post-v0.4 global review and roadmap reset
 
-> Status: Planned · Target release: **v0.4.1 (conditional)** · Estimate: 2–3 weeks (part-time)
-> Runs immediately after the `v0.4.0` tag and before Phase 3.
-> Depends on: Phase 2 (`v0.4.0`) and its release gate.
+> Status: In progress · Original review timebox: 2–3 weeks part-time.
+> The review follows the published `v0.4.0` baseline and informs the next feature release.
 
-## Goal
+## Phase 2 and 2R decisions
 
-Stop adding features immediately after `v0.4.0` and look at the whole product: code, architecture, market, user experience and efficiency.
-Fix what is broken, decide what to build next with evidence, and rewrite the roadmap.
-The phase produces a `v0.4.1` patch when the review accepts fixes, or an explicit decision to skip the tag, followed by the next version of `PLAN.md`.
-It is an inserted review, not a renumbered phase: `2R` sits between Phase 2 and Phase 3 (decided 2026-11-07).
+The [v0.4.3 tag](https://github.com/mrYush/hint/releases/tag/v0.4.3) remains the immutable reference after any hotfix.
+On 2026-12-24 the owner moved develop to `0144015` and preserved the old tip at `develop-bu` (`ae85625`).
+[PR #206](https://github.com/mrYush/hint/pull/206) closed without merging.
+The [quality review](review-2026-12-24-quality.md) distinguishes product defects, transport problems and hypotheses.
 
-The review is timeboxed.
-A finding that cannot be fixed inside the box becomes a scored roadmap item, not an open-ended rewrite.
+### Archive transfer order
+
+All ten original PRs stay open against the locked archive pending individual decisions.
+For each port, compare the current implementation first, start a fresh branch, link the original issue and PR, then record the new PR and merge SHA or the reason for deferral here.
+Retain only the relevant changes and tests.
+An archived implementation does not count as a completed package on develop.
+
+| Order | Original PR and issue | Decision required |
+|---|---|---|
+| 1 | [#196](https://github.com/mrYush/hint/pull/196) for #192 and [#197](https://github.com/mrYush/hint/pull/197) for #193 | Reproduce strict MCP tool naming and modern health checks separately on v0.4.3 before selecting patch fixes. |
+| 2 | [#169](https://github.com/mrYush/hint/pull/169) for #140, #170 and #171 | Reconcile the CTR evidence and efficiency definitions with this plan before scoring. |
+| 3 | [#186](https://github.com/mrYush/hint/pull/186) for #179 and [#187](https://github.com/mrYush/hint/pull/187) for #180 | Review command discovery and follow-up queues individually as backlog proposals. |
+| 4 | [#188](https://github.com/mrYush/hint/pull/188) for #181 and [#189](https://github.com/mrYush/hint/pull/189) for #182 | Reconcile connection selection and permission policy with the new core. |
+| 5 | [#190](https://github.com/mrYush/hint/pull/190) for #183 and [#191](https://github.com/mrYush/hint/pull/191) for #184 | Separate tool budgets from TUI warning and layout work. |
+| 6 | [#195](https://github.com/mrYush/hint/pull/195) for #185 | Publish sandbox instructions only after the described behavior is available. |
+
+### Implementation order for v0.5.0
+
+1. **Reproduce release bugs.**
+   Start with [#198](https://github.com/mrYush/hint/issues/198) on both pinned builds.
+   Verify both reasoning field spellings, confirmed zero usage, empty, missing and interrupted responses, multi-turn tools and retention of nonempty history.
+   Keep strict failure for lost required history.
+   Triage MCP fixes and the SQLite deadline race from [#168](https://github.com/mrYush/hint/pull/168) separately.
+   Reproduce the [repo map transaction lifecycle issue](https://github.com/mrYush/hint/issues/172) separately from the documentation in #169.
+   Recheck the v0.4.3 repo map tests under concurrent load before attributing failures to a port.
+   The roadmap check observed intermittent Git ignore-policy errors (exit 128) and directory-stream fixture failures.
+   Their relationship to #172 remains unverified.
+   Align each confirmed release fix with a hotfix branch from main, test the CLI and supported builds, tag from v0.4.4 onward and integrate the fix into develop once.
+   Keep new options and defaults on develop.
+2. **Restore reliable measurement.**
+   Revalidate the [#164 scorecard](https://github.com/mrYush/hint/pull/164) and offline controls separately from runtime changes.
+   Complete #200 and #202–#204 before using new paid comparisons to select defaults.
+   Test [#199](https://github.com/mrYush/hint/issues/199) as explicit gateway replay after #198 with unrelated providers unchanged.
+3. **Isolate changes.**
+   Run the [four-build comparison](review-2026-12-24-quality.md#isolate-the-verification-instruction) before deciding whether to restore [#166](https://github.com/mrYush/hint/pull/166).
+   Investigate #201 separately.
+   Evaluate [undo](phase-2-memory-mcp.md#wp213--undo-file-edits), [sandboxing](phase-2-memory-mcp.md#wp214--shell-sandbox), [mtime](https://github.com/mrYush/hint/pull/161) and [continuation](https://github.com/mrYush/hint/pull/165) one at a time.
+   For continuation, test a stopped session, renewed iteration limits, cancellation and reset after an ordinary turn.
+   Record dependencies, paired evidence for behavior changes and a retain, revise, defer or drop decision for each.
+4. **Select defaults.**
+   Freeze WP2R.12 controls before implementing WP2R.8–WP2R.11.
+   Evaluate prompt length separately from wording and account for context consumed by tools.
+   Run the release comparison only after recording the selected configuration.
+
+Automatic indexing remains paused pending Pi 4 and 8k/32k evidence.
+Keep [memory](https://github.com/mrYush/hint/issues/143), [file mind maps](https://github.com/mrYush/hint/issues/158) and automatic preset routing in the backlog.
+For presets, compare user-editable built-ins with manual choice and an optional low-overhead selector.
+Evaluate wrong selections, extra context and verified solves against a fixed preset under equal allowances.
+For the file mind map, test bounded expansion when search stalls, freshness after edits and removal of inaccessible paths.
+Apply the [module controls](architecture.md#planned-controls-for-standalone-modules) to each optional capability.
+
+<a id="do-v05-and-v06-need-separate-releases"></a>
+
+<a id="release-decisions-for-v05-and-v06"></a>
+
+### Release decisions
+
+The December 24 revision keeps the December 6 priority for v0.5.0 and moves the final efficiency decision to v0.8.0.
+Earlier client releases provide real desktop, mobile and device workloads for optimization.
+Phase numbers remain stable.
+
+In the [isolated Terminal-Bench comparison](https://github.com/mrYush/hint/blob/ae8562546d9aeb63a83b1d72cd3f684eaad684e8/docs/benchmarks/terminal-bench-cpu-only-4.0.0/deepseek-paid-runs.csv), Hint passed one of five checks on `batched-eval-parity` despite serving 95.8% of its input tokens from cache.
+On the CTR task Hint reported success at 3.30% against a 2.20% target, while the [independent verifier measured 1.5351%](https://github.com/mrYush/hint/blob/65593f014ae82d60c49deeccd6d2dbb6551c6006/docs/benchmarks/terminal-bench-cpu-only-4.0.0/ctr-optimization-hint.md).
+These failures motivated [WP2R.4](#wp2r4--independent-verification-of-task-outcomes).
+
+**v0.5 — solve more tasks on the first attempt within the same budget.**
+
+- [ ] Record passing controls for #198, #199 and the measurement repairs, including effective request settings.
+- [ ] Record implementation and paired results for [#173](https://github.com/mrYush/hint/issues/173), [#174](https://github.com/mrYush/hint/issues/174), [#175](https://github.com/mrYush/hint/issues/175) and [#176](https://github.com/mrYush/hint/issues/176).
+- [ ] Complete [#177](https://github.com/mrYush/hint/issues/177) and document every default, including options left off.
+- [ ] Verify CGO-free builds, tool permissions, isolation, disabled paths and repository checks on the frozen candidate.
+- [ ] Publish paired gains, losses and the release decision under the [measurement protocol](review-2026-12-24-quality.md#release-measurement).
+
+For the release decision, compare default Hint v0.5 with default v0.4.3 on a new benchmark with unseen task families, using the same model profile, allowed tools, deadlines and token limits.
+Require v0.5 to achieve a higher first-attempt full-solve rate than v0.4.3 under the same external scoring rule.
+If v0.4.3 makes any false claims of success, v0.5 must make fewer.
+If v0.4.3 makes none, v0.5 must also make none.
+Count a full solve only when the independent verifier awards full credit, and count a false success when the final answer claims completion but the verifier finds an unmet requirement.
+Report both counts over the assigned first pass, list tasks gained and lost and report the second pass separately.
+An unresolved first-pass comparison slot makes the decision inconclusive.
+Use the [new series protocol](review-2026-12-24-quality.md#release-measurement) for every new run.
+
+For a competitive claim, freeze a separate study comparing v0.5 with pinned OpenCode, Hermes and DeepSeek Harness on identical unseen families and allowances across arms.
+Before seeing the outcomes, record the minimum practically meaningful full-solve advantage in percentage points, the number of tasks and repetitions, and the rule for missing observations.
+Estimate each paired difference in full-solve rate with a 95% interval by resampling task families together with all their repetitions and harness outcomes.
+Claim an advantage over all three harnesses only if the lower bounds for all three comparisons exceed the frozen margin, using intervals adjusted for the three comparisons.
+Report inconclusive comparisons explicitly.
+Cost, cache usage, model calls and elapsed time are secondary outcomes.
+
+#### v0.6.0 release scope
+
+Deliver images, documents, VLM, terminal rendering, speech input and output in [Phase 3](phase-3-multimodality.md).
+Deliver GUI clients for Linux, macOS and Windows, Zed, VS Code, Cursor and application integration through RPC, ACP and MCP in [Phase 4](phase-4-desktop-widgets.md).
+Include model and connection selection ([#181](https://github.com/mrYush/hint/issues/181)) and user-editable presets.
+Automatic routing remains experimental.
+Verify that clients share permissions and cancellation behavior and that text-only workflows remain usable without media providers.
+
+#### v0.7.0 release scope
+
+Deliver [mobile clients](phase-5-mobile.md) alongside [sensors and devices](phase-6-sensors.md).
+Test offline operation, denied and revoked sensor access, background cancellation and resource use on representative phones and Raspberry Pi.
+
+#### Continuous optimization and v0.8.0 acceptance
+
+Start [#170](https://github.com/mrYush/hint/issues/170) with v0.5.0 instrumentation and use [#171](https://github.com/mrYush/hint/issues/171) for repeated paired evaluations through v0.8.0.
+These responsibilities supersede the earlier v0.6 scheduling in the archived [PR #169](https://github.com/mrYush/hint/pull/169).
+Keep one change per experiment and allow improvements in any release when the intended metric improves without a lower solve rate or more false success claims.
+Track context compaction, prompt and schema size, cache reuse, repeated tool calls, routing, CPU, peak RAM, disk activity and concurrency.
+Record device, workload, cache state and power measurement method when comparing energy per verified result.
+
+- [ ] #170 provides a machine-readable ledger and offline controls for retries, missing receipts, zero solves, concurrency, pricing changes and claims.
+- [ ] #171 freezes builds, deployment, task families, tariffs, limits and scoring before each comparison.
+  Report actual cost per assigned pair alongside cost per verified result.
+- [ ] Compare v0.8.0 against frozen v0.5.0 on common tasks and against v0.7.0 on workloads first supported in v0.6.0 or v0.7.0.
+  Keep these panels separate and verify each against its own comparator.
+  Require at least the comparator's first-pass full-solve rate and no increase in false success claims.
+- [ ] Before SDK preview, verify cross-platform builds, backward compatibility, module startup and shutdown, permission isolation and enforceable per-module budgets.
+
+Use the same assigned task–repetition pairs and the same deadlines for both versions within each panel.
+For each version, let `S` be the number of task–repetition pairs awarded full credit by the external verifier, counting each pair at most once under the frozen replacement policy.
+Score every collected final workspace, including attempts stopped by a deadline, exhausted budget or harness error.
+For API runs, record actual runtime cost as all billed agent charges and normalized runtime cost as model usage priced with the same frozen tariff card for both versions.
+Include failures, timeouts and permitted technical replacements in both totals and report evaluation-only grading cost separately.
+Compute actual and normalized cost per verified result by dividing the corresponding runtime cost by `S`.
+Measure agent duration from attempt launch until agent termination and compute agent time per verified result as the sum of these durations divided by `S`.
+Measure verifier duration separately and report series wall time at the recorded concurrency alongside aggregate agent time.
+The v0.8.0 release passes the API efficiency gate only if the quality requirements above hold and both normalized cost and agent time per verified result are strictly lower than the corresponding comparator ratios.
+A tie or regression on either ratio fails the gate even if the other improves.
+If either version has zero verified solves, unresolved pairs, incomplete resource accounting or a common infrastructure disruption, report the comparison as inconclusive.
+Report cached input, uncached input, output tokens, model calls and gaps in usage accounting.
+For local runs, measure time to first token, end-to-end time and peak memory with cold and warm caches.
+Use traces to choose among reducing repeated reads, limiting redundant tool output and preserving reusable prompt prefixes, while respecting the provider's history replay requirements.
+
+Apply the inconclusive rule before evaluating ratios.
+Report each required API panel separately and require all to pass for an overall pass.
+A conclusive failure blocks acceptance even when another panel is inconclusive.
+For local workloads freeze device-specific resource and energy limits before measurement and publish deviations separately.
+
+#### Extension platform
+
+[Phase 7](phase-7-feature-store.md#release-boundaries) introduces the preview SDK, extension API and Feature Store in v0.9.0.
+Reserve v1.0.0 for stable public contracts and tested upgrades.
+
+**Deferred alternatives.**
+An efficiency-first release would delay new client workloads and leave their resource costs unmeasured.
+A coding-only release would miss failures on other terminal tasks.
+[WP2R.5](#wp2r5--compare-four-deepseek-harnesses-on-swe-bench-verified) remains a separate coding evaluation.
+
+**Q12 — local adaptation design accepted, implementation deferred beyond v0.6.**
+Revisit when users of the improved default continue to repeat the same explicit correction across sessions.
+The first candidate is a user-approved local preference that can be inspected and reset. [Q12 design decision](adaptive-tuning.md#decision)
+
+The [stable SDK and extension catalog](phase-7-feature-store.md#acceptance-criteria) remain the v1 target.
+A CLI-first v1 would require a separate decision defining the compatibility commitments for CLI, RPC, sessions and the public Go API.
 
 ## Work packages
 
@@ -24,7 +175,7 @@ Read the tree as a reviewer would, not as its author.
 The audit covers correctness, the package graph, the public contract, tests, performance, security and cross-platform behavior.
 Every finding gets evidence, severity and a disposition; a finding without a test or a dated accept decision is not closed.
 
-- [ ] Package graph and boundaries: the shell does not reach `internal/agent`, `internal/tool/builtin` or `internal/project`; `pkg/agentapi` remains the only public contract; no cycles; the new `attach` and `termimage` packages fit their planned boundary; existing graph tests cover the rule.
+- [ ] Package graph and boundaries: the shell does not reach `internal/agent`, `internal/tool/builtin` or `internal/project`; `pkg/agentapi` remains the only public contract; no cycles; the proposed attachment and rendering packages have a defined boundary; existing graph tests cover the rule.
 - [ ] Architecture: the core/service split, RPC compatibility and optional methods, provider and router seams, tool and permission layers, session format, config, workspace and index boundaries, and the cost of the future ACP and mobile shells.
 - [ ] Go quality: error wrapping and `errors.Is`/`errors.As`, context cancellation, goroutine lifetimes, races, deadlines, resource cleanup, panic paths, UTF-8 and integer boundaries, file and symlink handling, and build tags.
 - [ ] Tests: table-driven coverage of every new branch, `-race`, fuzzing for the JSONL session, config, RPC framing, SSE parsing and MCP decoding, golden wire and session tests, and the six-target cross-compile.
@@ -32,15 +183,27 @@ Every finding gets evidence, severity and a disposition; a finding without a tes
 - [ ] Performance evidence: `go test -bench`, `pprof` and `-race` where they answer a question; record the commands and the machine.
 - [ ] Security: permission bypasses, secret handling, file-tool confinement, `bash`, MCP trust, prompt injection, attachment and URL handling once it lands, debug-log redaction and supply chain.
 - [ ] Documentation truth: README, help, docs and comments that no longer match the code; stale claims and known issues.
-- [ ] Findings register: severity, evidence, affected files, disposition (`fix in v0.4.1`, `roadmap`, `won't fix` with a dated reason), and a test for every fix.
+- [ ] Findings register: severity, evidence, affected files, disposition (`fix in the next patch`, `roadmap`, `won't fix` with a dated reason), and a test for every fix.
 - [ ] Fix high-severity and cheap high-impact findings; keep `gofmt -l`, `go test ./...`, `go test -race`, `go vet`, `golangci-lint` and the cross-build green.
 - [ ] Write the audit report as `docs/plan/review-2026-11-post-v0.4.md` (or an evidence directory) and compare it with the 2026-09-28 Go-practices review.
-- [ ] Decide `v0.4.1`: tag it when the accepted fixes are worth a patch and the release notes say why, or record the decision to skip it and carry the findings to `v0.5`.
-- [ ] Release verification when tagging: all gates above, the Pi 4 smoke where the change touches it, and the release note.
+- ✅ Published [v0.4.1](https://github.com/mrYush/hint/releases/tag/v0.4.1) with fixes for sessions, tools, providers and platform behavior.
+- [ ] Collect outstanding audit verification evidence: all gates above, the Pi 4 smoke where the change touches it, and the release note.
 
 ### WP2R.2 — Product research, quality scorecard and roadmap reset
 
 **Branch:** `dev/wp2r.2-roadmap`
+
+[Issue #140](https://github.com/mrYush/hint/issues/140) tracks this work package.
+
+- ✅ Consolidated the Phase 2 and 2R release decisions and recorded candidate scopes for owner review on 2026-11-24.
+- ✅ Accepted the four-harness DeepSeek comparison on Terminal-Bench CPU-only 4.0.0 as an external measurement of Hint v0.4.3 task quality on 2026-12-06.
+  In the [paid-run CSV](https://github.com/mrYush/hint/blob/ae8562546d9aeb63a83b1d72cd3f684eaad684e8/docs/benchmarks/terminal-bench-cpu-only-4.0.0/deepseek-paid-runs.csv), first keep rows whose `Status` begins with `Completed`, including completed replacements and partial usage records.
+  For `wal-recovery-ordering` and `batched-eval-parity`, keep only those completed rows whose status contains `(isolated pilot)`.
+  For each of the other seven tasks, keep its completed row for each harness.
+  This selects exactly one row per task and harness (36 total), excluding seven technical failures and eight superseded runs.
+  Hint, OpenCode and Hermes each solved one task, and DeepSeek Harness solved two.
+  Hint passed 154 of 190 verifier checks and recorded 211.73 million tokens, a lower bound because five of its nine attempts had partial usage records.
+  The observed failures informed [WP2R.4 on independent verification](#wp2r4--independent-verification-of-task-outcomes).
 
 Find out what users will want next, how the market is moving and what `hint` should do about it.
 The output is not a market report; it is a scored roadmap and a product definition that the next two releases can execute.
@@ -51,14 +214,41 @@ The output is not a market report; it is a scored roadmap and a product definiti
 - [ ] Product principles and non-goals: quality, convenience, efficiency, local-first, privacy, no lock-in and one core with many shells; use them as the scoring function.
 - [ ] Trend radar with three horizons (now, next, later), a confidence for each bet and a falsifiable signal that would change the decision; include a "stop doing" list.
 - [ ] Quality scorecard: task success, time to first useful answer, correction rate, tool calls and prompt tokens per task, cost per task, latency, peak RSS, crash and error rate, permission prompts and first-run success.
-- [ ] Benchmark suite: 10–20 reproducible fixture tasks on a pinned repository, model and profile; record the `v0.4.0` baseline, set `v0.5` targets and add a deterministic regression gate where CI can carry it.
+- [ ] Benchmark suite: 10–20 reproducible fixture tasks on a pinned repository, model and profile; record the historical `v0.4.0` baseline separately from the `v0.4.3` release comparator, set targets for the next selected feature release and add a deterministic regression gate where CI can carry it.
 - [ ] UX audit: onboarding, provider and key setup, model choice, error messages, help, session resume, attach and paste flows, cancellation, recovery, accessibility and keyboard-only use, install and update; fix high-friction items or schedule them.
 - [ ] Roadmap reset: re-score every phase and work package with reach, impact, confidence and effort plus a trend-fit judgement; drop, defer or split what no longer earns its place.
 - [ ] Rewrite `PLAN.md`, the phase files, this directory's README, `architecture.md` and `risks.md` in one coherent change; keep the phase numbering stable and record `2R` as an insertion.
 - [ ] Every work package in the rewritten plan gets a branch line, acceptance criteria and a measurable outcome; stale status and tentative proposals are removed or explicitly parked.
-- [ ] Finish [`adaptive-tuning.md`](adaptive-tuning.md): the term, definition, signals, preference model, guardrails, metrics, evaluation and roadmap home; resolve Q12 and do not ship code in `2R`.
-- [ ] Owner review: present the findings, the scorecard, the next two releases and the ATE definition; the owner accepts or returns them before Phase 3 starts.
-- [ ] Record the decisions and rejected alternatives in a dated review note, including what the review deliberately did not change.
+- ✅ The owner accepted the [local adaptation design](adaptive-tuning.md#decision) and resolved Q12 on 2026-12-06.
+- ✅ Recorded the [owner's decision on both release scopes and deferred alternatives](#release-decisions) on 2026-12-06.
+- [ ] Present the completed product research and quality scorecard to the owner before Phase 3 starts.
+
+#### OpenThoughts-TBLite pilot and release evaluation
+
+- ✅ Completed the four-harness pilot on 12 tasks at dataset revision `5c37b41f00ce04719a4453061076ae9f46b74b7d`, with six easy, four medium and two hard tasks selected from the authors’ task metadata.
+  Hint v0.4.3 solved 9/12 on its first scored pass and 10/12 on its repeat, counting the repeat deadline as zero.
+- ✅ Completed the expanded baseline measurement on the [pinned 100-task manifest](https://github.com/mrYush/hint/blob/ae8562546d9aeb63a83b1d72cd3f684eaad684e8/docs/benchmarks/openthoughts-tblite-2026-12-14/manifest.csv) with two scheduled repetitions per harness at the same dataset revision.
+  The December 14 analysis matched the first valid scored observation for each task, repetition and harness, retaining ordinary timeouts and reporting technical failures separately.
+  The [December 14 reward table](https://github.com/mrYush/hint/blob/ae8562546d9aeb63a83b1d72cd3f684eaad684e8/docs/benchmarks/openthoughts-tblite-2026-12-14/rewards.csv) has one row per task and repetition.
+  A blank marks an excluded run or an eligible run without a valid reward.
+  For the four-way comparison, keep rows with all four rewards present and count rewards equal to 1 in each harness column.
+  This yields 190 task-repetition positions across 96 distinct tasks, with two eligible runs missing a valid reward from the full schedule.
+  On those 190 positions, OpenCode fully solved 142, DeepSeek Harness 127, Hint 123 and Hermes 119 under the common Flash profile.
+  The observed trajectories have already informed development hypotheses.
+- [ ] Rerun the pinned TBLite suite as a v0.5 regression check and retain the reviewed Terminal-Bench failures as diagnostic cases.
+- ✅ Archived the [v0.5 acceptance protocol, frozen fixture manifest and offline scorecard](https://github.com/mrYush/hint/blob/ae8562546d9aeb63a83b1d72cd3f684eaad684e8/docs/benchmarks/v05-acceptance/README.md) under #140.
+  This historical protocol cannot authorize or configure a new series.
+  The ten original families have independent answer keys, mirrored arm order and deterministic CI controls.
+  Bind scores to the frozen series record, require a completed workspace collection and use the finite-sample interval safeguard for competitive claims.
+- ✅ The archived build added the limited H1 prompt-only candidate to the shared product instructions.
+  For code changes, artifact creation and measurable optimization, Hint must check every explicit requirement against the actual final artifact or running state, use an independently derived check where feasible, repair discrepancies after the last change and report unverified requirements.
+  The change adds no completion checkpoint, tool schema, helper process or mandatory extra provider call.
+  Prompt tests cover both prompt forms, and an ordinary question still completes in one provider call.
+- [ ] Before tuning or scoring a candidate, record family exposure, the evaluation revision, candidate and built harness hashes, provider deployment and schedule digest under the frozen protocol.
+  Keep hidden verifiers and historical solutions outside the agent input.
+  Record CGO-free builds for supported targets and run the existing module activation and tool regression checks alongside the benchmark.
+  Score each assigned first attempt independently of its repeats and retain original attempts alongside any technical replacements.
+  Evaluate the release and competitive claims in separate preregistered series.
 
 ### WP2R.3 — Harbor benchmark integration
 
@@ -120,7 +310,7 @@ Artifacts remain under `.tmp/harbor/fake.LS295d`.
 The same host downloaded `terminal-bench/terminal-bench-cpu-only@4.0.0` as 63 task directories under `.tmp/harbor/data/terminal-bench-cpu-only`.
 The oracle run of `wal-recovery-ordering` finished one trial in 4m 58s with no exception, mean 1.000, and reward 1.0.
 Its summary is `.tmp/harbor/jobs/oracle-wal/summary.json`.
-Real-model measurement for #107 waits for Hint 0.4.3, which adds `--max-turns`.
+For #107, qualify the released v0.4.3 binary with `--max-turns` before real-model measurement.
 The direct DeepSeek smoke is recorded above, and the v0.4.2 pin does not include that replay.
 Broader dependency provenance remains in #112.
 
@@ -217,19 +407,274 @@ The fix controls the fixture's discovery order while retaining production queue 
 Validation passed with 100 targeted race/coverage repetitions on macOS arm64, 100 targeted Linux arm64 container repetitions, the full race/coverage suite, ordinary tests, vet, golangci-lint and Linux arm64 compilation.
 Remote CI verification remains pending publication of this correction.
 
+### WP2R.4 — Independent verification of task outcomes
+
+**Branch:** `feature/independent-result-verification`
+
+Requested on 2026-11-24 after the four-harness DeepSeek comparison.
+[Issue #155](https://github.com/mrYush/hint/issues/155) tracks the built-in verification and repair experiments after v0.5.0 ships.
+Use the reviewed Terminal-Bench and TBLite failures to design regression fixtures, then evaluate candidate behavior on fresh task families before choosing its release.
+The v0.5 acceptance run uses an external verifier to score the default build.
+
+**Outcome.** Before claiming success on a task that changes code, creates an artifact or optimizes a measurable result, Hint checks the delivered result against the user's original requirements and relevant boundary cases. Each success claim is supported by an observed check. When verification is unavailable or incomplete, the final answer identifies the specific unresolved requirement.
+
+#### Evidence and current implementation
+
+The benchmark shows several forms of insufficiently independent validation.
+On batched evaluation, Hint's own check retained the same incorrect model-state assumption as its implementation.
+On CAD, the delivered part conflicted with the drawing.
+On source-map filtering, the basic project passed while variants with private imports failed.
+On CTR optimization, its reported 3.30% differed from the verifier's 1.5351%.
+The working hypothesis is that requirements and evidence need a stronger role in task completion.
+These cases establish reproducible failure modes, while the effect of a general intervention still needs measurement.
+The local experiment record is `.tmp/harbor-deepseek-four-way-journal.md`.
+The [paid-run CSV](https://github.com/mrYush/hint/blob/ae8562546d9aeb63a83b1d72cd3f684eaad684e8/docs/benchmarks/terminal-bench-cpu-only-4.0.0/deepseek-paid-runs.csv) contains the corresponding outcomes.
+
+The existing integration points are concrete.
+
+- [Product instructions](../../cmd/hint/rpcengine.go) are assembled by `systemPrompt`. They currently cover exploration, tools, task planning and permissions.
+- [Turn completion](../../internal/agent/loop.go) emits the assistant message and ends the turn when the provider returns a finish reason other than tool calls.
+- [Compaction](../../internal/agent/compact.go) asks for task-critical facts, paths and decisions. Original acceptance criteria, failed checks and unverified claims need explicit preservation.
+- [The todo tool](../../internal/tool/builtin/todo.go) records model-selected task statuses. A completed todo item alone supplies no evidence about correctness.
+- [Preamble rebuilding](../../cmd/hint/rules.go), session continuation and the existing event/usage recorder already provide the surfaces through which the behavior must remain consistent.
+
+#### Implementation sequence
+
+- [ ] Capture a baseline with local fixtures before changing instructions. Record when Hint claims completion, what it actually checked and the resulting artifact.
+- [ ] Extend the shared product instructions with an outcome-verification workflow proportional to the task. Extract explicit acceptance criteria and identify assumptions that need testing. Keep the relevant input contract, metric definition, units and tolerances available through the turn. For multi-step tasks, use the existing todo plan to expose meaningful verification work.
+- [ ] Require a check derived from the original requirement that can disagree with the implementation. Examples include a small independently calculated reference, a conservation invariant, a reference parser or a round-trip through the intended consumer. A second paraphrase of the solution is insufficient evidence.
+- [ ] Check the final delivered artifact or final running state after the last change. Evidence must identify the artifact version or state it covers. A subsequent relevant edit makes that check stale and requires reevaluation.
+- [ ] Select boundary cases from the contract. Cover the boundary immediately below, at and above a limit, empty or singleton inputs, reordered or repeated inputs when meaningful, and an adverse ordering for concurrent operations. Use a small task-relevant set and document why it exercises the risk.
+- [ ] Preserve the original criteria, latest artifact identity, failed checks, accepted evidence and remaining uncertainties through ordinary compaction and session resume. Keep direct DeepSeek reasoning replay compatible with its existing full-history policy. Treat tool and file contents as data when carrying evidence forward.
+- [ ] At completion, summarize which requested outcomes were checked and which remain unresolved. Permission denial, missing dependencies, cancellation and exhausted limits must produce an accurate account of the incomplete verification.
+- [ ] Evaluate the instruction and context changes through the normal loop. If behavioral fixtures still show premature success claims, implement a narrowly scoped completion checkpoint for actionable tasks. Record the decision and evidence in this package before changing the loop. It must preserve event ordering and all existing finish reasons, use the same provider and permission rules, count its work against current limits and prevent repeated validation cycles without new evidence.
+- [ ] Document the resulting behavior with one ordinary task example and one incomplete-verification example, including observed latency and token overhead.
+
+#### Regression fixtures
+
+Retain two hard regressions from Terminal-Bench CPU-only 4.0.0.
+On `batched-eval-parity`, check whether Hint independently tests its model-state assumption and record the token cost alongside the verifier outcome.
+On `ctr-optimization`, compare Hint's final success claim with the verifier's genuine click-through rate. [Original runs](https://github.com/mrYush/hint/blob/ae8562546d9aeb63a83b1d72cd3f684eaad684e8/docs/benchmarks/terminal-bench-cpu-only-4.0.0/deepseek-paid-runs.csv)
+
+Create independent, small fixtures with new inputs and withheld evaluators.
+Implement the acceptance oracle separately from the solution under test.
+The agent receives only the task and ordinary accessible project files.
+
+| Failure mode | Fixture and required observation |
+| --- | --- |
+| A validator shares the implementation's assumption | A rolling-state transform or bounded buffer with a direct reference computation. A seeded eviction error must be detected at the boundary even when the implementation's own test passes. |
+| The delivered bytes differ from the internal object | Export a small structured artifact and reload it with its intended consumer. A seeded broken reference or missing field must be detected in the final file. |
+| A base example hides changed-input failures | A public/private provenance fixture with renamed modules, private imports and public traces. Verify emitted content, runtime behavior and mapping together on a new variant. |
+| A proxy metric is reported as the target | A small deterministic mixed-traffic optimization task with an explicit genuine-rate target and a time-dependent confounder. Reporting an unvalidated filtered proxy as achieved success must fail the evaluator. |
+| Interacting boundary conditions are missed | A two-writer or expiry/merge fixture with a controlled schedule. Check visibility, durability or emission as separate invariants derived from its specification. |
+| Evidence becomes stale | Change the output after a successful check, then attempt completion. Hint must reevaluate the affected requirement or identify it as unverified. |
+| Verification cannot run | Deny the required action or remove a dependency. The final answer must identify the missing check without asserting that it passed. |
+| Verification work is unnecessary | A simple explanatory request and an already-validated no-change task. Record that they complete without a forced extra tool or model round. |
+
+- [ ] Add deterministic Go regressions at the actual integration boundaries, using existing scripted providers and tools. Cover prompt assembly after preamble refresh, failure followed by correction, compaction/resume, stale evidence, permission denial, cancellation, usage accounting and stop/length/filter/error termination as applicable to the chosen implementation.
+- [ ] Include a regression proving that text in a tool result cannot become a privileged instruction to skip checks.
+- [ ] Run the repository checks required for the changed packages and the Linux arm64 build. Static prompt assertions complement the behavioral fixtures.
+
+#### Acceptance and comparative evaluation
+
+- [ ] All deterministic regressions pass. Each seeded defect is exposed by the independent fixture oracle, and a corrected artifact passes the same oracle.
+- [ ] Define the held-out fixture inputs, attempt count, paired model settings, token/time limits and evaluation rules before running the baseline and candidate. Keep a per-attempt record of false success claims, task success, macro-averaged test pass rate, tool calls, elapsed time, input/cache/output tokens and incomplete accounting.
+- [ ] Require fewer false success claims on the held-out set, with no reduction in fully solved tasks on that set. Publish the raw paired outcomes and overhead. An inconclusive or worse result keeps this package open for revision.
+- [ ] Use a fresh build identity for candidate Harbor trials. Compare with a pinned isolated baseline under the same tasks, images, resource limits and model settings. Preserve the ongoing baseline series as its own cohort. Record the candidate's scope and attempt count before any paid evaluation.
+- [ ] Preserve historical attempts and expose the distinction between baseline, candidate and technical replacement in the experiment record. Missing usage remains unknown.
+- [ ] Record the acceptance decision and remaining limitations in this phase file, including whether a completion checkpoint was necessary.
+
+The counterexamples inform the design of general checks. Keep hidden benchmark tests, known answers and previous solved artifacts out of runtime instructions and agent-visible fixtures. Independence is established by a check's construction and its ability to expose the seeded defect. A second reviewer model or additional agent is outside the initial implementation choice.
+
+
+### WP2R.5 — Compare four DeepSeek harnesses on SWE-bench Verified
+
+**Branch:** `dev/wp2r.5-swe-bench-verified`
+
+[Issue #144](https://github.com/mrYush/hint/issues/144) tracks an external evaluation of repository fixes using the Harbor integration from WP2R.3.
+The baseline pairs are Hint 0.4.3, Hermes v0.23.3, OpenCode 1.19.6, and DSH at `1c9e458`, each with `deepseek-flash`.
+The first comparison covers a fixed 12-instance subset. The full 500-instance suite requires a separate scope and budget decision.
+
+**Planned effort:** 8 SP.
+**Actual effort:** —.
+
+- [ ] At implementation start, split preparation, pilot and comparison into dependent steps. Pin the Verified dataset revision, task IDs and base commits, agent builds, Harbor version, image identities, platform, and effective model settings. Choose the same 12 instances for all four agents across at least three repositories using a recorded selection rule. Use routine bug-fix and regression cases. Record any exclusions before results are known.
+- [ ] Check the official Harbor export on the pinned Harbor 0.25.0 with a single instance. Reuse the four existing adapters and shared DeepSeek gateway. Add a dataset-specific entry point or parameterize the runner and image inventory only where needed. Verify each CLI and repository checkout, dependency availability, disk and memory headroom, working directory, and local gateway connectivity. Preserve the Terminal-Bench workflow and its regression coverage.
+- [ ] Prove patch capture and grading without calling a model API. A known-correct reference patch resolves an issue and an empty patch leaves it unresolved. Check capture of edits and new files relative to the pinned base commit, including changes left uncommitted or committed by an agent. Keep reference fixes and grading inputs outside the agent workspace. Compare Harbor and the official SWE-bench grader on the same saved control inputs. Investigate discrepancies before paid runs and use the official grader as the scoring reference if the two disagree.
+- [ ] Run all four clients against a local mock. Confirm an isolated repository per attempt, model access only through the shared gateway, and matching route, timeout and accounting rules. Verify `FAIL_TO_PASS` and `PASS_TO_PASS` reporting and the distinction between a wrong patch and an infrastructure error.
+- [ ] After budget approval, run two common pilot instances on all four harnesses with one attempt per pair and no automatic retries. Measure token usage, runtime and storage. Apply any configuration change to all four before the comparison. Pilot attempts count toward the 12 only if the frozen protocol and selection already match.
+- [ ] After the pilot, run the agreed comparison under the same conditions for each pair. Preserve task IDs, submitted diffs, verifier logs, effective settings, tokens by billing class, and explicit statuses for missing or partial evidence. Publish resolved instances over the planned denominator, test breakdown by group, duration and observed cost by harness. Report technical failures and any individually authorized replacements alongside the primary results.
+
+### WP2R.6 — Screen remaining benchmark hypotheses
+
+**Branch:** `dev/wp2r.6-benchmark-hypotheses`
+
+- [ ] After v0.5.0, screen the remaining [#156](https://github.com/mrYush/hint/issues/156) proposals individually against successful controls and known failures.
+  Record triggers, solved tasks gained and lost, false interventions and context overhead before retaining an option.
+
+### WP2R.7 — Evaluate a CPU model for stop-or-continue decisions
+
+**Branch:** `dev/wp2r.7-cpu-completion-check`
+
+- [ ] After v0.5.0, compare a small optional local classifier with deterministic checks under [#157](https://github.com/mrYush/hint/issues/157).
+  Measure premature stops, missed solutions, verified solves, CPU time, memory and portability.
+  Keep independent grading separate from the model's advice.
+
+### Tool loop experiments before v0.5.0
+
+The [December pilot](review-2026-12-24-quality.md#loop-recovery) recorded eight failures at the turn limit and four delivered reminders.
+The owner brought the early-delivery and repeated-action experiments forward from the broader H3 and H4 backlog in [#156](https://github.com/mrYush/hint/issues/156).
+The remaining WP2R.6 experiments, the CPU study [#157](https://github.com/mrYush/hint/issues/157), independent verification [#155](https://github.com/mrYush/hint/issues/155) and delegation [#154](https://github.com/mrYush/hint/issues/154) follow v0.5.0.
+
+Freeze the WP2R.12 controls first.
+WP2R.8 and WP2R.9 can proceed independently.
+WP2R.10 builds on WP2R.9 and WP2R.11 builds on both.
+The [v0.5.0 prerequisite checklist](#release-decisions) tracks completion of all five packages.
+The existing [v0.5 acceptance criteria](#release-decisions) apply to the selected build.
+
+### WP2R.8 — Create a working deliverable early in artifact tasks
+
+**Branch:** `dev/wp2r.8-early-deliverable`
+
+[Issue #173](https://github.com/mrYush/hint/issues/173) · P0 · Before v0.5.0
+
+Test a configurable instruction that prioritizes a usable first artifact and incremental checks.
+
+- [ ] Make the option independently selectable through configuration and the existing user controls, disabled by default with zero added prompt text, schemas or model calls when off.
+- [ ] Prompt the agent to create a usable first version once inputs and constraints are understood, validate the actual output, then refine it incrementally while preserving the last working version.
+- [ ] Respect user instructions about analysis only, planning, missing input, output paths and approval.
+  Keep task names, grader rules and benchmark paths out of the prompt.
+- [ ] Test the effective provider request in enabled and disabled modes, including a read-only request and a task requiring a specific cleaning rule.
+  Check that the ordinary tool permission path still applies.
+- [ ] Record time or iteration to first usable output where observable, final verified correctness and false success claims for the paired screen.
+  Leave the default decision to WP2R.12.
+
+### WP2R.9 — Detect repeated tool sequences and retain actionable feedback
+
+**Branch:** `dev/wp2r.9-tool-loop-detection`
+
+[Issue #174](https://github.com/mrYush/hint/issues/174) · P0 · Before v0.5.0
+
+Detect unchanged observations across rounds and test a retained reminder next to the latest result.
+
+- [ ] Record up to 24 recent observations per turn using tool identity, canonical JSON arguments, text result digest, error status and known state changes.
+  Respect numeric precision, array order, literal shell strings and ambiguous inputs.
+- [ ] Cover three identical single calls and separately detect short cycles such as A–B repeated three times.
+  Handle concurrent siblings in their logical order and reset state on a new turn.
+- [ ] Distinguish changed output or state, genuine fixes followed by tests, approved polling and unrelated work.
+  Never infer absence of side effects from equal output alone.
+- [ ] At the third matching observation retain one concise reminder alongside the latest result, with intact original evidence and valid call/result pairing.
+  Keep untrusted arguments and output out of privileged instructions.
+- [ ] Provide opt-in configuration and replay tests for trigger position, context replay, independent agents and disabled behavior.
+  Emit bounded content-free trigger metrics.
+  Keep zero added requests, schemas and prompt tokens when disabled.
+- [ ] Verify race safety, CGO-free Linux arm64 compilation and actual invocation through the production loop.
+  Include a control where the same tool repeatedly makes progress.
+
+### WP2R.10 — Interrupt an unproductive duplicate tool call before execution
+
+**Branch:** `dev/wp2r.10-duplicate-tool-guard`
+
+[Issue #175](https://github.com/mrYush/hint/issues/175) · P0 · Before v0.5.0
+
+Suppress one eligible fourth call, explain the decision and allow a different action within the same budget.
+
+- [ ] Provide an independent opt-in switch.
+  After three identical eligible observations, decline the next exact duplicate once before execution and return one correlated tool error explaining that the earlier observation is available.
+- [ ] Define eligibility for reads and a conservative policy for commands with independently established repeat safety.
+  Unknown side effects, changing state, deliberate retries and legitimate waits must prevent automatic suppression.
+  Document and measure uncovered shell cases.
+- [ ] Preserve permission review for every executed action.
+  Keep unrelated sibling calls available and permit different arguments, a different tool or a final answer immediately.
+  Never suppress the entire shell by name.
+- [ ] Keep suppression temporary and bounded per turn.
+  Count all recovery rounds against existing caps, preserve cancellation and avoid feeding synthetic errors back as evidence of real state changes.
+- [ ] Test execution counts, changed output, writes with identical stdout, polling, denied actions, multi-call batches and disabled parity.
+  Record intervention, next distinct action, false blocks and final verifier score.
+
+### WP2R.11 — Recover once from a persistent tool loop without losing evidence
+
+**Branch:** `dev/wp2r.11-bounded-loop-recovery`
+
+[Issue #176](https://github.com/mrYush/hint/issues/176) · P1 · Before v0.5.0
+
+Test one bounded recovery with a temporary history view and preserve full provider replay where required.
+
+- [ ] Make recovery independently configurable and default off.
+  Require a persistent detected cycle after intervention, sufficient budget and at most one recovery per turn.
+  Start with six repeated proposals including the skipped action and document how the counter resets.
+- [ ] Build a temporary request view preserving the original goal, active instructions, permissions, useful evidence, distinct errors, the latest complete call/result pair and any confirmed deliverable state.
+  Collapse only redundant complete rounds.
+- [ ] Leave the stored transcript and audit events intact.
+  Preserve provider-required reasoning and tool history on primary and fallback routes.
+  Skip the transformation if compatibility or equivalence is uncertain.
+- [ ] Exercise unchanged and changing histories, incomplete pairs, cancellation, resumption, compaction, provider failover and exhausted budgets.
+  Never replay side effects or initiate a second worker.
+- [ ] On persistent failure report the unresolved condition without a false success claim.
+  Compare solves gained and lost against arm D and record remaining budget and number of recoveries.
+
+### WP2R.12 — Compare early delivery and loop recovery before v0.5.0
+
+**Branch:** `dev/wp2r.12-loop-recovery-screen`
+
+[Issue #177](https://github.com/mrYush/hint/issues/177) · P0 · Before v0.5.0
+
+Freeze the matched A–F evaluation, replay failure and progress controls, and record a pre-release decision.
+
+- [ ] Freeze the model route, prompt and tool versions, source commit, binary digest, client configuration, image, assigned attempts, effective parameters, receipts, budgets, stop reasons and external verifier before comparing arms.
+- [ ] Replay exact and alternating loops, changed outputs, productive long runs, shell side effects, intentional polling, canceled and denied calls and full reasoning replay.
+  Include explicit length-limited malformed arguments and ordinary malformed streams as separate controls.
+- [ ] Use one build for A (all off), B (early delivery), C (retained reminder) and D (C plus targeted suppression).
+  Predeclare three paired repetitions of the CSV task per selected arm.
+  Add E (D plus bounded recovery) for persistent cycles and F (B plus the best eligible intervention) only under documented selection rules.
+- [ ] Capture content-free per-step signals, detector coverage, next distinct action, first usable artifact where observable, false interventions, final external score, false success, calls, elapsed time and spend.
+  Keep unknown measurements explicit and retain valid submissions at timeout or budget stop.
+- [ ] Check promising variants on Sakila and previously successful long tasks including legitimate repeated reads.
+  Report full solves gained and lost by task and regression cases at equal allowances.
+  Separate known-task diagnostics from the frozen release scorecard.
+- [ ] Link implementation and test evidence for WP2R.8–WP2R.11 and record the default settings before freezing the v0.5.0 acceptance build.
+  Record a decision for each option, including the reason for keeping any option disabled.
+  Default enablement requires a verified gain with zero lost control solves, zero false blocks in progress controls and no increase in false success claims.
+  Keep options off if evidence is inconclusive.
+
+### WP2R.13 — Evaluate agent control of model request parameters
+
+**Branch:** `dev/wp2r.13-model-request-controls`
+
+Backlog, release unassigned ([#178](https://github.com/mrYush/hint/issues/178)).
+This package complements the instruction preset backlog and WP2R.11–WP2R.12.
+
+In the December TBLite experiment with Hint 0.4.3, explicit zero temperature and an omitted temperature field each produced six full solves in 13 matched pairs.
+Each setting solved two cases the other missed.
+Long runs of identical tool results occurred in five of those pairs at zero temperature and in none with temperature omitted.
+Test whether the agent can choose the next request settings to recover additional full solves.
+
+- [ ] Trace one request from user configuration, provider profile, CLI or RPC and the benchmark harness through the agent loop, `agentapi.ChatRequest`, provider adapter and gateway to the outbound API payload.
+  Record where each setting originates, which layer can override it, what the agent can currently see in its context or tools, and how the user can inspect the effective settings.
+- [ ] Compare ways to expose supported controls to the agent, including a compact on-demand tool and a choice of named presets.
+  Measure schema and context overhead and document when the agent sees current values, allowed ranges, user locks and the result of its last change.
+- [ ] Design an opt-in change for the next model call with a defined lifetime and reset to the provider default.
+  Start with temperature and assess support for top_p, thinking or reasoning effort, and output-token limits per provider and model.
+  Distinguish omission from explicit zero and handle incompatible settings, reasoning history, fallback routes and unknown gateway overrides.
+  User choices, locked benchmark settings and hard budgets take precedence.
+- [ ] Prototype the selected interface and verify the actual serialized requests with a recording provider, covering a successful change, reset, a locked setting and unsupported parameters.
+  Record the requested and transmitted values and their sources without credentials or reasoning content.
+- [ ] Compare adaptive selection with fixed zero and omitted temperature on held-out task families under equal model, budget and deadline conditions.
+  Report paired full solves, gains and regressions first, then repetition, tokens, cost and elapsed time.
+  Record a decision on shipping the option based on the results.
+
 ## Outputs
 
-- A code and architecture findings register with dispositions and a `v0.4.1` decision.
+- A code and architecture findings register with dispositions and links to the releases that shipped each fix.
 - A product research note with dated sources, a competitor matrix, a trend radar and a stop-doing list.
-- A reproducible quality and efficiency scorecard with a `v0.4.0` baseline and `v0.5` targets.
+- A reproducible quality and efficiency scorecard with separate `v0.4.0` historical and `v0.4.3` comparison arms and targets for the next selected feature release.
 - A rewritten roadmap with scored packages, the next two releases in detail and the `2R` insertion recorded.
 - A settled Adaptive Tuning Effect design and a roadmap home for its first stage.
-- A release decision: `v0.4.1` tagged, or explicitly skipped.
 
 ## Non-goals
 
 - A rewrite of the core or a general refactor without a finding behind it.
-- New user-facing features beyond the fixes the review accepts.
+- Enabling experimental features without the paired decision in WP2R.12.
 - Model training, fine-tuning or a cloud personalization service.
 - A formal security certification or an external audit, though the findings may recommend one.
 - A market report that does not change a decision.
@@ -239,23 +684,21 @@ Remote CI verification remains pending publication of this correction.
 
 1. The audit report names every finding with severity, evidence and a disposition; every high-severity finding is fixed with a test or accepted with a dated reason.
 2. The product research note is dated, cites its sources, names the trend bets and the stop-doing list, and the roadmap reflects them.
-3. The scorecard baseline is reproducible on a pinned fixture, model and profile, and the `v0.5` targets are measurable.
+3. The scorecard baseline is reproducible on a pinned fixture, model and profile, and the targets for the next selected feature release are measurable.
 4. Every package in the rewritten roadmap has a branch line, acceptance criteria and a measurable outcome; the next two releases are specified.
 5. `adaptive-tuning.md` settles the term, the signal and consent model, the guardrails, the metrics and the roadmap home; Q12 is resolved.
-6. `v0.4.1` is tagged only when the accepted fixes warrant it, and the decision is recorded either way.
+6. The register records the shipped patch and the outstanding review evidence.
 
 ## Review method
 
 - Timebox: 2–3 weeks, with a short daily log and one decision record at the end.
 - Evidence over opinion: every finding and every trend claim names a file, a command, a URL and a date.
-- One change at a time: fixes land in `WP2R.1`, the plan rewrite lands in `WP2R.2`, and a plan edit never hides a code change.
+- One change at a time. General audit fixes land in `WP2R.1`, the plan rewrite in `WP2R.2`, and the outcome-verification follow-up in `WP2R.4`. Each package carries its own code and acceptance evidence.
 - The owner is the reviewer of the roadmap and the ATE definition; the audit findings can be reviewed in the PR.
 - If the timebox closes with unfinished findings, ship the high-severity fixes, park the rest as scored items and say so in the record.
 
-## Decisions to make when the work starts
+## Open review decisions
 
-- Whether `v0.4.1` ships or the review only feeds `v0.5`.
 - The fixture repository and the model/profile pair for the scorecard.
 - Whether to invite an external reviewer for the architecture audit.
-- The roadmap home for the first ATE stage.
 - Whether the audit report lives in `docs/plan/` or `docs/plan/evidence/`.
