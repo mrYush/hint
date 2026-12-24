@@ -80,8 +80,14 @@ func TestOpenCancellationAndPermanentFailure(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	path := filepath.Join(t.TempDir(), "cancel", "index.db")
-	if _, err := OpenContext(ctx, path, Options{}); !errors.Is(err, context.Canceled) {
+	if _, err := OpenContext(ctx, path, Options{}); !errors.Is(err, context.Canceled) || errors.Is(err, ErrBusy) {
 		t.Fatalf("cancellation: %v", err)
+	}
+	// A deadline before the first attempt has no observed lock to retry.
+	expired, stop := context.WithTimeout(t.Context(), 0)
+	defer stop()
+	if _, err := OpenContext(expired, path, Options{}); !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrBusy) {
+		t.Fatalf("deadline before open: %v", err)
 	}
 	if _, err := os.Stat(filepath.Dir(path)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("canceled open touched disk: %v", err)
@@ -191,7 +197,13 @@ func TestPeerOpenRetriesAfterAttemptDeadline(t *testing.T) {
 	calls := 0
 	err = retryPeerBusy(ctx, func() error {
 		calls++
-		peer, err := OpenContext(ctx, path, Options{OperationTimeout: 50 * time.Millisecond})
+		// Only the locked attempt needs a short deadline. Let the unlocked
+		// retry use the normal open budget within the same parent deadline.
+		var options Options
+		if calls == 1 {
+			options.OperationTimeout = 50 * time.Millisecond
+		}
+		peer, err := OpenContext(ctx, path, options)
 		if peer != nil {
 			t.Cleanup(func() {
 				if err := peer.Close(); err != nil {
