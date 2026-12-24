@@ -277,6 +277,7 @@ This companion package supplies external evaluation evidence for WP2R.2 and keep
   Offline agent tests cover the first call, a later call after two populated traces and replay of a text answer on the next user turn.
   Only usage reported alongside or after the finish reason can confirm zero reasoning tokens.
   Missing usage alone cannot establish an empty trace, and incomplete tool streams fail before execution.
+  Two-turn tests verify that early EOF and malformed stream records cannot put partial reasoning into the next request.
   Debug logs omit reasoning while the session retains it for replay.
   Hint configured no spend cap.
   Harbor accepts a direct host when `reasoning_expectation` is `endpoint-default`.

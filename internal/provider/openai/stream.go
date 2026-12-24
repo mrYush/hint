@@ -43,7 +43,7 @@ func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<-
 	defer close(out)
 	defer func() { _ = resp.Body.Close() }()
 
-	dec := &decoder{log: c.debugf, keepEmptyReasoning: c.profile.DeepSeekThinking() == config.ThinkingEnabled}
+	dec := &decoder{log: c.debugf, preserveReasoning: c.profile.DeepSeekThinking() == config.ThinkingEnabled}
 	delivered := false
 
 	// emit forwards one event unless the consumer cancelled. The contract
@@ -228,11 +228,11 @@ type decoder struct {
 	// grammar joins them with newlines at the blank-line record boundary.
 	data []string
 
-	// Defer an explicitly empty trace until successful completion so it does
-	// not count as delivered output when a provider disconnects.
-	keepEmptyReasoning bool
-	sawReasoningField  bool
-	emittedReasoning   bool
+	// Direct DeepSeek history must be safe to replay on a later tool turn.
+	// Empty traces are deferred until the response is complete.
+	preserveReasoning bool
+	sawReasoningField bool
+	emittedReasoning  bool
 	// Missing usage also decodes to zero in agentapi.Usage. Only an explicit
 	// count can confirm that a provider omitted an empty trace.
 	confirmedZero    bool
@@ -391,22 +391,25 @@ func (d *decoder) finalizeAfter(delivered bool) ([]agentapi.ChatEvent, *agentapi
 	}
 
 	var events []agentapi.ChatEvent
-	replayTools := d.keepEmptyReasoning && len(calls) > 0
-	complete := d.done && !d.malformed
-	emptyReplay := d.keepEmptyReasoning && complete && !d.nonzeroReasoning &&
-		(d.sawReasoningField || d.confirmedZero) && (replayTools || d.textStop)
-	if replayTools {
-		// Validate before exposing calls to the agent. A truncated turn may
-		// otherwise execute a tool whose result cannot be sent back.
-		if !complete || d.finish != agentapi.FinishToolCalls {
-			return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "incomplete DeepSeek tool stream for reasoning replay")
+	if d.preserveReasoning {
+		// A terminal error keeps the agent from committing streamed fragments
+		// to history or executing a tool whose result cannot be replayed.
+		hasCalls := len(calls) > 0
+		validFinish := d.textStop
+		if hasCalls {
+			validFinish = d.finish == agentapi.FinishToolCalls
 		}
-		if !d.emittedReasoning && !emptyReplay {
-			return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "missing reasoning_content for DeepSeek tool call without confirmed zero reasoning usage")
+		complete := d.done && !d.malformed && validFinish
+		if !complete && (hasCalls || d.emittedReasoning) {
+			return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "incomplete DeepSeek stream for reasoning replay")
 		}
-	}
-	if !d.emittedReasoning && emptyReplay {
-		events = append(events, agentapi.ChatEvent{Kind: agentapi.ChatThinkingDelta})
+		if !d.emittedReasoning {
+			if complete && !d.nonzeroReasoning && (d.sawReasoningField || d.confirmedZero) {
+				events = append(events, agentapi.ChatEvent{Kind: agentapi.ChatThinkingDelta})
+			} else if hasCalls {
+				return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "missing reasoning_content for DeepSeek tool call without confirmed zero reasoning usage")
+			}
+		}
 	}
 	for i := range calls {
 		events = append(events, agentapi.ChatEvent{Kind: agentapi.ChatToolCall, Call: &calls[i]})

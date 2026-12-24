@@ -132,7 +132,7 @@ func TestToolReplayEvidence(t *testing.T) {
 		{"both", `"reasoning_content":"kept","reasoning":"ignored"`, zero, false, "kept"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := &decoder{keepEmptyReasoning: true}
+			d := &decoder{preserveReasoning: true}
 			events := feedAll(d, `data: {"choices":[{"delta":{`+tc.fields+`}}]}`, "", call, "", tc.usage, "", done, "")
 			tail, err := d.finalize(len(events) > 0)
 			if tc.reject {
@@ -159,7 +159,7 @@ func TestToolReplayEvidence(t *testing.T) {
 		"conflicting usage": {call, positive, zero, done},
 	} {
 		t.Run(name, func(t *testing.T) {
-			d := &decoder{keepEmptyReasoning: true}
+			d := &decoder{preserveReasoning: true}
 			for _, frame := range frames {
 				feedAll(d, frame, "")
 			}
@@ -192,7 +192,7 @@ func TestDeepSeekToolUsageOrder(t *testing.T) {
 		{"null_final", []string{zero, call, fmt.Sprintf(usageFrame, "null")}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := &decoder{keepEmptyReasoning: true}
+			d := &decoder{preserveReasoning: true}
 			for _, f := range tc.frames {
 				feedAll(d, f, "")
 			}
@@ -279,6 +279,94 @@ func TestDeepSeekTextReplayAcrossTurns(t *testing.T) {
 				} else if agentapi.KindOf(failure) != agentapi.ErrInvalidRequest || n.Load() != 1 {
 					t.Errorf("expected local rejection: requests=%d error=%v", n.Load(), failure)
 				}
+			}
+		})
+	}
+}
+
+func TestDeepSeekPartialReasoningAcrossTurns(t *testing.T) {
+	const (
+		trace = `data: {"choices":[{"delta":{"reasoning_content":"fragment"}}]}` + "\n\n"
+		stop  = `data: {"choices":[{"delta":{"content":"answer"},"finish_reason":"stop"}]}` + "\n\n"
+		done  = "data: [DONE]\n\n"
+	)
+	for _, tc := range []struct {
+		name, tail string
+		valid      bool
+	}{
+		{"EOF during reasoning", "", false},
+		{"malformed frame before stop", "data: {\n\n" + stop + done, false},
+		{"missing sentinel", stop, false},
+		{"missing finish", done, false},
+		{"complete", stop + done, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if requests.Add(1) == 1 {
+					fmt.Fprint(w, trace+tc.tail)
+					return
+				}
+				var req wireRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+				var assistants int
+				for _, m := range req.Messages {
+					if m.Role == "assistant" {
+						assistants++
+						if !tc.valid || m.ReasoningContent == nil || *m.ReasoningContent != "fragment" {
+							t.Error("unexpected reasoning in follow-up")
+						}
+					}
+				}
+				if (tc.valid && assistants != 1) || (!tc.valid && assistants != 0) {
+					t.Error("incorrect assistant history in follow-up")
+				}
+				fmt.Fprint(w, trace+stop+done)
+			}))
+			defer srv.Close()
+			c := New(testProfile("https://api.deepseek.com"), WithHTTPClient(srv.Client()))
+			c.url = srv.URL
+			a := agent.New(c, agent.WithTools(probeTool{}))
+			history := []agentapi.Message{agentapi.UserMessage("one")}
+			var failed, streamed bool
+			var finish agentapi.FinishReason
+			for ev := range a.RunTurn(t.Context(), history) {
+				switch ev.Kind {
+				case agentapi.EventThinkingDelta:
+					streamed = true
+				case agentapi.EventMessage:
+					history = append(history, *ev.Message)
+				case agentapi.EventError:
+					failed = true
+				case agentapi.EventTurnEnd:
+					finish = ev.FinishReason
+				}
+			}
+			if !streamed {
+				t.Fatal("fixture did not deliver reasoning")
+			}
+			if tc.valid {
+				if failed || finish != agentapi.FinishStop || len(history) != 2 {
+					t.Error("complete answer lost")
+				}
+			} else if !failed || finish != agentapi.FinishError || len(history) != 1 {
+				t.Error("incomplete reasoning committed as a successful answer")
+			}
+			history = append(history, agentapi.UserMessage("two"))
+			var answered bool
+			for ev := range a.RunTurn(t.Context(), history) {
+				if ev.Kind == agentapi.EventError {
+					t.Error(ev.Err)
+				}
+				if ev.Kind == agentapi.EventMessage {
+					answered = ev.Message.Text() == "answer"
+				}
+			}
+			if !answered || requests.Load() != 2 {
+				t.Error("follow-up did not complete")
 			}
 		})
 	}
