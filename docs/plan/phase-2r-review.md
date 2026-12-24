@@ -273,6 +273,12 @@ This companion package supplies external evaluation evidence for WP2R.2 and keep
   The conversation made two `read_file` calls and then answered.
   Each later request sent `thinking.type` `enabled` and `reasoning_content` for every previous assistant message.
   Those traces were explicit empty strings, and DeepSeek accepted the following requests.
+  [#198](https://github.com/mrYush/hint/issues/198) extends this case to complete tool streams with explicitly zero reasoning usage on `fix/zero-reasoning-tool-turn`.
+  Offline agent tests cover the first call, a later call after two populated traces and replay of a text answer on the next user turn.
+  Only usage reported alongside or after the finish reason can confirm zero reasoning tokens.
+  Missing usage alone cannot establish an empty trace, and incomplete tool streams fail before execution.
+  Two-turn tests verify that early EOF and malformed stream records cannot put partial reasoning into the next request.
+  Debug logs omit reasoning while the session retains it for replay.
   Hint configured no spend cap.
   Harbor accepts a direct host when `reasoning_expectation` is `endpoint-default`.
   `non-thinking` stays limited to an operator-verified gateway that is not a `deepseek.com` host.

@@ -1212,3 +1212,23 @@ func TestShellNeverImportsTheAgent(t *testing.T) {
 		}
 	}
 }
+
+func TestTraceEventOmitsThinking(t *testing.T) {
+	trace, err := debuglog.Open(t.TempDir(), time.Now(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := rpcSession{trace: trace}
+	msg := agentapi.Message{Role: agentapi.RoleAssistant, Content: []agentapi.ContentPart{agentapi.Thinking("private-trace"), agentapi.Text("visible")}}
+	s.traceEvent(agentapi.Event{Kind: agentapi.EventMessage, Message: &msg})
+	if err := trace.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(trace.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(data, []byte("private-trace")) || !bytes.Contains(data, []byte("visible")) || msg.Thinking() != "private-trace" || msg.Text() != "visible" {
+		t.Fatal("trace leaked reasoning, dropped visible text or modified history")
+	}
+}
