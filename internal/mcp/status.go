@@ -139,7 +139,7 @@ const pingTimeout = 5 * time.Second
 
 // ping performs the MCP ping health check on a legacy server. The
 // 2026-07-28 revision removed ping; there the successful discovery done
-// by Connect is the health check.
+// by Connect is historical evidence, not a live health check.
 func (s *server) ping(ctx context.Context) (string, error) {
 	s.mu.Lock()
 	sess := s.sess
@@ -154,7 +154,7 @@ func (s *server) ping(ctx context.Context) (string, error) {
 		return "", errors.New("not connected")
 	}
 	if modern {
-		return "discover", nil
+		return "discovered (not a live check)", nil
 	}
 	timeout := s.cfg.Timeout
 	if timeout <= 0 || timeout > pingTimeout {

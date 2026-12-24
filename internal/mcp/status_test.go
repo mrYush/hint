@@ -123,7 +123,7 @@ func TestManagerStatusModern(t *testing.T) {
 		wantState  State
 		wantHealth string
 	}{
-		{name: "discovered", wantState: StateRunning, wantHealth: "discover"},
+		{name: "discovered", wantState: StateRunning, wantHealth: "discovered (not a live check)"},
 		{name: "listing fails", listErr: &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "listing failed"}, wantState: StateFailed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -157,5 +157,35 @@ func TestManagerStatusModern(t *testing.T) {
 				t.Errorf("ping calls = %d, want none on modern MCP", got)
 			}
 		})
+	}
+}
+
+func TestManagerStatusModernAfterDisconnect(t *testing.T) {
+	t.Parallel()
+	conn := newHangingConn()
+	conn.modern = true
+	conn.toolsReply = true
+	m, err := NewManager([]ServerConfig{{Name: "modern", Transport: TransportStdio, Command: "unused"}}, Options{
+		Dial: func(ctx context.Context, _ ServerConfig) (*sdk.ClientSession, error) {
+			client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "v0"}, &sdk.ClientOptions{Capabilities: &sdk.ClientCapabilities{}})
+			return client.Connect(ctx, hangingTransport{conn: conn}, nil)
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewManager: %v", err)
+	}
+	t.Cleanup(func() { _ = m.Close() })
+	if _, err := m.Status(context.Background()); err != nil {
+		t.Fatalf("first Status: %v", err)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatalf("close connection: %v", err)
+	}
+	statuses, err := m.Status(context.Background())
+	if err != nil {
+		t.Fatalf("second Status: %v", err)
+	}
+	if len(statuses) != 1 || statuses[0].Health != "discovered (not a live check)" {
+		t.Fatalf("statuses = %+v; want historical discovery, not a live check", statuses)
 	}
 }
