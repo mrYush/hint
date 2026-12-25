@@ -499,3 +499,41 @@ func TestSessionRoutePreservesReasoningAcrossFallback(t *testing.T) {
 	cfg.Providers[1].DeepSeekReplay = true
 	check(true, true)
 }
+
+func TestReselectProfileClearsFallbackAcrossRestore(t *testing.T) {
+	as, _, _, _ := testAssembly(t, &fakeChat{}, "")
+	as.cfg = twoProfiles()
+	eng, cl, stop := testEngineServer(t, as)
+	view, err := cl.OpenSession(t.Context(), rpc.OpenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := eng.liveSession(view.ID)
+	if err := live.rec.Append(agentapi.UserMessage("first")); err != nil {
+		t.Fatal(err)
+	}
+	answer := agentapi.AssistantMessage("answer")
+	answer.Content = append(answer.Content, agentapi.Thinking("private"))
+	answer.ReplayProfile = "fake"
+	answer.ReasoningOrigin = "fallback-origin"
+	if err := live.rec.Append(answer); err != nil {
+		t.Fatal(err)
+	}
+	check := func(messages []agentapi.Message) {
+		t.Helper()
+		last := messages[len(messages)-1]
+		if last.ReplayProfile != "" || last.ReasoningOrigin != "fallback-origin" || last.Thinking() != "private" {
+			t.Fatal("profile selection must reset routing while preserving trace ownership")
+		}
+	}
+	if _, err := cl.SetProfile(t.Context(), view.ID, rpc.ProfileRef{Profile: "fake"}); err != nil {
+		t.Fatal(err)
+	}
+	check(live.Messages())
+	stop()
+	eng2, cl2 := testEngine(t, as)
+	if _, err := cl2.AttachSession(t.Context(), view.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(eng2.liveSession(view.ID).Messages())
+}

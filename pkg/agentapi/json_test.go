@@ -54,6 +54,7 @@ func TestMessageRoundTrip(t *testing.T) {
 		"user":           agentapi.UserMessage("what does main.go do?"),
 		"assistant text": agentapi.AssistantMessage("It wires up the CLI."),
 		"assistant with thinking": {
+			ReplayProfile:   "selected",
 			ReasoningOrigin: "source",
 			Role:            agentapi.RoleAssistant,
 			Content: []agentapi.ContentPart{

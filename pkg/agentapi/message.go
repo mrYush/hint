@@ -192,6 +192,9 @@ func validateMediaSource(noun, url string, data []byte, mediaType string) error 
 // It deliberately carries no identifier and no timestamp: those belong to the
 // session record that wraps a message, not to the value sent upstream.
 type Message struct {
+	// ReplayProfile is the selected profile when reasoning was recorded.
+	// An explicit profile switch clears it without changing ReasoningOrigin.
+	ReplayProfile string `json:"replay_profile,omitempty"`
 	// ReasoningOrigin binds private thinking to its source for replay.
 	ReasoningOrigin string `json:"reasoning_origin,omitempty"`
 

@@ -119,28 +119,26 @@ func (r *Router) StreamWithFallback(ctx context.Context, req agentapi.ChatReques
 	return out, nil
 }
 
-// ownsReplay keeps tool results with the fallback that requested them.
-// A new user turn starts on the selected profile, even after a session restore.
-func ownsReplay(p agentapi.ChatProvider, req agentapi.ChatRequest) bool {
-	owner, ok := p.(interface{ ReplayOrigin() string })
+// resumeFallback follows the latest assistant's route only while both the
+// selected profile and the configured fallback still match the conversation.
+func (r *Router) resumeFallback(req agentapi.ChatRequest) bool {
+	owner, ok := r.fallback.(interface{ ReplayOrigin() string })
 	if !ok || len(req.Tools) == 0 {
 		return false
 	}
-	i := len(req.Messages) - 1
-	for i >= 0 && req.Messages[i].Role == agentapi.RoleTool {
-		i--
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		m := req.Messages[i]
+		if m.Role == agentapi.RoleAssistant {
+			return m.ReplayProfile != "" && m.ReplayProfile == r.primary.Name() &&
+				m.ReasoningOrigin != "" && m.ReasoningOrigin == owner.ReplayOrigin()
+		}
 	}
-	if i < 0 || i == len(req.Messages)-1 {
-		return false
-	}
-	m := req.Messages[i]
-	return m.Role == agentapi.RoleAssistant && len(m.ToolCalls) > 0 &&
-		m.ReasoningOrigin != "" && m.ReasoningOrigin == owner.ReplayOrigin()
+	return false
 }
 
 // run resumes a fallback's replay history or starts with the primary.
 func (r *Router) run(ctx context.Context, req agentapi.ChatRequest, out chan<- agentapi.ChatEvent, onFallback func()) {
-	if !ownsReplay(r.fallback, req) {
+	if !r.resumeFallback(req) {
 		err := r.attemptWithRetries(ctx, r.primary, req, out)
 		if err == nil {
 			return

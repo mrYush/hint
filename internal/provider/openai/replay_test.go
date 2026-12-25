@@ -526,7 +526,8 @@ func TestFallbackContinuesToolReplay(t *testing.T) {
 			}))
 			defer primary.Close()
 			fallback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if calls.Add(1) == 1 {
+				n := calls.Add(1)
+				if n == 1 {
 					if marker != "" {
 						fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"reasoning\":%q}}]}\n\n", marker)
 					}
@@ -538,19 +539,31 @@ func TestFallbackContinuesToolReplay(t *testing.T) {
 					return
 				}
 				var req wireRequest
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 3 || req.Messages[1].ReasoningContent == nil || *req.Messages[1].ReasoningContent != marker || req.Messages[2].ToolCallID != "call_1" {
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != map[int32]int{2: 3, 3: 5}[n] || req.Messages[1].ReasoningContent == nil || *req.Messages[1].ReasoningContent != marker || req.Messages[2].ToolCallID != "call_1" {
 					t.Error("fallback lost replay or tool result")
+					return
 				}
-				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+				if n == 3 && (req.Messages[3].ReasoningContent == nil || *req.Messages[3].ReasoningContent != "answer-trace" || req.Messages[4].Role != "user") {
+					t.Error("lost previous answer or next question")
+				}
+				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"reasoning\":\"answer-trace\",\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
 			}))
 			defer fallback.Close()
 			p, q := testProfile(primary.URL), testProfile(fallback.URL)
 			q.Name = "fallback"
 			p.DeepSeekReplay, q.DeepSeekReplay = true, true
 			a := agent.New(router.New(New(p), router.WithFallback(New(q))), agent.WithTools(probeTool{}))
-			for _, want := range []string{"done", "fresh"} {
+			var history []agentapi.Message
+			for turn, want := range []string{"done", "done", "fresh"} {
+				if turn == 2 {
+					history = nil
+				}
+				history = append(history, agentapi.UserMessage("probe"))
 				var answer string
-				for ev := range a.RunTurn(t.Context(), []agentapi.Message{agentapi.UserMessage("probe")}) {
+				for ev := range a.RunTurn(t.Context(), history) {
+					if ev.Kind == agentapi.EventMessage {
+						history = append(history, *ev.Message)
+					}
 					if ev.Kind == agentapi.EventError {
 						t.Fatal(ev.Err)
 					}
@@ -562,7 +575,7 @@ func TestFallbackContinuesToolReplay(t *testing.T) {
 					t.Fatalf("expected %q, got %q", want, answer)
 				}
 			}
-			if attempts.Load() != 2 || calls.Load() != 2 {
+			if attempts.Load() != 2 || calls.Load() != 3 {
 				t.Fatalf("primary=%d fallback=%d", attempts.Load(), calls.Load())
 			}
 		})
