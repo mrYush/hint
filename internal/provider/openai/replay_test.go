@@ -511,3 +511,114 @@ func TestReplayOriginIsolation(t *testing.T) {
 		t.Fatal("expected redirect to stop at the original endpoint")
 	}
 }
+
+func TestFallbackContinuesToolReplay(t *testing.T) {
+	for _, marker := range []string{"private", ""} {
+		t.Run(fmt.Sprintf("length_%d", len(marker)), func(t *testing.T) {
+			var attempts, calls atomic.Int32
+			primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if attempts.Add(1) == 1 {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"fresh\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			}))
+			defer primary.Close()
+			fallback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) == 1 {
+					if marker != "" {
+						fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"reasoning\":%q}}]}\n\n", marker)
+					}
+					fmt.Fprintf(w, probeFrame+"\n\n", 1)
+					if marker == "" {
+						fmt.Fprintf(w, usageFrame+"\n\n", "0")
+					}
+					fmt.Fprint(w, "data: [DONE]\n\n")
+					return
+				}
+				var req wireRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 3 || req.Messages[1].ReasoningContent == nil || *req.Messages[1].ReasoningContent != marker || req.Messages[2].ToolCallID != "call_1" {
+					t.Error("fallback lost replay or tool result")
+				}
+				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			}))
+			defer fallback.Close()
+			p, q := testProfile(primary.URL), testProfile(fallback.URL)
+			q.Name = "fallback"
+			p.DeepSeekReplay, q.DeepSeekReplay = true, true
+			a := agent.New(router.New(New(p), router.WithFallback(New(q))), agent.WithTools(probeTool{}))
+			for _, want := range []string{"done", "fresh"} {
+				var answer string
+				for ev := range a.RunTurn(t.Context(), []agentapi.Message{agentapi.UserMessage("probe")}) {
+					if ev.Kind == agentapi.EventError {
+						t.Fatal(ev.Err)
+					}
+					if ev.Kind == agentapi.EventTextDelta {
+						answer += ev.Text
+					}
+				}
+				if answer != want {
+					t.Fatalf("expected %q, got %q", want, answer)
+				}
+			}
+			if attempts.Load() != 2 || calls.Load() != 2 {
+				t.Fatalf("primary=%d fallback=%d", attempts.Load(), calls.Load())
+			}
+		})
+	}
+}
+
+func TestReplayErrorPrivacy(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		kind   agentapi.ErrorKind
+	}{
+		{"http", 400, agentapi.ErrInvalidRequest}, {"rate limit", 429, agentapi.ErrRateLimited}, {"stream", 200, agentapi.ErrAuth},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const marker = "synthetic-marker"
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req wireRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 3 || req.Messages[1].ReasoningContent == nil || *req.Messages[1].ReasoningContent != marker {
+					t.Error("missing replay")
+					return
+				}
+				w.Header().Set("Retry-After", "7")
+				w.WriteHeader(tc.status)
+				if tc.status == 200 {
+					fmt.Fprintf(w, "data: {\"error\":{\"code\":401,\"message\":\"invalid %s\"}}\n\n", marker)
+					return
+				}
+				fmt.Fprintf(w, "{\"detail\":\"invalid %s\"}", marker)
+			}))
+			defer srv.Close()
+			p := testProfile(srv.URL)
+			p.DeepSeekReplay = true
+			msg := agentapi.AssistantMessage("answer")
+			msg.Content = append(msg.Content, agentapi.Thinking(marker))
+			msg.ReasoningOrigin = reasoningOrigin(p)
+			req := agentapi.ChatRequest{Messages: []agentapi.Message{agentapi.UserMessage("probe"), msg, agentapi.UserMessage("continue")}, Tools: []agentapi.ToolSchema{{Name: "probe", InputSchema: probeTool{}.InputSchema()}}}
+			var logs strings.Builder
+			c := New(p, WithSlogLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+			events, err := c.Stream(t.Context(), req)
+			if err == nil {
+				for _, ev := range collect(t, events) {
+					if ev.Kind == agentapi.ChatError {
+						err = ev.Err
+					}
+				}
+			}
+			var e *agentapi.Error
+			if !asAgentError(err, &e) || e.Kind != tc.kind || e.Provider != p.Name {
+				t.Fatal("lost provider error classification")
+			}
+			if tc.status != 200 && e.StatusCode != tc.status || tc.status == 429 && e.RetryAfterSeconds != 7 {
+				t.Fatal("lost HTTP error metadata")
+			}
+			if strings.Contains(err.Error(), marker) || strings.Contains(logs.String(), marker) {
+				t.Error("echoed reasoning reached error or debug log")
+			}
+		})
+	}
+}

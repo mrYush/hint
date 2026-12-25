@@ -646,6 +646,9 @@ Changing the configured URL through a project override clears inherited replay u
 Changing it with `HINT_API_URL` or `--api-url` clears the gateway opt-in for that run.
 Hint binds nonempty reasoning to the profile name and endpoint that produced it.
 If failover or session restoration would send it elsewhere, or an older journal lacks this information, start a new session or set `thinking: disabled`.
+When the fallback produces reasoning, Hint continues tool requests with that fallback while its reasoning remains in history.
+A fresh session starts with the primary again.
+For requests carrying private reasoning, Hint withholds provider error details because gateways may echo the request.
 Use the final endpoint URL because replay requests with tools do not follow redirects.
 When tools are available, Hint sends the reasoning from earlier assistant messages along with their answers, which consumes context and can increase input cost.
 When a completed tool call or text response omits reasoning, Hint replays an empty string only if the provider reports zero reasoning tokens alongside or after the finish reason.

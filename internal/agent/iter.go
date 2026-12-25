@@ -59,7 +59,7 @@ func (a *Agent) streamOnce(ctx context.Context, req agentapi.ChatRequest, out ch
 			usage = *ev.Usage
 		case agentapi.ChatDone:
 			result := buildStreamResult(text.String(), thinking, calls, usage, ev.FinishReason)
-			if thinking != nil && thinking.Len() > 0 {
+			if thinking != nil {
 				result.message.ReasoningOrigin = ev.ReasoningOrigin
 			}
 			return result, nil

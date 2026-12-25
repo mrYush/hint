@@ -118,6 +118,14 @@ func defaultHTTPClient(headerTimeout time.Duration) *http.Client {
 // Name implements agentapi.ChatProvider.
 func (c *Client) Name() string { return c.profile.Name }
 
+// ReplayOrigin identifies the history this profile can continue with tools.
+func (c *Client) ReplayOrigin() string {
+	if c.profile.DeepSeekThinking() != config.ThinkingEnabled {
+		return ""
+	}
+	return reasoningOrigin(c.profile)
+}
+
 // Stream implements agentapi.ChatProvider. It validates and sends the
 // request; a non-nil error means the stream never started (bad request,
 // transport failure, HTTP error status). Once a channel is returned, all
@@ -157,6 +165,15 @@ func (c *Client) Stream(ctx context.Context, req agentapi.ChatRequest) (<-chan a
 		// Bearer header — some servers reject it.
 		httpReq.Header.Set("Authorization", "Bearer "+c.profile.APIKey)
 	}
+	// Gateways can echo even fragments of a rejected request. Classify their
+	// errors as usual, then suppress untrusted detail before logging or RPC.
+	privateReplay := false
+	for _, m := range wire.Messages {
+		if m.ReasoningContent != nil && *m.ReasoningContent != "" {
+			privateReplay = true
+			break
+		}
+	}
 	if c.log.Enabled(ctx, slog.LevelDebug) {
 		// The HTTP body is already encoded. Omit private traces from the log
 		// without changing the request or the caller's replay history.
@@ -184,13 +201,16 @@ func (c *Client) Stream(ctx context.Context, req agentapi.ChatRequest) (<-chan a
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		defer func() { _ = resp.Body.Close() }()
 		e := c.attributed(statusError(resp))
+		if privateReplay {
+			e.Message = fmt.Sprintf("HTTP %d: provider error details withheld during reasoning replay", e.StatusCode)
+		}
 		c.debugf("response %d from %s: %s", resp.StatusCode, c.profile.Name, e.Message)
 		return nil, e
 	}
-	c.debugf("response %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	c.debugf("response %d", resp.StatusCode)
 
 	events := make(chan agentapi.ChatEvent)
-	go c.readStream(ctx, resp, events, names)
+	go c.readStream(ctx, resp, events, names, privateReplay)
 	return events, nil
 }
 

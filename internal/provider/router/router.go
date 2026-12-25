@@ -119,22 +119,39 @@ func (r *Router) StreamWithFallback(ctx context.Context, req agentapi.ChatReques
 	return out, nil
 }
 
-// run drives one turn: primary with retries, then fallback with retries.
-func (r *Router) run(ctx context.Context, req agentapi.ChatRequest, out chan<- agentapi.ChatEvent, onFallback func()) {
-	err := r.attemptWithRetries(ctx, r.primary, req, out)
-	if err == nil {
-		return
+// ownsReplay checks the request history instead of storing a session's route
+// on the shared router. The provider still validates every trace before sending.
+func ownsReplay(p agentapi.ChatProvider, req agentapi.ChatRequest) bool {
+	owner, ok := p.(interface{ ReplayOrigin() string })
+	if !ok || len(req.Tools) == 0 {
+		return false
 	}
-	if r.fallback == nil || !err.Fallbackable() {
-		r.deliver(ctx, out, agentapi.ChatEvent{Kind: agentapi.ChatError, Err: err})
-		return
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		m := req.Messages[i]
+		if m.Role == agentapi.RoleAssistant && m.ReasoningOrigin != "" {
+			return m.ReasoningOrigin == owner.ReplayOrigin()
+		}
 	}
+	return false
+}
 
+// run resumes a fallback's replay history or starts with the primary.
+func (r *Router) run(ctx context.Context, req agentapi.ChatRequest, out chan<- agentapi.ChatEvent, onFallback func()) {
+	if !ownsReplay(r.fallback, req) {
+		err := r.attemptWithRetries(ctx, r.primary, req, out)
+		if err == nil {
+			return
+		}
+		if r.fallback == nil || !err.Fallbackable() {
+			r.deliver(ctx, out, agentapi.ChatEvent{Kind: agentapi.ChatError, Err: err})
+			return
+		}
+		_, _ = fmt.Fprintf(r.noticeWriter(), "hint: provider %q failed (%s), falling back to %q\n",
+			r.primary.Name(), err.Kind, r.fallback.Name())
+	}
 	if onFallback != nil {
 		onFallback()
 	}
-	_, _ = fmt.Fprintf(r.noticeWriter(), "hint: provider %q failed (%s), falling back to %q\n",
-		r.primary.Name(), err.Kind, r.fallback.Name())
 
 	// A provider that can preflight (native Ollama) does so here: failing
 	// fast with one clear message beats a second opaque transport error
