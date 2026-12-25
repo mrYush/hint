@@ -192,6 +192,9 @@ func validateMediaSource(noun, url string, data []byte, mediaType string) error 
 // It deliberately carries no identifier and no timestamp: those belong to the
 // session record that wraps a message, not to the value sent upstream.
 type Message struct {
+	// ReasoningOrigin binds private thinking to its source for replay.
+	ReasoningOrigin string `json:"reasoning_origin,omitempty"`
+
 	// Role identifies the author. Always set.
 	Role Role `json:"role"`
 	// Content is the message body. It may be empty on an assistant message

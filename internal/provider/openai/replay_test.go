@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/mrYush/hint/internal/agent"
+	"github.com/mrYush/hint/internal/provider/router"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
 
@@ -455,5 +456,58 @@ func TestGatewayTwoToolReasoningReplay(t *testing.T) {
 				t.Error("reasoning leaked into debug logs")
 			}
 		})
+	}
+}
+
+func TestReplayOriginIsolation(t *testing.T) {
+	var received atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		received.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer other.Close()
+	var calls atomic.Int32
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"reasoning\":\"private\"}}]}\n\n")
+			fmt.Fprintf(w, probeFrame+"\n\ndata: [DONE]\n\n", 1)
+		case 2:
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+		}
+	}))
+	defer primary.Close()
+	p := testProfile(primary.URL)
+	p.DeepSeekReplay = true
+	q := p
+	q.BaseURL = other.URL
+	a := agent.New(router.New(New(p), router.WithFallback(New(q))), agent.WithTools(probeTool{}))
+	var rejected bool
+	for ev := range a.RunTurn(t.Context(), []agentapi.Message{agentapi.UserMessage("probe")}) {
+		if ev.Kind == agentapi.EventError {
+			rejected = agentapi.KindOf(ev.Err) == agentapi.ErrInvalidRequest && strings.Contains(ev.Err.Error(), "reasoning origin")
+		}
+	}
+	if !rejected || calls.Load() != 2 || received.Load() != 0 {
+		t.Fatalf("failover rejected=%v primary=%d fallback=%d", rejected, calls.Load(), received.Load())
+	}
+	msg := agentapi.AssistantMessage("answer")
+	msg.Content = append(msg.Content, agentapi.Thinking("private"))
+	req := agentapi.ChatRequest{Tools: []agentapi.ToolSchema{{Name: "probe", InputSchema: probeTool{}.InputSchema()}}}
+	for _, origin := range []string{"", reasoningOrigin(q), reasoningOrigin(p)} {
+		msg.ReasoningOrigin = origin
+		req.Messages = []agentapi.Message{agentapi.UserMessage("probe"), msg, agentapi.UserMessage("continue")}
+		dest := p
+		if origin == reasoningOrigin(p) {
+			dest.Name = "another"
+		}
+		if _, err := New(dest).Stream(t.Context(), req); err == nil || agentapi.KindOf(err) != agentapi.ErrInvalidRequest || !strings.Contains(err.Error(), "reasoning origin") {
+			t.Fatalf("expected origin rejection, got %v", err)
+		}
+	}
+	if _, err := New(p).Stream(t.Context(), req); err == nil || calls.Load() != 3 || received.Load() != 0 {
+		t.Fatal("expected redirect to stop at the original endpoint")
 	}
 }

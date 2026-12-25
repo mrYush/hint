@@ -32,6 +32,11 @@ func TestGatewayReplayConfigLayers(t *testing.T) {
 		want          bool
 	}{
 		{"inherited", "", true},
+		{"environment", "", false},
+		{"flag", "", false},
+		{"same endpoint", "    base_url: https://gateway.example/v1\n", true},
+		{"different endpoint", "    base_url: https://other.example/v1\n", false},
+		{"new opt-in", "    base_url: https://other.example/v1\n    deepseek_replay: true\n", true},
 		{"explicit false", "    deepseek_replay: false\n", false},
 		{"explicit true", "    deepseek_replay: true\n", true},
 	} {
@@ -39,6 +44,12 @@ func TestGatewayReplayConfigLayers(t *testing.T) {
 			opts := dirs(t)
 			writeFile(t, filepath.Join(opts.HomeDir, ".config", "hint", "config.yaml"), "providers:\n  - name: p\n    kind: openai\n    base_url: https://gateway.example/v1\n    api_key: dummy\n    model: m\n    deepseek_replay: true\n")
 			writeFile(t, filepath.Join(opts.WorkingDir, ".hint", "config.yaml"), "providers:\n  - name: p\n"+tc.project)
+			switch tc.name {
+			case "environment":
+				opts.LookupEnv = lookup(map[string]string{"HINT_API_URL": "https://other.example"})
+			case "flag":
+				opts.Flags.APIURL = "https://other.example"
+			}
 			cfg, err := LoadFrom(opts)
 			if err != nil {
 				t.Fatal(err)

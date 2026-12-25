@@ -26,7 +26,7 @@ func TestToolNames(t *testing.T) {
 		{ID: "old", Name: "removed.tool", Arguments: json.RawMessage(`{}`)},
 		{ID: "again", Name: originals[0], Arguments: json.RawMessage(`{}`)},
 	}}}
-	wire, err := convertRequest("test", "", req)
+	wire, err := convertRequest("test", testProfile("https://gateway.example"), req)
 	if err != nil {
 		t.Fatal(err)
 	}

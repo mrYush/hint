@@ -74,12 +74,17 @@ type wireToolCallFunction struct {
 // default). It returns *agentapi.Error with ErrInvalidRequest for content the
 // dialect cannot carry yet (images, audio) — dropping such parts silently
 // would have the model answer a question it never saw.
-func convertRequest(model, mode string, req agentapi.ChatRequest) (wireRequest, error) {
+func convertRequest(model string, profile config.Profile, req agentapi.ChatRequest) (wireRequest, error) {
+	mode := profile.DeepSeekThinking()
 	var thinking *wireThinking
+	var origin string
 	if mode != "" {
 		thinking = &wireThinking{Type: mode}
 	}
 	replay := mode == config.ThinkingEnabled && len(req.Tools) > 0
+	if replay {
+		origin = reasoningOrigin(profile)
+	}
 	msgs := make([]wireMessage, 0, len(req.Messages))
 	for i, m := range req.Messages {
 		wm, err := convertMessage(m)
@@ -94,6 +99,9 @@ func convertRequest(model, mode string, req agentapi.ChatRequest) (wireRequest, 
 				return wireRequest{}, agentapi.NewError(agentapi.ErrInvalidRequest, "messages[%d]: missing reasoning_content for DeepSeek thinking with tools; set thinking: disabled for this profile or start a new session", i)
 			}
 			reasoning := m.Thinking()
+			if reasoning != "" && m.ReasoningOrigin != origin {
+				return wireRequest{}, agentapi.NewError(agentapi.ErrInvalidRequest, "messages[%d]: reasoning origin is unknown or belongs to another profile or endpoint; start a new session or set thinking: disabled", i)
+			}
 			wm.ReasoningContent = &reasoning
 		}
 		msgs = append(msgs, wm)

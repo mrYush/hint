@@ -38,12 +38,16 @@ func TestDeepSeekResumedRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			profile := testProfile("https://" + tc.host + "/v1")
+			profile.Thinking = tc.mode
+			profile.DeepSeekReplay = tc.optIn
 			history := []agentapi.Message{
 				agentapi.UserMessage("read"),
 				{Role: agentapi.RoleAssistant, Content: []agentapi.ContentPart{agentapi.Thinking("проверка\n<file>\t\x01")}, ToolCalls: []agentapi.ToolCall{{ID: "call", Name: "read", Arguments: json.RawMessage(`{}`)}}},
 				agentapi.TextResult("call", "read", "result").Message(),
 				{Role: agentapi.RoleAssistant, Content: []agentapi.ContentPart{agentapi.Thinking(""), agentapi.Text("answer")}},
 			}
+			history[1].ReasoningOrigin = reasoningOrigin(profile)
 			for _, m := range history {
 				if err := journal.AppendMessage(m); err != nil {
 					t.Fatal(err)
@@ -78,9 +82,6 @@ func TestDeepSeekResumedRequests(t *testing.T) {
 				req.Tools = []agentapi.ToolSchema{{Name: "read", InputSchema: json.RawMessage(`{"type":"object"}`)}}
 			}
 			srv, capture := serveFixture(t, "text.sse")
-			profile := testProfile("https://" + tc.host + "/v1")
-			profile.Thinking = tc.mode
-			profile.DeepSeekReplay = tc.optIn
 			c := New(profile, WithHTTPClient(srv.Client()))
 			c.url = srv.URL
 			events, err := c.Stream(t.Context(), req)

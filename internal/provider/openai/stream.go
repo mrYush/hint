@@ -155,6 +155,9 @@ func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<-
 			}
 		}
 		if ev.Terminal() {
+			if ev.Kind == agentapi.ChatDone && dec.emittedReasoning {
+				ev.ReasoningOrigin = reasoningOrigin(c.profile)
+			}
 			terminal(ev)
 			return
 		}

@@ -12,6 +12,7 @@ package openai
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -86,6 +87,11 @@ func New(profile config.Profile, opts ...Option) *Client {
 	return c
 }
 
+// reasoningOrigin keeps endpoint credentials out of journal metadata.
+func reasoningOrigin(p config.Profile) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(p.Name+"\x00"+completionsURL(p.BaseURL))))
+}
+
 // completionsURL joins the base URL with the completions path, tolerating a
 // base that already names it (gateways and copy-pasted configs).
 func completionsURL(base string) string {
@@ -124,7 +130,7 @@ func (c *Client) Stream(ctx context.Context, req agentapi.ChatRequest) (<-chan a
 	if model == "" {
 		model = c.profile.Model
 	}
-	wire, err := convertRequest(model, c.profile.DeepSeekThinking(), req)
+	wire, err := convertRequest(model, c.profile, req)
 	if err != nil {
 		return nil, c.attributed(err)
 	}
@@ -164,7 +170,14 @@ func (c *Client) Stream(ctx context.Context, req agentapi.ChatRequest) (<-chan a
 		}
 	}
 
-	resp, err := c.http.Do(httpReq)
+	client := c.http
+	if wire.Thinking != nil && wire.Thinking.Type == config.ThinkingEnabled && len(req.Tools) > 0 {
+		// A 307 or 308 could forward the entire replay body to another endpoint.
+		local := *client
+		local.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &local
+	}
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, c.attributed(transportError(err))
 	}

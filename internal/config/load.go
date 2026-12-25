@@ -553,6 +553,9 @@ func (l *loader) mergeFiles(global, project fileConfig) fileConfig {
 				out.Providers[i].Kind = pp.Kind
 			}
 			if pp.BaseURL != "" {
+				if pp.BaseURL != gp.BaseURL {
+					out.Providers[i].DeepSeekReplay = nil
+				}
 				out.Providers[i].BaseURL = pp.BaseURL
 			}
 			if pp.APIKey != "" {
@@ -882,6 +885,7 @@ func (l *loader) overlaySelected(cfg *Config) error {
 	if p == nil {
 		return nil // unknown default_provider: validate reports it
 	}
+	fileURL := p.BaseURL
 	if v, ok := l.env("HINT_API_URL"); ok {
 		p.BaseURL = v
 	}
@@ -893,6 +897,9 @@ func (l *loader) overlaySelected(cfg *Config) error {
 	}
 	if l.opts.Flags.APIURL != "" {
 		p.BaseURL = l.opts.Flags.APIURL
+	}
+	if p.BaseURL != fileURL {
+		p.DeepSeekReplay = false
 	}
 	if l.opts.Flags.APIKey != "" {
 		p.APIKey, p.KeyFrom, p.KeyRef, p.KeyError = l.opts.Flags.APIKey, KeyFromOverlay, "", nil

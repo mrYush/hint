@@ -76,6 +76,9 @@ const (
 // does not recognise a Kind must skip the event rather than fail — new kinds
 // are additive.
 type ChatEvent struct {
+	// ReasoningOrigin binds private thinking to its source for replay. It is set on ChatDone.
+	ReasoningOrigin string `json:"reasoning_origin,omitempty"`
+
 	// Kind selects the payload. Always set.
 	Kind ChatEventKind `json:"kind"`
 	// Text is the payload of ChatTextDelta and ChatThinkingDelta.
