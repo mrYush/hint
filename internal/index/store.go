@@ -111,20 +111,26 @@ func OpenContext(parent context.Context, path string, options Options) (*Store, 
 	}
 	ctx, cancel := context.WithTimeout(parent, options.OperationTimeout)
 	defer cancel()
+	// Preserve observed contention when a later driver call returns only the attempt deadline.
+	var busyErr error
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, errors.Join(busyErr, err)
 		}
 		store, err := openCatalog(ctx, path, options)
 		if err == nil {
 			return store, nil
 		}
 		if !errors.Is(err, ErrBusy) {
-			if errors.Is(err, ErrCapacity) || errors.Is(err, ErrConfigConflict) || ctx.Err() != nil {
-				return nil, errors.Join(err, ctx.Err())
+			if ctx.Err() != nil {
+				return nil, errors.Join(busyErr, err, ctx.Err())
+			}
+			if errors.Is(err, ErrCapacity) || errors.Is(err, ErrConfigConflict) {
+				return nil, err
 			}
 			return nil, errors.Join(ErrInitialization, err)
 		}
+		busyErr = err
 		timer := time.NewTimer(10 * time.Millisecond)
 		select {
 		case <-ctx.Done():
