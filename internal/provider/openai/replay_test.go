@@ -13,6 +13,7 @@ import (
 
 	"github.com/mrYush/hint/internal/agent"
 	"github.com/mrYush/hint/internal/provider/router"
+	"github.com/mrYush/hint/internal/session"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
 
@@ -620,5 +621,85 @@ func TestReplayErrorPrivacy(t *testing.T) {
 				t.Error("echoed reasoning reached error or debug log")
 			}
 		})
+	}
+}
+
+func TestProfileSwitchDoesNotRouteNewTurnToOldFallback(t *testing.T) {
+	var cloudCalls, localCalls atomic.Int32
+	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		cloudCalls.Add(1)
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"cloud\",\"reasoning\":\"private-marker\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer cloud.Close()
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req wireRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		for _, m := range req.Messages {
+			if m.ReasoningContent != nil {
+				t.Error("private reasoning reached the local profile")
+			}
+		}
+		if localCalls.Add(1)%2 == 1 {
+			fmt.Fprintf(w, probeFrame+"\n\ndata: [DONE]\n\n", 1)
+			return
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"local\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer local.Close()
+	p, q := testProfile(cloud.URL), testProfile(local.URL)
+	p.Name, p.DeepSeekReplay = "cloud", true
+	q.Name = "local"
+	run := func(provider agentapi.ChatProvider, history []agentapi.Message, want string) []agentapi.Message {
+		t.Helper()
+		var answer string
+		for ev := range agent.New(provider, agent.WithTools(probeTool{})).RunTurn(t.Context(), history) {
+			switch ev.Kind {
+			case agentapi.EventError:
+				t.Fatal(ev.Err)
+			case agentapi.EventMessage:
+				history = append(history, *ev.Message)
+			case agentapi.EventTextDelta:
+				answer += ev.Text
+			}
+		}
+		if answer != want {
+			t.Fatalf("answer from %q, want %q", answer, want)
+		}
+		return history
+	}
+	history := run(New(p), []agentapi.Message{agentapi.UserMessage("first")}, "cloud")
+	store := session.NewStore(t.TempDir())
+	journal, err := store.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range history {
+		if err := journal.AppendMessage(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := journal.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := store.Open(journal.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := restored.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	for _, prior := range [][]agentapi.Message{history, restored.Messages()} {
+		if prior[1].ReasoningOrigin != reasoningOrigin(p) {
+			t.Fatal("missing original provider")
+		}
+		run(router.New(New(q), router.WithFallback(New(p))), append(prior, agentapi.UserMessage("after switch")), "local")
+	}
+	if cloudCalls.Load() != 1 || localCalls.Load() != 4 {
+		t.Fatalf("cloud=%d local=%d", cloudCalls.Load(), localCalls.Load())
 	}
 }

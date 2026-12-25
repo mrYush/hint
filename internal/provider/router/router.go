@@ -119,20 +119,23 @@ func (r *Router) StreamWithFallback(ctx context.Context, req agentapi.ChatReques
 	return out, nil
 }
 
-// ownsReplay checks the request history instead of storing a session's route
-// on the shared router. The provider still validates every trace before sending.
+// ownsReplay keeps tool results with the fallback that requested them.
+// A new user turn starts on the selected profile, even after a session restore.
 func ownsReplay(p agentapi.ChatProvider, req agentapi.ChatRequest) bool {
 	owner, ok := p.(interface{ ReplayOrigin() string })
 	if !ok || len(req.Tools) == 0 {
 		return false
 	}
-	for i := len(req.Messages) - 1; i >= 0; i-- {
-		m := req.Messages[i]
-		if m.Role == agentapi.RoleAssistant && m.ReasoningOrigin != "" {
-			return m.ReasoningOrigin == owner.ReplayOrigin()
-		}
+	i := len(req.Messages) - 1
+	for i >= 0 && req.Messages[i].Role == agentapi.RoleTool {
+		i--
 	}
-	return false
+	if i < 0 || i == len(req.Messages)-1 {
+		return false
+	}
+	m := req.Messages[i]
+	return m.Role == agentapi.RoleAssistant && len(m.ToolCalls) > 0 &&
+		m.ReasoningOrigin != "" && m.ReasoningOrigin == owner.ReplayOrigin()
 }
 
 // run resumes a fallback's replay history or starts with the primary.
