@@ -47,16 +47,24 @@ On 2026-12-25 a clean export of `adb51dc` passed formatting, Go tests, vet, lint
 The published evidence checksums and recalculated scores matched the expected output.
 Keep the [original Hub results](review-2026-12-24-quality.md) unchanged.
 
-**Before a paid Hub diagnostic**, record the following controls.
+**Before each paid Hub diagnostic**, verify the controls applicable to its actual task set, launcher and configuration.
+Record the selected controls, their results and the reason for any that do not apply.
 
-- [ ] [#199](https://github.com/mrYush/hint/issues/199) — Inspect two synthetic tool follow-ups through an opted-in gateway, including confirmed zero and missing history.
+- [ ] For replay-enabled Hint arms, complete [#199](https://github.com/mrYush/hint/issues/199) and inspect two synthetic tool follow-ups through an opted-in gateway, including confirmed zero and missing history.
   Verify both reasoning field spellings, fallback and compaction without changing unrelated profiles.
   Reasoning token counts alone cannot establish replay.
 - [ ] [#200](https://github.com/mrYush/hint/issues/200) — Deliver early headers with a slow body and retain the timeout for genuinely late headers.
-- [ ] [#202](https://github.com/mrYush/hint/issues/202) — Match retries by logical request, count all billed tokens and detect an intentionally missing trace.
-- [ ] [#203](https://github.com/mrYush/hint/issues/203) — Check architecture, loader and mounts for every task with the actual launcher on Chandler.
-- [ ] [#204](https://github.com/mrYush/hint/issues/204) — Simulate repeated setup failures, drain running jobs and resume only missing positions.
-- [ ] Revalidate the [#164 scorecard](https://github.com/mrYush/hint/pull/164) with known passing and failing submissions and check effective settings and token receipts under the [run protocol](review-2026-12-24-quality.md#release-measurement).
+- [ ] Count all billed tokens, including retries, and validate result collection and offline grading for every selected task.
+  For replay diagnostics, complete [#202](https://github.com/mrYush/hint/issues/202), match retries by logical request and detect an intentionally missing trace.
+- [ ] Check architecture, loader and mounts for the selected tasks on the actual host using the paid launcher.
+  Apply [#203](https://github.com/mrYush/hint/issues/203) to configurations that require task-specific runtime mounts.
+- [ ] For an automated queue, validate [#204](https://github.com/mrYush/hint/issues/204) by simulating repeated setup failures, draining running jobs and resuming only missing positions.
+- [ ] Check effective settings and token receipts under the [run protocol](review-2026-12-24-quality.md#release-measurement).
+
+For release acceptance, restore and adapt the [#164 scorecard](https://github.com/mrYush/hint/pull/164) separately from runtime changes.
+Its [archived implementation and offline control instructions](https://github.com/mrYush/hint/tree/ae8562546d9aeb63a83b1d72cd3f684eaad684e8/docs/benchmarks/v05-acceptance) include the evaluator, fixtures and tests.
+Run its offline unit tests and known passing and failing submissions, then update and freeze the protocol for the actual model, token limits, task exposure and harness versions before accepting release results.
+The archived scorecard's old settings do not define the new experiment.
 
 **First paid check.**
 Revisit the six historical replay-off header timeouts separately under the repaired relay.
