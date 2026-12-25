@@ -1,6 +1,6 @@
 # hint — Development Plan
 
-> Status: living document · Last updated: 2026-12-24
+> Status: living document · Last updated: 2026-12-25
 > Source of truth for the roadmap.
 > Detailed per-phase breakdowns live in [`docs/plan/`](docs/plan/).
 
@@ -76,7 +76,7 @@ Pre-release tags carry a suffix (`v0.2.0-alpha`); every tag is full semver, as G
 ## Current status
 
 On 2026-12-24, `develop` started again from [v0.4.3](https://github.com/mrYush/hint/releases/tag/v0.4.3) at `0144015`.
-The [protected archive](https://github.com/mrYush/hint/tree/ae8562546d9aeb63a83b1d72cd3f684eaad684e8) holds the previous candidate and the ten open proposals target `develop-bu`.
+The [protected archive](https://github.com/mrYush/hint/tree/ae8562546d9aeb63a83b1d72cd3f684eaad684e8) holds the previous candidate at `develop-bu`.
 File undo, native shell isolation, sandbox timestamp preservation, `/goon` and the additional verification instruction are absent from this baseline.
 
 **The primary measure for v0.5.0 is the number of tasks fully solved on the first attempt at equal allowances.**
@@ -85,9 +85,13 @@ Run optimization alongside product development from v0.5.0 onward.
 Ship measured improvements in any release that preserves verified quality.
 Apply the full efficiency and SDK readiness checks in v0.8.0 before distributing extensions.
 
-1. Reproduce [#198](https://github.com/mrYush/hint/issues/198) on both builds and check the two archived MCP fixes against the release.
-   Send confirmed patch-compatible fixes through v0.4.x and integrate them into develop.
-2. Repair the benchmark relay and accounting, validate offline grading and restore the acceptance scorecard separately from product code.
+As of 2026-12-25, `develop` at `adb51dc` includes the zero-reasoning, MCP naming and two SQLite fixes listed in the [integration record](docs/plan/phase-2r-review.md#integration-record).
+The effect on verified solves has yet to be measured.
+
+1. Verify explicit gateway replay in [#199](https://github.com/mrYush/hint/issues/199) and repair header forwarding in [#200](https://github.com/mrYush/hint/issues/200).
+   Evaluate [#193](https://github.com/mrYush/hint/issues/193) independently for MCP health reporting.
+2. Check retry accounting, runtime mounts, queue recovery and offline grading against the [benchmark restart checklist](docs/plan/phase-2r-review.md#benchmark-restart-checklist).
+   Resume paid diagnostics before scheduling a full comparison.
 3. Isolate the verification instruction, then compare early delivery and loop recovery under frozen conditions.
    Return archived work individually with regression tests.
 4. Freeze defaults and evaluate unseen task families against the original v0.4.3 tag.

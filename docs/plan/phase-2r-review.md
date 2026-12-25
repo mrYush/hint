@@ -12,40 +12,84 @@ The [quality review](review-2026-12-24-quality.md) distinguishes product defects
 
 ### Archive transfer order
 
-All ten original PRs stay open against the locked archive pending individual decisions.
+Ten proposals originally targeted the locked archive.
+Close each superseded proposal after verifying its replacement on `develop`.
 For each port, compare the current implementation first, start a fresh branch, link the original issue and PR, then record the new PR and merge SHA or the reason for deferral here.
 Retain only the relevant changes and tests.
 An archived implementation does not count as a completed package on develop.
 
-| Order | Original PR and issue | Decision required |
+| Order | Original PR and issue | Transfer status and next action |
 |---|---|---|
-| 1 | [#196](https://github.com/mrYush/hint/pull/196) for #192 and [#197](https://github.com/mrYush/hint/pull/197) for #193 | The strict fixture rejected dotted names before dispatch on v0.4.3 and develop (`b4e9132`). The [#192 port](phase-2-memory-mcp.md#provider-tool-names) uses `fix/mcp-tool-aliases`. Evaluate #197 separately. |
+| 1 | [#196](https://github.com/mrYush/hint/pull/196) for #192 and [#197](https://github.com/mrYush/hint/pull/197) for #193 | The [#192 port](phase-2-memory-mcp.md#provider-tool-names) merged in [#209](https://github.com/mrYush/hint/pull/209) at `aff14a8` and #196 closed. Evaluate #197 separately. |
 | 2 | [#169](https://github.com/mrYush/hint/pull/169) for #140, #170 and #171 | Reconcile the CTR evidence and efficiency definitions with this plan before scoring. |
 | 3 | [#186](https://github.com/mrYush/hint/pull/186) for #179 and [#187](https://github.com/mrYush/hint/pull/187) for #180 | Review command discovery and follow-up queues individually as backlog proposals. |
 | 4 | [#188](https://github.com/mrYush/hint/pull/188) for #181 and [#189](https://github.com/mrYush/hint/pull/189) for #182 | Reconcile connection selection and permission policy with the new core. |
 | 5 | [#190](https://github.com/mrYush/hint/pull/190) for #183 and [#191](https://github.com/mrYush/hint/pull/191) for #184 | Separate tool budgets from TUI warning and layout work. |
 | 6 | [#195](https://github.com/mrYush/hint/pull/195) for #185 | Publish sandbox instructions only after the described behavior is available. |
 
+### Integration record
+
+These changes reached `develop` by 2026-12-25.
+The original v0.4.3 binary remains the comparison baseline.
+
+| Issue | Merged PR | Commit | Regression covered |
+|---|---|---|---|
+| #198 | [#208](https://github.com/mrYush/hint/pull/208) | `b4e9132` | Continue after a complete tool response with confirmed zero reasoning while rejecting lost required history. |
+| #192 | [#209](https://github.com/mrYush/hint/pull/209) | `aff14a8` | Use stable provider aliases while preserving MCP identity and permissions. |
+| #167 | [#211](https://github.com/mrYush/hint/pull/211) | `6ed6719` | Preserve SQLite contention across attempt deadlines without misclassifying caller cancellation. |
+| #172 | [#210](https://github.com/mrYush/hint/pull/210) | `adb51dc` | Preserve both `sql.ErrTxDone` and the transaction context error after automatic rollback so RepoMap can resume a timed-out scan. |
+
+### Benchmark restart checklist
+
+**Offline checks can run now.**
+Run the Go regression suite and [reproduce the historical scores](evidence/quality-20261224/README.md).
+On 2026-12-25 a clean export of `adb51dc` passed formatting, Go tests, vet, lint and the CGO-free Linux ARM64 build.
+The published evidence checksums and recalculated scores matched the expected output.
+Keep the [original Hub results](review-2026-12-24-quality.md) unchanged.
+
+**Before each paid Hub diagnostic**, verify the controls applicable to its actual task set, launcher and configuration.
+Record the selected controls, their results and the reason for any that do not apply.
+
+- [ ] For replay-enabled Hint arms, complete [#199](https://github.com/mrYush/hint/issues/199) and inspect two synthetic tool follow-ups through an opted-in gateway, including confirmed zero and missing history.
+  Verify both reasoning field spellings, fallback and compaction without changing unrelated profiles.
+  Reasoning token counts alone cannot establish replay.
+- [ ] [#200](https://github.com/mrYush/hint/issues/200) — Deliver early headers with a slow body and retain the timeout for genuinely late headers.
+- [ ] Count all billed tokens, including retries, and validate result collection and offline grading for every selected task.
+  For replay diagnostics, complete [#202](https://github.com/mrYush/hint/issues/202), match retries by logical request and detect an intentionally missing trace.
+- [ ] Check architecture, loader and mounts for the selected tasks on the actual host using the paid launcher.
+  Apply [#203](https://github.com/mrYush/hint/issues/203) to configurations that require task-specific runtime mounts.
+- [ ] For an automated queue, validate [#204](https://github.com/mrYush/hint/issues/204) by simulating repeated setup failures, draining running jobs and resuming only missing positions.
+- [ ] Check effective settings and token receipts under the [run protocol](review-2026-12-24-quality.md#release-measurement).
+
+For release acceptance, restore and adapt the [#164 scorecard](https://github.com/mrYush/hint/pull/164) separately from runtime changes.
+Its [archived implementation and offline control instructions](https://github.com/mrYush/hint/tree/ae8562546d9aeb63a83b1d72cd3f684eaad684e8/docs/benchmarks/v05-acceptance) include the evaluator, fixtures and tests.
+Run its offline unit tests and known passing and failing submissions, then update and freeze the protocol for the actual model, token limits, task exposure and harness versions before accepting release results.
+The archived scorecard's old settings do not define the new experiment.
+
+**First paid check.**
+Revisit the six historical replay-off header timeouts separately under the repaired relay.
+Keep these targeted observations out of the new paired baseline.
+Check a replay-enabled tool sequence on the new build before scaling up.
+Stop expansion if collection, grading, replay or accounting fails.
+
+**Next comparisons.**
+Run the [80-attempt instruction experiment](review-2026-12-24-quality.md#isolate-the-verification-instruction) with the four specified builds.
+Keep the current development build separate from those historical variants.
+Use pinned TBLite for regression and reviewed Terminal-Bench failures for diagnosis.
+Reserve unseen families for release acceptance after freezing defaults.
+
 ### Implementation order for v0.5.0
 
-1. **Reproduce release bugs.**
-   Start with [#198](https://github.com/mrYush/hint/issues/198) on both pinned builds.
-   Verify both reasoning field spellings, confirmed zero usage, empty, missing and interrupted responses, multi-turn tools and retention of nonempty history.
-   Keep strict failure for lost required history.
-   Triage MCP fixes and the SQLite deadline race from [#168](https://github.com/mrYush/hint/pull/168) separately.
-   [#172](https://github.com/mrYush/hint/issues/172) is isolated from the documentation in #169 on `fix/index-transaction-cancellation`.
-   When `database/sql` rolls back before commit, the index preserves both `sql.ErrTxDone` and the transaction context error.
-   This lets RepoMap return a continuation when a scan exhausts its own time budget while the caller remains active.
-   Regression tests cover automatic rollback on cancellation and deadline, retry on the same key and duplicate commit with a live context.
+1. **Finish release triage.**
+   Reproduce [#193](https://github.com/mrYush/hint/issues/193) against a controlled modern MCP server and verify legacy ping and discovery failures before porting #197.
+   This work can proceed independently of Hub diagnostics.
    Recheck the v0.4.3 repo map tests under concurrent load before attributing failures to a port.
    The roadmap check observed intermittent Git ignore-policy errors (exit 128) and directory-stream fixture failures.
    Their relationship to #172 remains unverified.
    Align each confirmed release fix with a hotfix branch from main, test the CLI and supported builds, tag from v0.4.4 onward and integrate the fix into develop once.
    Keep new options and defaults on develop.
 2. **Restore reliable measurement.**
-   Revalidate the [#164 scorecard](https://github.com/mrYush/hint/pull/164) and offline controls separately from runtime changes.
-   Complete #200 and #202–#204 before using new paid comparisons to select defaults.
-   Test [#199](https://github.com/mrYush/hint/issues/199) as explicit gateway replay after #198 with unrelated providers unchanged.
+   Follow the [benchmark restart checklist](#benchmark-restart-checklist) separately from the MCP port.
 3. **Isolate changes.**
    Run the [four-build comparison](review-2026-12-24-quality.md#isolate-the-verification-instruction) before deciding whether to restore [#166](https://github.com/mrYush/hint/pull/166).
    Investigate #201 separately.
