@@ -490,6 +490,12 @@ func TestSessionRoutePreservesReasoningAcrossFallback(t *testing.T) {
 	cfg.Providers[1].Thinking = config.ThinkingDisabled
 	eng.reload = func() (*config.Config, error) { return cfg, nil }
 	check(true, false)
-	cfg.Providers[0].BaseURL = "https://api.deepseek.com"
+	cfg.Providers[0].BaseURL = "https://gateway.example"
+	cfg.Providers[0].DeepSeekReplay = true
+	check(true, true)
+	cfg.Providers[0].DeepSeekReplay = false
+	cfg.Providers[1].BaseURL = "https://gateway.example"
+	cfg.Providers[1].Thinking = ""
+	cfg.Providers[1].DeepSeekReplay = true
 	check(true, true)
 }

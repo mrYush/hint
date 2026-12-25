@@ -81,7 +81,9 @@ func TestDeepSeekToolReplay(t *testing.T) {
 			defer srv.Close()
 			var log strings.Builder
 			logger := slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
-			client := New(testProfile("https://api.deepseek.com"), WithHTTPClient(srv.Client()), WithSlogLogger(logger))
+			profile := testProfile("https://gateway.example")
+			profile.DeepSeekReplay = true
+			client := New(profile, WithHTTPClient(srv.Client()), WithSlogLogger(logger))
 			client.url = srv.URL
 			a := agent.New(client, agent.WithTools(probeTool{}))
 			var answer string
@@ -389,6 +391,68 @@ func TestDeepSeekExplicitTextTermination(t *testing.T) {
 			tail, err := d.finalize(len(events) > 0)
 			if err != nil || len(tail) != 2 || tail[0].Kind != agentapi.ChatUsage || tail[1].Kind != agentapi.ChatDone || tail[1].FinishReason != tc.want {
 				t.Errorf("expected usage and %s, got %v events and error %v", tc.want, len(tail), err)
+			}
+		})
+	}
+}
+
+func TestGatewayTwoToolReasoningReplay(t *testing.T) {
+	for _, field := range []string{"reasoning", "reasoning_content"} {
+		t.Run(field, func(t *testing.T) {
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := int(requests.Add(1)) - 1
+				var req struct {
+					Thinking *wireThinking     `json:"thinking"`
+					Messages []json.RawMessage `json:"messages"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+				if req.Thinking == nil || req.Thinking.Type != "enabled" || len(req.Messages) != 1+2*n {
+					t.Errorf("request %d lost thinking or history", n)
+					return
+				}
+				for i := 0; i < n; i++ {
+					raw := string(req.Messages[1+2*i])
+					var msg wireMessage
+					if err := json.Unmarshal([]byte(raw), &msg); err != nil {
+						t.Error(err)
+						return
+					}
+					want := fmt.Sprintf("marker-%d-end", i)
+					if msg.ReasoningContent == nil || *msg.ReasoningContent != want || strings.Count(raw, `"reasoning_content"`) != 1 || strings.Contains(raw, `"reasoning":`) {
+						t.Errorf("request %d has invalid trace at %d", n, i)
+					}
+				}
+				if n == 2 {
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+					return
+				}
+				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"%s\":\"marker-%d-\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"%s\":\"end\"}}]}\n\n", field, n, field)
+				fmt.Fprintf(w, probeFrame+"\n\n"+usageFrame+"\n\ndata: [DONE]\n\n", n+1, "2")
+			}))
+			defer srv.Close()
+			var logs strings.Builder
+			profile := testProfile(srv.URL)
+			profile.DeepSeekReplay = true
+			client := New(profile, WithHTTPClient(srv.Client()), WithSlogLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+			a := agent.New(client, agent.WithTools(probeTool{}))
+			var answer string
+			for ev := range a.RunTurn(t.Context(), []agentapi.Message{agentapi.UserMessage("probe")}) {
+				if ev.Kind == agentapi.EventError {
+					t.Errorf("agent: %v", ev.Err)
+				}
+				if ev.Kind == agentapi.EventTextDelta {
+					answer += ev.Text
+				}
+			}
+			if requests.Load() != 3 || answer != "done" {
+				t.Errorf("requests=%d answer=%q", requests.Load(), answer)
+			}
+			if strings.Contains(logs.String(), "marker-") {
+				t.Error("reasoning leaked into debug logs")
 			}
 		})
 	}

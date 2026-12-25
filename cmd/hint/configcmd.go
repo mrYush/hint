@@ -31,6 +31,9 @@ func (s *setupInfo) currentValues() map[string]string {
 	if p.HeaderTimeout > 0 {
 		v["header_timeout"] = p.HeaderTimeout.String()
 	}
+	if p.DeepSeekReplay {
+		v["deepseek_replay"] = "true"
+	}
 	if p.Thinking != "" {
 		v["thinking"] = p.Thinking
 	}
@@ -147,6 +150,9 @@ func (s *setupInfo) showWithWarnings() (string, []string, error) {
 		}
 		if p.HeaderTimeout > 0 {
 			fields["header_timeout"] = p.HeaderTimeout.String()
+		}
+		if p.DeepSeekReplay {
+			fields["deepseek_replay"] = "true"
 		}
 		if p.Thinking != "" {
 			fields["thinking"] = p.Thinking

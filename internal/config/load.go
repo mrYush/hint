@@ -133,6 +133,9 @@ func LoadFrom(opts Options) (*Config, error) {
 			MaxTokensField: p.MaxTokensField,
 			Thinking:       p.Thinking,
 		}
+		if p.DeepSeekReplay != nil {
+			prof.DeepSeekReplay = *p.DeepSeekReplay
+		}
 		if p.ContextWindow != nil {
 			prof.ContextWindow = *p.ContextWindow
 		}
@@ -267,6 +270,7 @@ type fileProfile struct {
 	// refuses a bare number for a time.Duration, so units are mandatory.
 	HeaderTimeout  *time.Duration `yaml:"header_timeout"`
 	Thinking       string         `yaml:"thinking"`
+	DeepSeekReplay *bool          `yaml:"deepseek_replay"`
 	MaxTokensField string         `yaml:"max_tokens_field"`
 	// keyFrom, keyRef and keyErr are filled by expand: where APIKey came
 	// from, and why a reference yielded nothing.
@@ -562,6 +566,9 @@ func (l *loader) mergeFiles(global, project fileConfig) fileConfig {
 			}
 			if pp.HeaderTimeout != nil {
 				out.Providers[i].HeaderTimeout = pp.HeaderTimeout
+			}
+			if pp.DeepSeekReplay != nil {
+				out.Providers[i].DeepSeekReplay = pp.DeepSeekReplay
 			}
 			if pp.Thinking != "" {
 				out.Providers[i].Thinking = pp.Thinking

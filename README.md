@@ -639,6 +639,9 @@ such profiles.
 `max_tokens_field: max_completion_tokens` is for OpenAI's reasoning models (o-series, gpt-5), which refuse `max_tokens`; the default `max_tokens` is what local servers understand.
 
 For a direct DeepSeek profile (`deepseek.com` or a subdomain), `thinking: enabled` is the default.
+For an OpenAI-compatible gateway that supports the DeepSeek thinking and replay protocol, explicitly opt in per profile with `deepseek_replay: true`.
+The opt-in enables the same default and sends the `thinking` switch and `reasoning_content` history to that gateway; set `thinking: disabled` to disable replay.
+Only enable it for a gateway whose protocol you have verified.
 When tools are available, Hint sends the reasoning from earlier assistant messages along with their answers, which consumes context and can increase input cost.
 When a completed tool call or text response omits reasoning, Hint replays an empty string only if the provider reports zero reasoning tokens alongside or after the finish reason.
 An explicit empty `reasoning_content` on a complete response remains valid unless the provider reports nonzero reasoning usage.
@@ -646,7 +649,7 @@ If the stream breaks or contains a malformed frame after reasoning starts, Hint 
 If reasoning is missing and cannot be verified, Hint keeps the visible answer but blocks the next request that requires full replay.
 Hint sends the full conversation, including completed turns, even when its estimated size crosses the compaction threshold.
 If the provider rejects that history for context overflow, the turn ends without a summary or retry.
-Hint also preserves the full conversation when a direct DeepSeek profile with thinking enabled is configured only as the fallback.
+Hint also preserves the full conversation when a replay-enabled profile is configured only as the fallback.
 This applies before failover, so a long tool exchange can exhaust the context window even while a local primary is answering.
 Set `thinking: disabled` to turn off reasoning and replay.
 If a resumed journal contains a compaction summary or answers recorded without reasoning, use `disabled` for that profile or start a new session with thinking enabled.
