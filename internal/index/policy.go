@@ -51,7 +51,7 @@ func (s *Store) ObservePolicy(ctx context.Context, rootID string, path []byte, f
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return 0, storeError("read policy revision", err)
 		}
-		return epoch, commitTransaction(tx)
+		return epoch, commitTransaction(ctx, tx)
 	}
 	if fingerprint == "absent" {
 		_, err = tx.ExecContext(ctx, "DELETE FROM policy_files WHERE root=? AND path=?", rootID, path)
@@ -65,5 +65,5 @@ func (s *Store) ObservePolicy(ctx context.Context, rootID string, path []byte, f
 	if err != nil {
 		return 0, storeError("advance policy revision", err)
 	}
-	return epoch, commitTransaction(tx)
+	return epoch, commitTransaction(ctx, tx)
 }
