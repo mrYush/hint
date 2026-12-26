@@ -13,6 +13,7 @@ import threading
 import time
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from fixture import DONE, FIRST, STOP, USAGE, headers, provider, start_relay
 from forwarding import Exchange
@@ -152,6 +153,39 @@ class ForwardingTest(unittest.TestCase):
             self.assertEqual(self.session.history, [""])
         finally:
             release.set()
+
+    def test_usage_errors_survive_client_close_after_done(self):
+        partial = b'data: {"usage":{"prompt_tokens":12}}\n\n'
+        send = Exchange.send
+
+        def wait_for_close(exchange, kind, **fields):
+            # Keep HTTP open until the relay observes the client closing at DONE.
+            if kind == "end" and close_at_done:
+                self.assertTrue(exchange.cancelled.wait(2))
+            send(exchange, kind, **fields)
+
+        for usage, reason in ((b"", "missing_usage"), (USAGE + partial, "incomplete_usage")):
+            body = FIRST + STOP + usage + DONE
+
+            def serve(handler):
+                headers(handler)
+                handler.wfile.write(body)
+
+            for close_at_done in (False, True):
+                with self.subTest(reason=reason, close_at_done=close_at_done), \
+                        patch.object(Exchange, "send", wait_for_close):
+                    client, future = self.begin(serve)
+                    with client.getresponse() as response:
+                        received = response.read(len(body)) if close_at_done else response.read()
+                        self.assertEqual(received, body)
+                    client.close()
+                    future.result(4)
+                    record = self.records()[-1]
+                    self.assertEqual(record["trace"]["termination"], reason)
+                    self.assertEqual(record["status"], "StreamFailure")
+                    self.assertEqual(summary([record])["receipts"], 0)
+                    tokens, = self.db.execute("select tokens from usage where id=?", (record["id"],)).fetchone()
+                    self.assertIsNone(tokens)
 
     def test_usage_snapshot_order(self):
         partial = b'data: {"usage":{"prompt_tokens":12}}\n\n'

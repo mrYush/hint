@@ -42,7 +42,7 @@ All arms use the same stream protocol and header allowlist.
 HTTP framing is regenerated locally.
 Each request owns the stdio pipes until the relay acknowledges its terminal frame.
 A complete SSE `[DONE]` record ends the exchange without waiting for HTTP EOF.
-A subsequent client close counts as successful only if the relay confirms that it flushed every response byte.
+If the relay confirms that it flushed every response byte, a client close at `[DONE]` preserves the stream outcome, including `missing_usage` and `incomplete_usage`.
 Each frame write has a 15-second limit and the acknowledgement wait has a 20-second limit, both capped by the remaining task deadline.
 Discard a stalled relay instead of reusing a partially written frame.
 Cancellation shuts down the upstream socket and the relay drains the old exchange before a retry.

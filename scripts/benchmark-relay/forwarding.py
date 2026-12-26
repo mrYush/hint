@@ -158,9 +158,9 @@ class Exchange:
             raise RuntimeError("Lost relay acknowledgement")
         trace["downstream_headers_ms"] = self.timings.get("headers")
         trace["downstream_first_byte_ms"] = self.timings.get("chunk")
-        # A client may close immediately after reading [DONE]. Only
-        # accept that close if the relay flushed the entire response.
-        delivered = (trace.get("termination") == "complete" and
+        # A client may close at [DONE] even when the usage receipt is invalid.
+        # Preserve the stream outcome only after confirming full delivery.
+        delivered = (trace.get("body_complete") and trace.get("done_seen") and
                      self.timings.get("flushed_bytes") == trace.get("body_bytes"))
         if trace.get("termination") == "deadline" or (self.cancelled.is_set() and not delivered):
             if trace.get("termination") != "deadline":
