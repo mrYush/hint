@@ -47,16 +47,25 @@ class HubSession:
         record["id"] = idx
         trace = record["trace"]
 
+        high_water = 0
+
         def receipt(usage):
+            nonlocal high_water
             # A cumulative final counter replaces the previous snapshot for this
             # attempt only. Never release a reservation on an invalid receipt.
             try:
                 total = ledger.usage_total(usage)
-            except (TypeError, ValueError, KeyError) as exc:
-                raise StreamFailure("incomplete_usage") from exc
-            if total < record.get("total", 0):
+            except (TypeError, ValueError, KeyError):
+                # A later snapshot may settle this attempt. Until then keep
+                # the original reservation even if an earlier total was valid.
+                for field in ("total", "input", "output", "reasoning"):
+                    record.pop(field, None)
+                return False
+            if total < high_water:
+                record.pop("total", None)
                 ledger.stop.set()
                 raise StreamFailure("invalid_usage")
+            high_water = total
             record["total"] = total
             if total > ledger.CONTEXT:
                 ledger.stop.set()
@@ -64,6 +73,7 @@ class HubSession:
             record.update(input=usage.get("prompt_tokens"),
                           output=usage.get("completion_tokens"),
                           reasoning=(usage.get("completion_tokens_details") or {}).get("reasoning_tokens"))
+            return True
 
         try:
             value, model, fp = Exchange(relay, deadline).forward(

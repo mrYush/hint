@@ -108,8 +108,11 @@ func (s *relay) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err != nil || rc.Flush() != nil {
 			failed = true
 			notify()
-		} else if _, ok := timings[f.Kind]; !ok {
-			timings[f.Kind] = time.Since(start).Milliseconds()
+		} else {
+			if _, ok := timings[f.Kind]; !ok {
+				timings[f.Kind] = time.Since(start).Milliseconds()
+			}
+			timings["flushed_bytes"] += int64(len(f.Body))
 		}
 		if err := rc.SetWriteDeadline(time.Time{}); err != nil {
 			failed = true

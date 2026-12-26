@@ -4,6 +4,7 @@ import concurrent.futures
 import contextlib
 import http.client
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -14,6 +15,7 @@ from types import SimpleNamespace
 import unittest
 
 from fixture import DONE, FIRST, STOP, USAGE, headers, provider, start_relay
+from forwarding import Exchange
 from hub import HubSession, summary
 
 
@@ -124,14 +126,111 @@ class ForwardingTest(unittest.TestCase):
         self.assertEqual((stats["requests"], stats["receipts"], stats["total_tokens"]), (3, 2, 30))
         self.assertEqual(stats["transport_failures"], 2)
 
+    def test_done_before_http_close(self):
+        release = threading.Event()
+        body = (b'data: {"model":"fixture","system_fingerprint":"fp"}\n\n'
+                + FIRST + STOP + USAGE + DONE)
+
+        def delayed_eof(handler):
+            headers(handler)
+            handler.wfile.write(body[:-1])
+            time.sleep(0.05)
+            handler.wfile.write(body[-1:])
+            release.wait(5)
+
+        try:
+            client, future = self.begin(delayed_eof)
+            with client.getresponse() as response:
+                self.assertEqual(response.read(len(body)), body)
+            client.close()
+            future.result(2)
+            record, = self.records()
+            self.assertEqual(record["status"], "complete")
+            self.assertEqual(record["trace"]["termination"], "complete")
+            self.assertEqual(summary([record])["transport_failures"], 0)
+            self.assertEqual(record["total"], 15)
+            self.assertEqual(self.session.history, [""])
+        finally:
+            release.set()
+
+    def test_usage_snapshot_order(self):
+        partial = b'data: {"usage":{"prompt_tokens":12}}\n\n'
+        for snapshots, expected in ((partial + USAGE, 15), (USAGE + partial, None),
+                                    (USAGE + partial + USAGE, 15)):
+            with self.subTest(snapshots=snapshots):
+                body = (b'data: {"model":"fixture","system_fingerprint":"fp"}\n\n'
+                        + STOP + snapshots + DONE)
+
+                def serve(handler):
+                    headers(handler)
+                    handler.wfile.write(body)
+
+                client, future = self.begin(serve)
+                with client.getresponse() as response:
+                    self.assertEqual(response.read(), body)
+                future.result(5)
+                record = self.records()[-1]
+                self.assertEqual(record["trace"]["termination"],
+                                 "complete" if expected else "incomplete_usage")
+                tokens, = self.db.execute("select tokens from usage where id=?", (record["id"],)).fetchone()
+                self.assertEqual(tokens, expected)
+                self.assertEqual(summary([record])["receipts"], int(expected is not None))
+
+    def test_stalled_relay_deadline(self):
+        def serve(handler):
+            headers(handler)
+            handler.wfile.write(b":" + b"x" * 64000 + b"\n")
+
+        with provider(serve) as upstream, contextlib.ExitStack() as stack:
+            read_fd, write_fd = os.pipe()
+            reader = stack.enter_context(os.fdopen(read_fd, "rb"))
+            writer = stack.enter_context(os.fdopen(write_fd, "wb"))
+            # Fill the pipe before the controller attempts even the headers.
+            os.set_blocking(write_fd, False)
+            with self.assertRaises(BlockingIOError):
+                while True:
+                    os.write(write_fd, b"x" * 4096)
+            os.set_blocking(write_fd, True)
+            relay = SimpleNamespace(stdin=writer, stdout=self.relay.stdout)
+            exchange = Exchange(relay, time.monotonic() + 0.4)
+            trace = {}
+            future = self.pool.submit(exchange.forward, http.client.HTTPConnection(*upstream),
+                                      "/", b"{}", "fixture-only", trace, lambda usage: None)
+            try:
+                self.assertTrue(concurrent.futures.wait([future], timeout=2).done)
+                self.assertIsInstance(future.exception(), RuntimeError)
+                self.assertEqual(trace["termination"], "deadline")
+            finally:
+                reader.close()
+
+    def test_missing_acknowledgement_respects_deadline(self):
+        def serve(handler):
+            headers(handler)
+            handler.wfile.write(FIRST + STOP + USAGE + DONE)
+
+        with provider(serve) as upstream, contextlib.ExitStack() as stack:
+            read_fd, write_fd = os.pipe()
+            stack.enter_context(os.fdopen(read_fd, "rb"))
+            writer = stack.enter_context(os.fdopen(write_fd, "wb"))
+            relay = SimpleNamespace(stdin=writer, stdout=self.relay.stdout)
+            exchange = Exchange(relay, time.monotonic() + 0.5)
+            trace = {}
+            receipts = []
+            future = self.pool.submit(exchange.forward, http.client.HTTPConnection(*upstream),
+                                      "/", b"{}", "fixture-only", trace, receipts.append)
+            self.assertTrue(concurrent.futures.wait([future], timeout=2).done)
+            self.assertIsInstance(future.exception(), RuntimeError)
+            self.assertEqual(trace["termination"], "deadline")
+            self.assertEqual(len(receipts), 1)
+            self.assertTrue(os.get_blocking(relay.stdout.fileno()))
+
     def test_partial_usage_is_unresolved(self):
         def partial(handler):
             headers(handler)
             handler.wfile.write(b'data: {"usage":{"prompt_tokens":12}}\n\n' + DONE)
 
         client, future = self.begin(partial)
-        with self.assertRaises(http.client.IncompleteRead):
-            client.getresponse().read()
+        self.assertTrue(client.getresponse().read().endswith(DONE))
         future.result(5)
         record, = self.records()
         self.assertEqual(record["trace"]["termination"], "incomplete_usage")

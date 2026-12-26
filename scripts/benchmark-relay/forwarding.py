@@ -4,6 +4,8 @@ import base64
 import contextlib
 import http.client
 import json
+import os
+import selectors
 import socket
 import threading
 import time
@@ -20,11 +22,34 @@ class Exchange:
         self.cancelled = threading.Event()
         self.sock = None
         self.timings = None
+        self.stop_watch = threading.Event()
+        self.pipe_failed = False
 
     def send(self, kind, **fields):
         packet = json.dumps(dict(kind=kind, **fields)).encode() + b"\n"
-        self.relay.stdin.write(packet)
-        self.relay.stdin.flush()
+        # A partial frame cannot be followed by an abort or another request.
+        # Fail the trial if the SSH pipe stops draining.
+        fd = self.relay.stdin.fileno()
+        blocking = os.get_blocking(fd)
+        os.set_blocking(fd, False)
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(fd, selectors.EVENT_WRITE)
+                limit = min(self.deadline, time.monotonic() + 15)
+                pending = memoryview(packet)
+                while pending:
+                    remaining = limit - time.monotonic()
+                    if remaining <= 0 or not selector.select(remaining):
+                        raise TimeoutError("Relay write deadline")
+                    try:
+                        pending = pending[os.write(fd, pending):]
+                    except BlockingIOError:
+                        continue
+        except OSError as exc:
+            self.pipe_failed = True
+            raise RuntimeError("Relay write failed") from exc
+        finally:
+            os.set_blocking(fd, blocking)
 
     def cancel(self):
         self.cancelled.set()
@@ -33,14 +58,38 @@ class Exchange:
                 self.sock.shutdown(socket.SHUT_RDWR)
 
     def watch(self):
-        for line in iter(self.relay.stdout.readline, b""):
-            if line.startswith(b"{"):
-                self.timings = json.loads(line)
-                return
-            self.cancel()
-            if line != b'"cancel"\n':
-                return
-        self.cancel()
+        # Read through the launcher's buffered reader, which may already
+        # contain a cancellation immediately following the request.
+        stream = self.relay.stdout
+        fd = stream.fileno()
+        blocking = os.get_blocking(fd)
+        os.set_blocking(fd, False)
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(fd, selectors.EVENT_READ)
+                line = b""
+                while not self.stop_watch.is_set():
+                    part = stream.readline(1024)
+                    if not part:
+                        if selector.select(0.05) and not stream.peek(1):
+                            break
+                        continue
+                    line += part
+                    if len(line) > 1024:
+                        break
+                    if not line.endswith(b"\n"):
+                        continue
+                    if line.startswith(b"{"):
+                        self.timings = json.loads(line)
+                        return
+                    self.cancel()
+                    if line != b'"cancel"\n':
+                        break
+                    line = b""
+        finally:
+            os.set_blocking(fd, blocking)
+            if self.timings is None:
+                self.cancel()
 
     def chunk(self, data):
         if self.cancelled.is_set():
@@ -86,12 +135,34 @@ class Exchange:
             conn.close()
             timer.cancel()
             timer.join()
-            self.send(terminal)
-            watcher.join(timeout=20)
-            if self.timings is None:
-                raise RuntimeError("Lost relay acknowledgement")
-            trace["downstream_headers_ms"] = self.timings.get("headers")
-            trace["downstream_first_byte_ms"] = self.timings.get("chunk")
-            if self.cancelled.is_set():
-                trace["termination"] = "deadline" if time.monotonic() >= self.deadline else "disconnect"
-                raise ConnectionAbortedError
+            self.finish(terminal, watcher, trace)
+
+    def finish(self, terminal, watcher, trace):
+        try:
+            if not self.pipe_failed:
+                self.send(terminal)
+                watcher.join(timeout=max(0, min(20, self.deadline - time.monotonic())))
+        finally:
+            self.stop_watch.set()
+            watcher.join(timeout=0.2)
+            if time.monotonic() >= self.deadline:
+                trace["termination"] = "deadline"
+            elif self.pipe_failed:
+                trace["termination"] = "relay_write_failed"
+            elif self.timings is None:
+                trace["termination"] = "relay_ack_failed"
+        if self.pipe_failed:
+            # Preserve the write exception. The caller must discard this pipe.
+            return
+        if self.timings is None or watcher.is_alive():
+            raise RuntimeError("Lost relay acknowledgement")
+        trace["downstream_headers_ms"] = self.timings.get("headers")
+        trace["downstream_first_byte_ms"] = self.timings.get("chunk")
+        # A client may close immediately after reading [DONE]. Only
+        # accept that close if the relay flushed the entire response.
+        delivered = (trace.get("termination") == "complete" and
+                     self.timings.get("flushed_bytes") == trace.get("body_bytes"))
+        if trace.get("termination") == "deadline" or (self.cancelled.is_set() and not delivered):
+            if trace.get("termination") != "deadline":
+                trace["termination"] = "disconnect"
+            raise ConnectionAbortedError

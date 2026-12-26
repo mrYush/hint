@@ -69,14 +69,15 @@ def consume(response, trace, key, forward, receipt):
     reasoning = hashlib.sha256()
     observed = False
     event_type = None
-    usage = model = fingerprint = None
+    done_record = False
+    model = fingerprint = None
     invalid = False
 
     def elapsed():
         return round((time.monotonic() - started) * 1000)
 
     def decode(payload, error_event=False):
-        nonlocal usage, model, fingerprint, invalid, observed
+        nonlocal model, fingerprint, invalid, observed
         if payload == b"[DONE]":
             trace["done_seen"] = True
             return
@@ -118,16 +119,16 @@ def consume(response, trace, key, forward, receipt):
                 if isinstance(choice, dict) and choice.get("finish_reason") is not None:
                     trace["finish_reason"] = identifier(choice["finish_reason"], key)
         if isinstance(obj.get("usage"), dict) and obj["usage"]:
-            usage = obj["usage"]
-            receipt(usage)
             trace["usage_seen"] = True
+            trace["usage_incomplete"] = receipt(obj["usage"]) is False
         model = obj.get("model") or model
         fingerprint = obj.get("system_fingerprint") or fingerprint
 
     def line(data):
-        nonlocal event_type
+        nonlocal event_type, done_record
         data = data.rstrip(b"\r")
         if not data:
+            done_record = trace["done_seen"]
             event_type = None
         elif data.startswith(b":"):
             trace["keepalives"] += 1
@@ -167,7 +168,11 @@ def consume(response, trace, key, forward, receipt):
             if cut:
                 forward(data[:cut])
             tail = data[cut:]
-        if length is not None and trace["body_bytes"] != length:
+            # The SSE terminator closes the application stream even when the
+            # provider keeps the HTTP connection open.
+            if done_record:
+                break
+        if not done_record and length is not None and trace["body_bytes"] != length:
             raise http.client.IncompleteRead(b"", length - trace["body_bytes"])
         if pending:
             if pending.lstrip().startswith(b"{"):
@@ -187,6 +192,8 @@ def consume(response, trace, key, forward, receipt):
             reason = "missing_done"
         elif not trace["usage_seen"]:
             reason = "missing_usage"
+        elif trace.get("usage_incomplete"):
+            reason = "incomplete_usage"
         else:
             reason = "complete"
         trace["termination"] = reason

@@ -41,11 +41,16 @@ The controller validates the model and tools, selects a fixed upstream and adds 
 All arms use the same stream protocol and header allowlist.
 HTTP framing is regenerated locally.
 Each request owns the stdio pipes until the relay acknowledges its terminal frame.
+A complete SSE `[DONE]` record ends the exchange without waiting for HTTP EOF.
+A subsequent client close counts as successful only if the relay confirms that it flushed every response byte.
+Each frame write has a 15-second limit and the acknowledgement wait has a 20-second limit, both capped by the remaining task deadline.
+Discard a stalled relay instead of reusing a partially written frame.
 Cancellation shuts down the upstream socket and the relay drains the old exchange before a retry.
 
 The controller reads at most 64 KiB per block and limits unfinished SSE lines to 1 MiB, total replies to 128 MiB and error bodies to 64 KiB.
 Replay comparisons use in-memory hashes of both supported reasoning spellings.
 The ledger reserves once per upstream attempt, replaces cumulative usage snapshots within that attempt and retains valid receipts on interrupted responses.
+An incomplete snapshot keeps the reservation open until a later valid snapshot settles it, even when an earlier counter was complete.
 Unresolved attempts keep their reservation and prevent publication of a complete token total.
 Transport failures make the trial technical while the original verifier reward and exception remain available separately.
 
