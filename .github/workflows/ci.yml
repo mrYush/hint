@@ -54,6 +54,9 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q ripgrep
       - run: go vet ./...
       - run: go test -race -coverprofile=coverage.out ./...
+      - name: Offline benchmark relay controls
+        timeout-minutes: 3
+        run: python3 -m unittest discover -s scripts/benchmark-relay -v
       - name: Coverage summary
         run: go tool cover -func=coverage.out | tail -n 1
 

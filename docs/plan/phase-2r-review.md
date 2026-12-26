@@ -55,7 +55,8 @@ Record the selected controls, their results and the reason for any that do not a
 - [ ] For replay-enabled Hint arms, complete [#199](https://github.com/mrYush/hint/issues/199) and inspect two synthetic tool follow-ups through an opted-in gateway, including confirmed zero and missing history.
   Verify both reasoning field spellings, fallback and compaction without changing unrelated profiles.
   Reasoning token counts alone cannot establish replay.
-- [ ] [#200](https://github.com/mrYush/hint/issues/200) — Deliver early headers with a slow body and retain the timeout for genuinely late headers.
+- [x] [#200](https://github.com/mrYush/hint/issues/200) — The [local relay fixture](../../scripts/benchmark-relay/README.md) delivered early headers with a 70-second body and retained the timeout for genuinely late headers.
+- [ ] Stage the streaming relay and repeat the offline controls on the benchmark host with each selected client before resuming paid runs.
 - [ ] Count all billed tokens, including retries, and validate result collection and offline grading for every selected task.
   For replay diagnostics, complete [#202](https://github.com/mrYush/hint/issues/202), match retries by logical request and detect an intentionally missing trace.
 - [ ] Check architecture, loader and mounts for the selected tasks on the actual host using the paid launcher.
