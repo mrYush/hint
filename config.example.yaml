@@ -37,6 +37,7 @@ providers:
     context_window: 32768 # tokens; sizes the compaction. Default: unknown, a built-in window
     header_timeout: 60s # how long to wait for response headers, a Go duration with units.
     #                     Default 60s; raise it for a local server on a small board
+    deepseek_replay: false # opt in only for a verified DeepSeek-compatible gateway
     max_tokens_field: max_tokens # the request field for a reply's token limit:
     #                              max_tokens (the default) | max_completion_tokens,
     #                              which OpenAI's reasoning models (o-series, gpt-5) require
@@ -55,6 +56,9 @@ providers:
   #   api_key: ${DEEPSEEK_API_KEY}
   #   model: deepseek-flash
   #   thinking: enabled # enabled (default) or disabled
+
+  # For a gateway verified to support the DeepSeek protocol, opt in with:
+  #   deepseek_replay: true
 
   # An aggregator is one more openai profile; uncomment and pick one:
   # - name: cloud

@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/mrYush/hint/internal/agent"
+	"github.com/mrYush/hint/internal/provider/router"
+	"github.com/mrYush/hint/internal/session"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
 
@@ -81,7 +83,9 @@ func TestDeepSeekToolReplay(t *testing.T) {
 			defer srv.Close()
 			var log strings.Builder
 			logger := slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
-			client := New(testProfile("https://api.deepseek.com"), WithHTTPClient(srv.Client()), WithSlogLogger(logger))
+			profile := testProfile("https://gateway.example")
+			profile.DeepSeekReplay = true
+			client := New(profile, WithHTTPClient(srv.Client()), WithSlogLogger(logger))
 			client.url = srv.URL
 			a := agent.New(client, agent.WithTools(probeTool{}))
 			var answer string
@@ -391,5 +395,324 @@ func TestDeepSeekExplicitTextTermination(t *testing.T) {
 				t.Errorf("expected usage and %s, got %v events and error %v", tc.want, len(tail), err)
 			}
 		})
+	}
+}
+
+func TestGatewayTwoToolReasoningReplay(t *testing.T) {
+	for _, field := range []string{"reasoning", "reasoning_content"} {
+		t.Run(field, func(t *testing.T) {
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := int(requests.Add(1)) - 1
+				var req struct {
+					Thinking *wireThinking     `json:"thinking"`
+					Messages []json.RawMessage `json:"messages"`
+				}
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+				if req.Thinking == nil || req.Thinking.Type != "enabled" || len(req.Messages) != 1+2*n {
+					t.Errorf("request %d lost thinking or history", n)
+					return
+				}
+				for i := 0; i < n; i++ {
+					raw := string(req.Messages[1+2*i])
+					var msg wireMessage
+					if err := json.Unmarshal([]byte(raw), &msg); err != nil {
+						t.Error(err)
+						return
+					}
+					want := fmt.Sprintf("marker-%d-end", i)
+					if msg.ReasoningContent == nil || *msg.ReasoningContent != want || strings.Count(raw, `"reasoning_content"`) != 1 || strings.Contains(raw, `"reasoning":`) {
+						t.Errorf("request %d has invalid trace at %d", n, i)
+					}
+				}
+				if n == 2 {
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+					return
+				}
+				fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"%s\":\"marker-%d-\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"%s\":\"end\"}}]}\n\n", field, n, field)
+				fmt.Fprintf(w, probeFrame+"\n\n"+usageFrame+"\n\ndata: [DONE]\n\n", n+1, "2")
+			}))
+			defer srv.Close()
+			var logs strings.Builder
+			profile := testProfile(srv.URL)
+			profile.DeepSeekReplay = true
+			client := New(profile, WithHTTPClient(srv.Client()), WithSlogLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+			a := agent.New(client, agent.WithTools(probeTool{}))
+			var answer string
+			for ev := range a.RunTurn(t.Context(), []agentapi.Message{agentapi.UserMessage("probe")}) {
+				if ev.Kind == agentapi.EventError {
+					t.Errorf("agent: %v", ev.Err)
+				}
+				if ev.Kind == agentapi.EventTextDelta {
+					answer += ev.Text
+				}
+			}
+			if requests.Load() != 3 || answer != "done" {
+				t.Errorf("requests=%d answer=%q", requests.Load(), answer)
+			}
+			if strings.Contains(logs.String(), "marker-") {
+				t.Error("reasoning leaked into debug logs")
+			}
+		})
+	}
+}
+
+func TestReplayOriginIsolation(t *testing.T) {
+	var received atomic.Int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		received.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer other.Close()
+	var calls atomic.Int32
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"reasoning\":\"private\"}}]}\n\n")
+			fmt.Fprintf(w, probeFrame+"\n\ndata: [DONE]\n\n", 1)
+		case 2:
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			http.Redirect(w, r, other.URL, http.StatusTemporaryRedirect)
+		}
+	}))
+	defer primary.Close()
+	p := testProfile(primary.URL)
+	p.DeepSeekReplay = true
+	q := p
+	q.BaseURL = other.URL
+	a := agent.New(router.New(New(p), router.WithFallback(New(q))), agent.WithTools(probeTool{}))
+	var rejected bool
+	for ev := range a.RunTurn(t.Context(), []agentapi.Message{agentapi.UserMessage("probe")}) {
+		if ev.Kind == agentapi.EventError {
+			rejected = agentapi.KindOf(ev.Err) == agentapi.ErrInvalidRequest && strings.Contains(ev.Err.Error(), "reasoning origin")
+		}
+	}
+	if !rejected || calls.Load() != 2 || received.Load() != 0 {
+		t.Fatalf("failover rejected=%v primary=%d fallback=%d", rejected, calls.Load(), received.Load())
+	}
+	msg := agentapi.AssistantMessage("answer")
+	msg.Content = append(msg.Content, agentapi.Thinking("private"))
+	req := agentapi.ChatRequest{Tools: []agentapi.ToolSchema{{Name: "probe", InputSchema: probeTool{}.InputSchema()}}}
+	for _, origin := range []string{"", reasoningOrigin(q), reasoningOrigin(p)} {
+		msg.ReasoningOrigin = origin
+		req.Messages = []agentapi.Message{agentapi.UserMessage("probe"), msg, agentapi.UserMessage("continue")}
+		dest := p
+		if origin == reasoningOrigin(p) {
+			dest.Name = "another"
+		}
+		if _, err := New(dest).Stream(t.Context(), req); err == nil || agentapi.KindOf(err) != agentapi.ErrInvalidRequest || !strings.Contains(err.Error(), "reasoning origin") {
+			t.Fatalf("expected origin rejection, got %v", err)
+		}
+	}
+	if _, err := New(p).Stream(t.Context(), req); err == nil || calls.Load() != 3 || received.Load() != 0 {
+		t.Fatal("expected redirect to stop at the original endpoint")
+	}
+}
+
+func TestFallbackContinuesToolReplay(t *testing.T) {
+	for _, marker := range []string{"private", ""} {
+		t.Run(fmt.Sprintf("length_%d", len(marker)), func(t *testing.T) {
+			var attempts, calls atomic.Int32
+			primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if attempts.Add(1) == 1 {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"fresh\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			}))
+			defer primary.Close()
+			fallback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := calls.Add(1)
+				if n == 1 {
+					if marker != "" {
+						fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"reasoning\":%q}}]}\n\n", marker)
+					}
+					fmt.Fprintf(w, probeFrame+"\n\n", 1)
+					if marker == "" {
+						fmt.Fprintf(w, usageFrame+"\n\n", "0")
+					}
+					fmt.Fprint(w, "data: [DONE]\n\n")
+					return
+				}
+				var req wireRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != map[int32]int{2: 3, 3: 5}[n] || req.Messages[1].ReasoningContent == nil || *req.Messages[1].ReasoningContent != marker || req.Messages[2].ToolCallID != "call_1" {
+					t.Error("fallback lost replay or tool result")
+					return
+				}
+				if n == 3 && (req.Messages[3].ReasoningContent == nil || *req.Messages[3].ReasoningContent != "answer-trace" || req.Messages[4].Role != "user") {
+					t.Error("lost previous answer or next question")
+				}
+				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"reasoning\":\"answer-trace\",\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			}))
+			defer fallback.Close()
+			p, q := testProfile(primary.URL), testProfile(fallback.URL)
+			q.Name = "fallback"
+			p.DeepSeekReplay, q.DeepSeekReplay = true, true
+			a := agent.New(router.New(New(p), router.WithFallback(New(q))), agent.WithTools(probeTool{}))
+			var history []agentapi.Message
+			for turn, want := range []string{"done", "done", "fresh"} {
+				if turn == 2 {
+					history = nil
+				}
+				history = append(history, agentapi.UserMessage("probe"))
+				var answer string
+				for ev := range a.RunTurn(t.Context(), history) {
+					if ev.Kind == agentapi.EventMessage {
+						history = append(history, *ev.Message)
+					}
+					if ev.Kind == agentapi.EventError {
+						t.Fatal(ev.Err)
+					}
+					if ev.Kind == agentapi.EventTextDelta {
+						answer += ev.Text
+					}
+				}
+				if answer != want {
+					t.Fatalf("expected %q, got %q", want, answer)
+				}
+			}
+			if attempts.Load() != 2 || calls.Load() != 3 {
+				t.Fatalf("primary=%d fallback=%d", attempts.Load(), calls.Load())
+			}
+		})
+	}
+}
+
+func TestReplayErrorPrivacy(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		kind   agentapi.ErrorKind
+	}{
+		{"http", 400, agentapi.ErrInvalidRequest}, {"rate limit", 429, agentapi.ErrRateLimited}, {"stream", 200, agentapi.ErrAuth},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const marker = "synthetic-marker"
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req wireRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Messages) != 3 || req.Messages[1].ReasoningContent == nil || *req.Messages[1].ReasoningContent != marker {
+					t.Error("missing replay")
+					return
+				}
+				w.Header().Set("Retry-After", "7")
+				w.WriteHeader(tc.status)
+				if tc.status == 200 {
+					fmt.Fprintf(w, "data: {\"error\":{\"code\":401,\"message\":\"invalid %s\"}}\n\n", marker)
+					return
+				}
+				fmt.Fprintf(w, "{\"detail\":\"invalid %s\"}", marker)
+			}))
+			defer srv.Close()
+			p := testProfile(srv.URL)
+			p.DeepSeekReplay = true
+			msg := agentapi.AssistantMessage("answer")
+			msg.Content = append(msg.Content, agentapi.Thinking(marker))
+			msg.ReasoningOrigin = reasoningOrigin(p)
+			req := agentapi.ChatRequest{Messages: []agentapi.Message{agentapi.UserMessage("probe"), msg, agentapi.UserMessage("continue")}, Tools: []agentapi.ToolSchema{{Name: "probe", InputSchema: probeTool{}.InputSchema()}}}
+			var logs strings.Builder
+			c := New(p, WithSlogLogger(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))))
+			events, err := c.Stream(t.Context(), req)
+			if err == nil {
+				for _, ev := range collect(t, events) {
+					if ev.Kind == agentapi.ChatError {
+						err = ev.Err
+					}
+				}
+			}
+			var e *agentapi.Error
+			if !asAgentError(err, &e) || e.Kind != tc.kind || e.Provider != p.Name {
+				t.Fatal("lost provider error classification")
+			}
+			if tc.status != 200 && e.StatusCode != tc.status || tc.status == 429 && e.RetryAfterSeconds != 7 {
+				t.Fatal("lost HTTP error metadata")
+			}
+			if strings.Contains(err.Error(), marker) || strings.Contains(logs.String(), marker) {
+				t.Error("echoed reasoning reached error or debug log")
+			}
+		})
+	}
+}
+
+func TestProfileSwitchDoesNotRouteNewTurnToOldFallback(t *testing.T) {
+	var cloudCalls, localCalls atomic.Int32
+	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		cloudCalls.Add(1)
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"cloud\",\"reasoning\":\"private-marker\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer cloud.Close()
+	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req wireRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		for _, m := range req.Messages {
+			if m.ReasoningContent != nil {
+				t.Error("private reasoning reached the local profile")
+			}
+		}
+		if localCalls.Add(1)%2 == 1 {
+			fmt.Fprintf(w, probeFrame+"\n\ndata: [DONE]\n\n", 1)
+			return
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"local\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer local.Close()
+	p, q := testProfile(cloud.URL), testProfile(local.URL)
+	p.Name, p.DeepSeekReplay = "cloud", true
+	q.Name = "local"
+	run := func(provider agentapi.ChatProvider, history []agentapi.Message, want string) []agentapi.Message {
+		t.Helper()
+		var answer string
+		for ev := range agent.New(provider, agent.WithTools(probeTool{})).RunTurn(t.Context(), history) {
+			switch ev.Kind {
+			case agentapi.EventError:
+				t.Fatal(ev.Err)
+			case agentapi.EventMessage:
+				history = append(history, *ev.Message)
+			case agentapi.EventTextDelta:
+				answer += ev.Text
+			}
+		}
+		if answer != want {
+			t.Fatalf("answer from %q, want %q", answer, want)
+		}
+		return history
+	}
+	history := run(New(p), []agentapi.Message{agentapi.UserMessage("first")}, "cloud")
+	store := session.NewStore(t.TempDir())
+	journal, err := store.Create(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range history {
+		if err := journal.AppendMessage(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := journal.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := store.Open(journal.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := restored.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	for _, prior := range [][]agentapi.Message{history, restored.Messages()} {
+		if prior[1].ReasoningOrigin != reasoningOrigin(p) {
+			t.Fatal("missing original provider")
+		}
+		run(router.New(New(q), router.WithFallback(New(p))), append(prior, agentapi.UserMessage("after switch")), "local")
+	}
+	if cloudCalls.Load() != 1 || localCalls.Load() != 4 {
+		t.Fatalf("cloud=%d local=%d", cloudCalls.Load(), localCalls.Load())
 	}
 }

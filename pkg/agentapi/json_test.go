@@ -54,7 +54,9 @@ func TestMessageRoundTrip(t *testing.T) {
 		"user":           agentapi.UserMessage("what does main.go do?"),
 		"assistant text": agentapi.AssistantMessage("It wires up the CLI."),
 		"assistant with thinking": {
-			Role: agentapi.RoleAssistant,
+			ReplayProfile:   "selected",
+			ReasoningOrigin: "source",
+			Role:            agentapi.RoleAssistant,
 			Content: []agentapi.ContentPart{
 				agentapi.Thinking("the user wants a summary"),
 				agentapi.Text("It wires up the CLI."),
@@ -128,7 +130,7 @@ func TestChatEventRoundTrip(t *testing.T) {
 			ID: "call_1", Name: "glob", Arguments: json.RawMessage(`{"pattern":"**/*.go"}`),
 		}},
 		"usage": {Kind: agentapi.ChatUsage, Usage: &usage},
-		"done":  {Kind: agentapi.ChatDone, FinishReason: agentapi.FinishToolCalls},
+		"done":  {Kind: agentapi.ChatDone, FinishReason: agentapi.FinishToolCalls, ReasoningOrigin: "source"},
 		"error": {Kind: agentapi.ChatError, Err: &agentapi.Error{
 			Kind: agentapi.ErrRateLimited, Message: "slow down", Provider: "api-bar",
 			StatusCode: 429, RetryAfterSeconds: 20,

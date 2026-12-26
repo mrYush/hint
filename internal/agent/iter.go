@@ -58,7 +58,13 @@ func (a *Agent) streamOnce(ctx context.Context, req agentapi.ChatRequest, out ch
 		case agentapi.ChatUsage:
 			usage = *ev.Usage
 		case agentapi.ChatDone:
-			return buildStreamResult(text.String(), thinking, calls, usage, ev.FinishReason), nil
+			result := buildStreamResult(text.String(), thinking, calls, usage, ev.FinishReason)
+			if thinking != nil && ev.ReasoningOrigin != "" {
+				// The router names the selected profile even when the fallback answered.
+				result.message.ReplayProfile = a.provider.Name()
+				result.message.ReasoningOrigin = ev.ReasoningOrigin
+			}
+			return result, nil
 		case agentapi.ChatError:
 			// Retrying after visible output would splice two answers together.
 			if agentapi.KindOf(ev.Err) == agentapi.ErrContextOverflow && text.Len() == 0 && (thinking == nil || thinking.Len() == 0) {

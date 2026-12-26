@@ -39,7 +39,7 @@ const (
 // The wire protocol itself lives in decoder, which is deliberately sans-IO
 // (fed line by line, no HTTP anywhere), so the dialect quirks are testable
 // from string literals.
-func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<- agentapi.ChatEvent, names map[string]string) {
+func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<- agentapi.ChatEvent, names map[string]string, privateReplay bool) {
 	defer close(out)
 	defer func() { _ = resp.Body.Close() }()
 
@@ -111,6 +111,9 @@ func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<-
 			}
 		}
 		if dec.failure != nil {
+			if privateReplay {
+				dec.failure.Message = "provider stream error details withheld during reasoning replay"
+			}
 			terminal(agentapi.ChatEvent{Kind: agentapi.ChatError, Err: dec.failure.WithProvider(c.profile.Name)})
 			return
 		}
@@ -155,6 +158,9 @@ func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<-
 			}
 		}
 		if ev.Terminal() {
+			if ev.Kind == agentapi.ChatDone && (dec.emittedReasoning || dec.preserveReasoning) {
+				ev.ReasoningOrigin = reasoningOrigin(c.profile)
+			}
 			terminal(ev)
 			return
 		}

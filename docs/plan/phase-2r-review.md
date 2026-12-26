@@ -47,6 +47,8 @@ On 2026-12-25 a clean export of `adb51dc` passed formatting, Go tests, vet, lint
 The published evidence checksums and recalculated scores matched the expected output.
 Keep the [original Hub results](review-2026-12-24-quality.md) unchanged.
 
+The #199 change adds per-profile `deepseek_replay` for gateways that implement the DeepSeek protocol, with offline replay and routing regression tests.
+
 **Before each paid Hub diagnostic**, verify the controls applicable to its actual task set, launcher and configuration.
 Record the selected controls, their results and the reason for any that do not apply.
 

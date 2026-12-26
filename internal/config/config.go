@@ -86,8 +86,10 @@ type Profile struct {
 	// in (`max_tokens_field`): FieldMaxTokens or FieldMaxCompletionTokens.
 	// Empty is FieldMaxTokens.
 	MaxTokensField string
-	// Thinking selects the direct DeepSeek reasoning mode.
+	// Thinking selects the DeepSeek-compatible reasoning mode.
 	Thinking string
+	// DeepSeekReplay opts an OpenAI gateway into the DeepSeek thinking protocol.
+	DeepSeekReplay bool
 	// KeyFrom says where APIKey came from: KeyFromFile for a literal in
 	// a config file, KeyFromEnv for a ${VAR} reference, KeyFromKeyring
 	// for a keyring:<account> reference, KeyFromOverlay for HINT_API_KEY
@@ -101,15 +103,16 @@ type Profile struct {
 	KeyError error
 }
 
-// DeepSeekThinking returns the wire mode for a direct DeepSeek endpoint. It returns
-// an empty string for other hosts or an invalid URL.
+// DeepSeekThinking returns the wire mode for a direct DeepSeek endpoint or an
+// explicitly opted-in OpenAI gateway. It returns empty for other endpoints.
 func (p Profile) DeepSeekThinking() string {
 	u, err := url.Parse(p.BaseURL)
 	if err != nil {
 		return ""
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	if host != "deepseek.com" && !strings.HasSuffix(host, ".deepseek.com") {
+	gateway := p.Kind == KindOpenAI && p.DeepSeekReplay && host != ""
+	if host != "deepseek.com" && !strings.HasSuffix(host, ".deepseek.com") && !gateway {
 		return ""
 	}
 	if p.Thinking == "" {
