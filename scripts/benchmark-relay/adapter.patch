@@ -136,15 +136,14 @@
 +        setup(row,c,folder,slot,streaming=True)
          phase='client'
          try:
-@@ -65,7 +65,9 @@
+@@ -65,8 +65,6 @@
      stderr=folder/'client.err'
      if stderr.exists() and b'missing reasoning_content' in stderr.read_bytes():reason='missing_reasoning'
 -    valid=not err and grade.get('reward') is not None and not grade.get('exception') and stats['receipts']==stats['requests'] and reason!='paused'
-+    if stats['transport_failures']:
-+        reason='transport_failure'
-+    valid=not stats['transport_failures'] and not err and grade.get('reward') is not None and not grade.get('exception') and stats['receipts']==stats['requests'] and reason!='paused'
-     status=('solved' if grade.get('solved') else 'unsolved') if valid else 'technical'
+-    status=('solved' if grade.get('solved') else 'unsolved') if valid else 'technical'
 -    result=dict(row,**stats,status=status,reason=reason,exception=err or grade.get('exception') or '',
-+    result=dict(row,**stats,verifier_exception=grade.get('exception'),status=status,reason=reason,exception=err or grade.get('exception') or '',
-         reward=grade.get('reward'),agent_seconds=info.get('agent_s'),verifier_seconds=grade.get('seconds'),finished_at=R.now())
+-        reward=grade.get('reward'),agent_seconds=info.get('agent_s'),verifier_seconds=grade.get('seconds'),finished_at=R.now())
++    result=dict(row,**stats,**u.hub.outcome(info,grade,stats,reason,err),
++        agent_seconds=info.get('agent_s'),verifier_seconds=grade.get('seconds'),finished_at=R.now())
      R.write(folder/'result.json',result)
+     return result

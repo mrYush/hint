@@ -1,16 +1,12 @@
 """Adapter for the Hub diagnostic's existing per-attempt SQLite reservations."""
 
-import hashlib
 import http.client
 import json
 import time
 
 from forwarding import Exchange
+from replay import Replay
 from stream_diag_v1 import identifier, StreamFailure
-
-
-def digest(text):
-    return hashlib.sha256(text.encode()).hexdigest() if text else ""
 
 
 class HubSession:
@@ -22,22 +18,18 @@ class HubSession:
         self.folder = folder
         self.connect = connect
         self.key = ledger.key_for(row)
-        self.history = []
+        self.replay = Replay(row["replay"])
 
     def stream(self, request, deadline, relay):
         ledger = self.ledger
-        sent = [digest(m.get("reasoning_content") or m.get("reasoning"))
-                for m in request["messages"] if m["role"] == "assistant"]
-        expected = self.history if self.row["replay"] else [""] * len(self.history)
-        record = dict(prior=len(sent), replayed=sum(map(bool, sent)),
-                      available=sum(map(bool, self.history)), match=sent == expected,
-                      tools=len(request.get("tools") or []), at=ledger.R.now(),
-                      status="interrupted", trace={})
         fields = ("messages", "tools", "tool_choice", "stop", "parallel_tool_calls", "top_p", "max_tokens")
         payload = {k: request[k] for k in fields if request.get(k) is not None}
         payload.update(model=ledger.R.MODEL, thinking={"type": "enabled"},
                        chat_template_kwargs=ledger.P["chat_template_kwargs"],
                        stream=True, stream_options={"include_usage": True})
+        path, record = self.replay.inspect(payload)
+        record.update(tools=len(request.get("tools") or []), at=ledger.R.now(),
+                      status="interrupted", trace={})
         body = json.dumps(payload).encode()
         remaining = deadline - time.monotonic()
         if remaining <= 1:
@@ -76,15 +68,14 @@ class HubSession:
             return True
 
         try:
-            value, model, fp = Exchange(relay, deadline).forward(
+            value, model, fp, calls = Exchange(relay, deadline).forward(
                 conn, "/models/v1/chat/completions", body, self.key, trace, receipt)
             record.update(fp=identifier(fp, self.key), model=identifier(model, self.key))
             if model != ledger.R.MODEL or fp != ledger.FP:
                 ledger.stop.set()
                 raise RuntimeError("Provider drift")
             record.update(observed=bool(value), status="complete")
-            if request.get("tools"):
-                self.history.append(value)
+            self.replay.remember(path, calls, value)
         except (OSError, http.client.HTTPException, StreamFailure) as exc:
             record["status"] = type(exc).__name__
             if trace.get("http") in (401, 403, 429) or ledger.balance()["held"] > 12:
@@ -105,6 +96,13 @@ def summary(records):
     completed = [r for r in records if r.get("status") == "complete"]
     billed = [r for r in records if r.get("total") is not None]
 
+    # Count each logical request once, but charge every upstream receipt.
+    logical = {}
+    for record in records:
+        if "logical_request" in record:
+            logical.setdefault(record["logical_request"], record)
+    checks = logical.values()
+
     def aggregate(key):
         return sum(int(r.get(key) or 0) for r in billed)
 
@@ -112,8 +110,30 @@ def summary(records):
                 output=aggregate("output"), total_tokens=aggregate("total"),
                 reasoning_tokens=aggregate("reasoning"),
                 reasoning_replay_requests=sum(r["replayed"] > 0 for r in completed),
-                mismatches=sum(not r["match"] for r in completed),
-                opportunities=sum(r["available"] > 0 for r in completed),
+                logical_requests=len(logical),
+                mismatches=sum(r["match"] is False for r in checks),
+                legacy_ambiguous=sum("logical_request" not in r and not r["match"] for r in completed),
+                retries=sum(bool(r.get("retry")) for r in records),
+                disconnects=sum(r.get("trace", {}).get("termination") == "disconnect" for r in records),
+                compactions=sum(r["compacted"] for r in checks),
+                **{k + "_traces": sum(r[k] for r in checks)
+                   for k in ("missing", "unexpected", "unequal", "unknown")},
+                opportunities=sum(r["available"] > 0 for r in checks),
                 empty_tool_turns=sum(r["trace"]["finish_reason"] == "tool_calls" and
                                      not r["observed"] for r in completed),
                 transport_failures=len(records) - len(completed))
+
+
+def outcome(info, grade, stats, reason, error):
+    """Keep the workspace grade independent of client exit and transport status."""
+    if stats["transport_failures"]:
+        reason = "transport_failure"
+    valid = (not stats["transport_failures"] and not error and grade.get("reward") is not None
+             and not grade.get("exception") and stats["receipts"] == stats["requests"]
+             and reason != "paused")
+    status = "solved" if grade.get("solved") else "unsolved"
+    return dict(status=status if valid else "technical", reason=reason,
+                client_exit=info.get("client_exit"), client_reason=info.get("reason"),
+                timed_out=info.get("reason") == "timeout" if info.get("reason") else None,
+                verifier_solved=grade.get("solved"), verifier_exception=grade.get("exception"),
+                reward=grade.get("reward"), exception=error or grade.get("exception") or "")
