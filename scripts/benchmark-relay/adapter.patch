@@ -1,0 +1,150 @@
+--- a/.tmp/tblite-arm-trio-20261221/remote.py
++++ b/.tmp/tblite-arm-trio-20261221/remote.py
+@@ -144,5 +144,7 @@
+         sel=stack.enter_context(selectors.DefaultSelector())
+         sel.register(relay.stdout,selectors.EVENT_READ)
+-        if not sel.select(40) or relay.stdout.readline()!=b'ready\n':raise RuntimeError('No relay')
++        streaming = hasattr(invoke, 'stream')
++        ready = b'stream-v1 127.0.0.1:8167\n' if streaming else b'ready\n'
++        if not sel.select(40) or relay.stdout.readline()!=ready:raise RuntimeError('No relay')
+         start=time.monotonic()
+         deadline=start+limit
+@@ -174,5 +176,11 @@
+                 info['reason']='timeout'
+                 break
+-            if not sel.select(.15):continue
++            if not sel.select(.15):
++                # The acknowledgement reader may have prefetched a queued retry.
++                if not streaming:continue
++                os.set_blocking(relay.stdout.fileno(), False)
++                try:
++                    if not relay.stdout.peek(1):continue
++                finally:os.set_blocking(relay.stdout.fileno(), True)
+             line=relay.stdout.readline(25*1024*1024)
+             if not line or not line.endswith(b'\n'):
+@@ -184,5 +192,9 @@
+             info['calls']+=1
+             if invoke:
+-                try:raw=invoke(req,deadline)
++                try:
++                    if streaming:
++                        invoke.stream(req,deadline,relay)
++                        continue
++                    raw=invoke(req,deadline)
+                 except StopIteration as ex:
+                     info['reason']=str(ex)
+--- a/.tmp/hub-deepseek/diagnostic/common.py
++++ b/.tmp/hub-deepseek/diagnostic/common.py
+@@ -49,5 +49,5 @@
+     return rows
+
+-def setup(row,c,folder,slot):
++def setup(row,c,folder,slot,*,streaming=False):
+     arm=row['arm']
+     client,digest,version=R.BIN[arm]
+@@ -59,4 +59,10 @@
+     cfg["runtime_flags"]=native9.flags(row["task"],R.STAGE)
+     setup=R.SETUP
++    if streaming:
++        import re
++        digest=os.environ['HINT_BENCH_RELAY_SHA256']
++        if not re.fullmatch('[a-f0-9]{64}',digest):raise ValueError('Invalid stream relay digest')
++        cfg['relay']=digest
++        setup=setup.replace("d+'/relay:/bench-relay:ro'", "d+'/relay-stream-v1:/bench-relay:ro'")
+     if row['variant'] in 'BD':
+         setup=setup.replace("'--network=none',","'--network=none','--add-host=api.deepseek.com:127.0.0.1',")
+--- a/.tmp/hub-deepseek/diagnostic/usage.py
++++ b/.tmp/hub-deepseek/diagnostic/usage.py
+@@ -19,67 +19,12 @@
+         return db.execute("insert into usage(trial,at,status) values(?,?,'reserved')",(trial,R.now())).lastrowid
+
+-def extract(raw):
+-    parts=[]
+-    for line in raw.splitlines():
+-        if line.startswith(b'data:') and line[5:].strip() not in (b'',b'[DONE]'):
+-            for choice in json.loads(line[5:]).get('choices') or []:
+-                d=choice.get('delta') or {}
+-                parts.append(d.get('reasoning_content') or d.get('reasoning') or '')
+-    return ''.join(parts)
++sys.path.insert(0,str(BASE.parents[2]/'scripts'/'benchmark-relay'))
++import hub
+
+ def session(row,folder):
+-    history=[]
+-    key=key_for(row)
+-    trial=row['trial']
+-    def invoke(req,deadline):
+-        prior=[m for m in req['messages'] if m['role']=='assistant']
+-        sent=[m.get('reasoning_content') or m.get('reasoning') or '' for m in prior]
+-        expected=[x if row['replay'] else '' for x in history]
+-        rec=dict(prior=len(prior),replayed=sum(bool(x) for x in sent),available=sum(bool(x) for x in history),
+-                 match=sent==expected,tools=len(req.get('tools') or []),at=R.now())
+-        payload={k:req[k] for k in ('messages','tools','tool_choice','stop','parallel_tool_calls','top_p','max_tokens') if k in req and req[k] is not None}
+-        payload.update(model=R.MODEL,thinking={'type':'enabled'},chat_template_kwargs=P['chat_template_kwargs'],
+-                       stream=True,stream_options={'include_usage':True})
+-        body=json.dumps(payload).encode()
+-        if time.monotonic()>=deadline-1:raise StopIteration('timeout')
+-        conn=http.client.HTTPSConnection('hub.api-bar.online',timeout=min(240,deadline-time.monotonic()))
+-        trace={}
+-        amount=None
+-        idx=reserve(trial)
+-        rec['id']=idx
+-        try:
+-            conn.request('POST','/models/v1/chat/completions',body,{'Authorization':'Bearer '+key,'Content-Type':'application/json'})
+-            raw,u,model,fp=stream_diag.consume(conn.getresponse(),trace,key)
+-            amount=usage_total(u)
+-            rec.update(input=u['prompt_tokens'],output=u['completion_tokens'],total=amount,
+-                       reasoning=(u.get('completion_tokens_details') or {}).get('reasoning_tokens'),
+-                       fp=stream_diag.identifier(fp,key),model=stream_diag.identifier(model,key))
+-            if model!=R.MODEL or fp!=FP or amount>CONTEXT or key.encode() in raw:
+-                stop.set()
+-                raise ValueError('Provider drift')
+-            value=extract(raw)
+-            rec.update(observed=bool(value),status='complete')
+-            if req.get('tools'):history.append(value)
+-            return raw
+-        except Exception as exc:
+-            rec['status']=type(exc).__name__
+-            if trace.get('http') in (401,403,429) or balance()['held']>12:stop.set()
+-            raise
+-        finally:
+-            conn.close()
+-            rec['trace']=trace
+-            rec['finished_at']=R.now()
+-            with lock,db:
+-                db.execute('update usage set status=?,tokens=?,detail=? where id=?',(rec['status'],amount,json.dumps(rec),idx))
+-            with (folder/'requests.jsonl').open('a') as out:print(json.dumps(rec),file=out)
+-    return invoke
++    return hub.HubSession(sys.modules[__name__],row,folder)
+
+ def summary(trial):
+     with lock:
+         records=[json.loads(d or '{}') for d, in db.execute('select detail from usage where trial=? order by id',(trial,))]
+-    valid=[r for r in records if r.get('status')=='complete']
+-    agg=lambda k:sum(r.get(k) or 0 for r in valid)
+-    return dict(requests=len(records),receipts=len(valid),input=agg('input'),output=agg('output'),total_tokens=agg('total'),
+-                reasoning_tokens=agg('reasoning'),reasoning_replay_requests=sum(r['replayed']>0 for r in valid),
+-                mismatches=sum(not r['match'] for r in valid),opportunities=sum(r['available']>0 for r in valid),
+-                empty_tool_turns=sum(r['trace']['finish_reason']=='tool_calls' and not r['observed'] for r in valid))
++    return hub.summary(records)
+--- a/.tmp/hub-deepseek/diagnostic/dispatch.py
++++ b/.tmp/hub-deepseek/diagnostic/dispatch.py
+@@ -41,5 +41,5 @@
+     phase='setup'
+     try:
+-        setup(row,c,folder,slot)
++        setup(row,c,folder,slot,streaming=True)
+         phase='client'
+         try:
+@@ -65,7 +65,9 @@
+     stderr=folder/'client.err'
+     if stderr.exists() and b'missing reasoning_content' in stderr.read_bytes():reason='missing_reasoning'
+-    valid=not err and grade.get('reward') is not None and not grade.get('exception') and stats['receipts']==stats['requests'] and reason!='paused'
++    if stats['transport_failures']:
++        reason='transport_failure'
++    valid=not stats['transport_failures'] and not err and grade.get('reward') is not None and not grade.get('exception') and stats['receipts']==stats['requests'] and reason!='paused'
+     status=('solved' if grade.get('solved') else 'unsolved') if valid else 'technical'
+-    result=dict(row,**stats,status=status,reason=reason,exception=err or grade.get('exception') or '',
++    result=dict(row,**stats,verifier_exception=grade.get('exception'),status=status,reason=reason,exception=err or grade.get('exception') or '',
+         reward=grade.get('reward'),agent_seconds=info.get('agent_s'),verifier_seconds=grade.get('seconds'),finished_at=R.now())
+     R.write(folder/'result.json',result)
