@@ -1414,3 +1414,28 @@ func TestOneLetterKeysInAnyLayout(t *testing.T) {
 		t.Errorf("the input got %q", b.m.ta.Value())
 	}
 }
+
+func TestSetupDoesNotCopyReplayToNewURL(t *testing.T) {
+	form := newSetupForm(&Setup{Profile: "p", Values: map[string]string{"base_url": "https://first.example", "model": "m", "deepseek_replay": "true"}}, 100)
+	for i := range form.fields {
+		if field, _ := form.fields[i].key.Profile(); field == "base_url" {
+			form.fields[i].in.SetValue("https://second.example")
+		}
+	}
+	_, values, err := form.values()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if values["deepseek_replay"] == "true" {
+		t.Fatal("the form submitted the previous endpoint's opt-in")
+	}
+	for i := range form.fields {
+		if field, _ := form.fields[i].key.Profile(); field == "deepseek_replay" {
+			form.fields[i].in.SetValue("true")
+		}
+	}
+	_, values, err = form.values()
+	if err != nil || values["deepseek_replay"] != "true" {
+		t.Fatalf("explicit opt-in not submitted, err=%v", err)
+	}
+}

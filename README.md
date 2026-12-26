@@ -642,6 +642,8 @@ For a direct DeepSeek profile (`deepseek.com` or a subdomain), `thinking: enable
 For an OpenAI-compatible gateway that supports the DeepSeek thinking and replay protocol, explicitly opt in per profile with `deepseek_replay: true`.
 The opt-in enables the same default and sends the `thinking` switch and `reasoning_content` history to that gateway; set `thinking: disabled` to disable replay.
 Only enable it for a gateway whose protocol you have verified.
+Changing or removing a saved `base_url` through Hint resets the gateway opt-in.
+To enable replay at the new URL, enter `true` in the setup form or set `deepseek_replay` again after saving the URL.
 Changing the configured URL through a project override clears inherited replay unless that project also opts in.
 Changing it with `HINT_API_URL` or `--api-url` clears the gateway opt-in for that run.
 Hint binds nonempty reasoning to the profile name and endpoint that produced it.
