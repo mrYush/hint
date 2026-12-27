@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 from fixture import DONE, FIRST, STOP, USAGE, headers, provider, start_relay
 from forwarding import Exchange
-from hub import HubSession, summary
+from hub import HubSession, outcome, summary
 
 
 class ForwardingTest(unittest.TestCase):
@@ -62,7 +62,7 @@ class ForwardingTest(unittest.TestCase):
 
     def test_incremental_delivery_and_replay(self):
         release = threading.Event()
-        delta = b'data: {"model":"fixture","system_fingerprint":"fp","choices":[{"delta":{"reasoning":"private"}}]}\n\n'
+        delta = b'data: {"model":"fixture","system_fingerprint":"fp","choices":[{"delta":{"reasoning":"private","tool_calls":[{"index":0,"id":"call-private"}]}}]}\n\n'
 
         def serve(handler):
             headers(handler)
@@ -80,7 +80,7 @@ class ForwardingTest(unittest.TestCase):
             release.set()
             self.assertEqual(response.read(), delta + STOP + USAGE + DONE)
         future.result(5)
-        client, future = self.begin(serve, [{"role": "assistant", "reasoning_content": "private"}])
+        client, future = self.begin(serve, [{"role": "assistant", "reasoning_content": "private", "tool_calls": [{"id": "call-private"}]}])
         client.getresponse().read()
         future.result(5)
         records = self.records()
@@ -89,12 +89,48 @@ class ForwardingTest(unittest.TestCase):
         self.assertNotIn("private", str(records))
         self.assertNotIn("fixture-only", str(records))
 
+    def test_retry_after_flushed_tool_response(self):
+        # A flush does not prove that the client accepted the first answer.
+        for enabled in (False, True):
+            with self.subTest(replay=enabled):
+                self.session.row["replay"] = enabled
+                self.session = HubSession(self.session.ledger, self.session.row, self.folder,
+                                          self.session.connect)
+                first = [{"role": "user", "content": "run"}]
+
+                def send(messages, name):
+                    def serve(handler):
+                        headers(handler)
+                        delta = dict(reasoning_content="marker-" + name,
+                                     tool_calls=[dict(index=0, id=name)])
+                        event = dict(model="fixture", system_fingerprint="fp",
+                                     choices=[dict(delta=delta, finish_reason="tool_calls")])
+                        handler.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n" + USAGE + DONE)
+
+                    client, future = self.begin(serve, messages)
+                    client.getresponse().read()
+                    future.result(5)
+
+                send(first, "discarded")
+                send(first, "accepted")
+                assistant = dict(role="assistant", tool_calls=[dict(id="accepted")])
+                if enabled:
+                    assistant["reasoning"] = "marker-accepted"
+                send(first + [assistant, dict(role="tool", tool_call_id="accepted", content="ok")], "next")
+                records = self.records()[-3:]
+                self.assertEqual([r["retry"] for r in records], [False, True, False])
+                self.assertTrue(all(r["match"] for r in records))
+                self.assertEqual(records[-1]["available"], 1)
+                self.assertEqual(summary(records)["total_tokens"], 45)
+                self.assertNotIn("marker-", str(records))
+                self.assertNotIn("accepted", (self.folder / "requests.jsonl").read_text())
+
     def test_disconnect_then_retry_and_incomplete_usage(self):
         release = threading.Event()
 
         def hang(handler):
             headers(handler)
-            handler.wfile.write(USAGE)
+            handler.wfile.write(USAGE + b'data: {"choices":[{"delta":{"reasoning":"lost","tool_calls":[{"id":"discarded"}]}}]}\n\n')
             release.wait(4)
 
         client, future = self.begin(hang)
@@ -126,6 +162,11 @@ class ForwardingTest(unittest.TestCase):
         self.assertEqual([r[0] for r in self.db.execute("select tokens from usage order by id")], [15, 15, None])
         self.assertEqual((stats["requests"], stats["receipts"], stats["total_tokens"]), (3, 2, 30))
         self.assertEqual(stats["transport_failures"], 2)
+        self.assertEqual(stats["disconnects"], 1)
+        self.assertEqual(stats["logical_requests"], 1)
+        self.assertTrue(self.records()[1]["retry"])
+        self.assertTrue(self.records()[1]["match"])
+        self.assertNotIn("lost", str(self.records()))
 
     def test_done_before_http_close(self):
         release = threading.Event()
@@ -150,7 +191,7 @@ class ForwardingTest(unittest.TestCase):
             self.assertEqual(record["trace"]["termination"], "complete")
             self.assertEqual(summary([record])["transport_failures"], 0)
             self.assertEqual(record["total"], 15)
-            self.assertEqual(self.session.history, [""])
+            self.assertFalse(self.session.replay.turns)
         finally:
             release.set()
 
@@ -247,15 +288,18 @@ class ForwardingTest(unittest.TestCase):
             stack.enter_context(os.fdopen(read_fd, "rb"))
             writer = stack.enter_context(os.fdopen(write_fd, "wb"))
             relay = SimpleNamespace(stdin=writer, stdout=self.relay.stdout)
-            exchange = Exchange(relay, time.monotonic() + 0.5)
-            trace = {}
-            receipts = []
-            future = self.pool.submit(exchange.forward, http.client.HTTPConnection(*upstream),
-                                      "/", b"{}", "fixture-only", trace, receipts.append)
-            self.assertTrue(concurrent.futures.wait([future], timeout=2).done)
+            self.upstream = upstream
+            future = self.pool.submit(self.session.stream, {"messages": []}, time.monotonic() + 1.5, relay)
+            self.assertTrue(concurrent.futures.wait([future], timeout=4).done)
             self.assertIsInstance(future.exception(), RuntimeError)
-            self.assertEqual(trace["termination"], "deadline")
-            self.assertEqual(len(receipts), 1)
+            record, = self.records()
+            self.assertEqual(record["trace"]["termination"], "deadline")
+            stats = summary([record])
+            self.assertEqual((stats["receipts"], stats["total_tokens"]), (1, 15))
+            result = outcome({}, dict(solved=True, reward=1), stats, "RuntimeError", "RuntimeError")
+            self.assertIs(result["timed_out"], True)
+            self.assertIsNone(result["client_exit"])
+            self.assertEqual((result["status"], result["reward"]), ("technical", 1))
             self.assertTrue(os.get_blocking(relay.stdout.fileno()))
 
     def test_partial_usage_is_unresolved(self):

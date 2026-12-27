@@ -5,6 +5,8 @@ import json
 import re
 import time
 
+from replay import linkage
+
 MAX_REPLY = 128 * 1024**2
 MAX_ERROR = 64 * 1024
 READ_SIZE = 65536
@@ -66,6 +68,7 @@ def consume(response, trace, key, forward, receipt):
     media_type = (response.getheader("Content-Type") or "").split(";", 1)[0].strip().lower()
     trace["content_type"] = media_type if media_type in ("text/event-stream", "application/json", "text/plain") else "other"
     pending = bytearray()
+    calls = {}
     reasoning = hashlib.sha256()
     observed = False
     event_type = None
@@ -112,6 +115,12 @@ def consume(response, trace, key, forward, receipt):
             for choice in choices:
                 if isinstance(choice, dict):
                     delta = choice.get("delta") or {}
+                    for call in delta.get("tool_calls") or []:
+                        if isinstance(call, dict):
+                            index = call.get("index")
+                            slot = index if isinstance(index, int) else call.get("id")
+                            if isinstance(slot, (int, str)) and not calls.get(slot):
+                                calls[slot] = call.get("id")
                     text = delta.get("reasoning_content") or delta.get("reasoning")
                     if text:
                         reasoning.update(text.encode())
@@ -199,7 +208,8 @@ def consume(response, trace, key, forward, receipt):
         trace["termination"] = reason
         if reason != "complete":
             raise StreamFailure(reason)
-        return reasoning.hexdigest() if observed else "", model, fingerprint
+        group = linkage([{"id": value} for value in calls.values()])
+        return reasoning.digest() if observed else b"", model, fingerprint, group
     except StreamFailure as exc:
         trace["termination"] = str(exc)
         raise

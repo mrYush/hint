@@ -54,6 +54,38 @@ An incomplete snapshot keeps the reservation open until a later valid snapshot s
 Unresolved attempts keep their reservation and prevent publication of a complete token total.
 Transport failures make the trial technical while the original verifier reward and exception remain available separately.
 
+## Replay diagnostics
+
+For [#202](https://github.com/mrYush/hint/issues/202), run the offline tests above with replay enabled and disabled.
+Within a trial, identical normalized provider payloads share a logical request number.
+The controller compares assistant messages to observed tool responses by the complete group of tool call IDs.
+It retains hashes in memory only.
+A completed flush does not identify which response the client retained.
+A disconnect remains a transport event and every upstream attempt keeps its own receipt or reservation.
+
+`mismatches` counts logical requests with at least one confirmed difference.
+`missing_traces`, `unexpected_traces` and `unequal_traces` count individual differences within those requests.
+`reasoning_replay_attempts` counts physical attempts carrying reasoning, including retries and interrupted exchanges.
+`opportunities` counts logical requests with at least one linked nonempty upstream trace.
+Of these, `reasoning_replay_requests` counts requests sending reasoning for at least one such turn.
+This measures replay presence, while the difference counters measure fidelity.
+
+A retained suffix can be compared after compaction.
+`compactions` counts distinct confirmed cuts by the first retained tool group.
+`compacted_requests` counts logical requests retaining such a shortened history, including later extensions.
+Absent, ambiguous or inconsistent links contribute to `unknown_traces` and cannot establish a mismatch.
+A request with only uncertain comparisons has a null `match`.
+The original December 24 totals of 87 (A) and 131 (C) in scored trials are ambiguous because the old evidence lacks these links.
+The summary reports old mismatch flags separately as `legacy_ambiguous` and leaves original evidence intact.
+
+Keep `client_exit`, `client_reason`, `timed_out`, `verifier_solved`, `verifier_exception` and `reward` alongside the trial status.
+A confirmed relay deadline sets `timed_out` even if an exception prevented the launcher from returning client metadata.
+A socket timeout alone does not establish that the task deadline expired.
+Trials 026-a and 080-a both had client exit 143 and a passing workspace.
+A technical trial retains its verifier result even when excluded from scoring.
+
+## Launcher installation
+
 The historical launcher lives outside Git.
 `adapter.patch` records the changes to the December 24 Hub diagnostic and its shared remote driver.
 Apply it once at the repository root only if the matching local files are still unmodified.

@@ -20,12 +20,12 @@ func TestOfflineRelay(t *testing.T) {
 		t.Skip("The offline benchmark controls require Python 3.11 or newer.")
 	}
 	// Include the controller sources in the Go test cache inputs.
-	for _, name := range []string{"fixture.py", "forwarding.py", "hub.py", "stream_diag_v1.py", "test_forwarding.py"} {
+	for _, name := range []string{"fixture.py", "forwarding.py", "hub.py", "replay.py", "test_replay.py", "stream_diag_v1.py", "test_forwarding.py"} {
 		if _, err := os.ReadFile(name); err != nil {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command(python, "-B", "-m", "unittest", "-v", "test_forwarding")
+	cmd := exec.Command(python, "-B", "-m", "unittest", "-v", "test_forwarding", "test_replay")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("offline relay controls failed: %v\n%s", err, out)
 	}

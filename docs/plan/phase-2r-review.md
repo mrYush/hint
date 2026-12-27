@@ -58,7 +58,7 @@ Record the selected controls, their results and the reason for any that do not a
 - [x] [#200](https://github.com/mrYush/hint/issues/200) — The [local relay fixture](../../scripts/benchmark-relay/README.md) delivered early headers with a 70-second body and retained the timeout for genuinely late headers.
 - [ ] Stage the streaming relay and repeat the offline controls on the benchmark host with each selected client before resuming paid runs.
 - [ ] Count all billed tokens, including retries, and validate result collection and offline grading for every selected task.
-  For replay diagnostics, complete [#202](https://github.com/mrYush/hint/issues/202), match retries by logical request and detect an intentionally missing trace.
+- [x] [#202](https://github.com/mrYush/hint/issues/202) — [Offline replay controls](../../scripts/benchmark-relay/README.md#replay-diagnostics) distinguish retries from missing, unexpected and changed traces while preserving each usage receipt.
 - [ ] Check architecture, loader and mounts for the selected tasks on the actual host using the paid launcher.
   Apply [#203](https://github.com/mrYush/hint/issues/203) to configurations that require task-specific runtime mounts.
 - [ ] For an automated queue, validate [#204](https://github.com/mrYush/hint/issues/204) by simulating repeated setup failures, draining running jobs and resuming only missing positions.
