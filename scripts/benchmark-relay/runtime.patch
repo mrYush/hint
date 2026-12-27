@@ -1,66 +1,53 @@
 --- a/.tmp/hub-deepseek/diagnostic/common.py
 +++ b/.tmp/hub-deepseek/diagnostic/common.py
-@@ -58,3 +58,3 @@
+@@ -58,3 +58,2 @@
               version=version,relay=R.RELAY,occonfig=json.dumps(config) if arm=='oc' else None)
 -    cfg["runtime_flags"]=native9.flags(row["task"],R.STAGE)
-+    R.qualify(cfg,row["task"])
      setup=R.SETUP
-@@ -65,3 +65,3 @@
+@@ -65,3 +64,3 @@
          cfg['relay']=digest
 -        setup=setup.replace("d+'/relay:/bench-relay:ro'", "d+'/relay-stream-v1:/bench-relay:ro'")
 +        cfg['streaming']=True
      if row['variant'] in 'BD':
-@@ -69,3 +69,8 @@
+@@ -69,3 +68,3 @@
          setup=setup.replace(r'kind: openai\n',r'kind: openai\n    thinking: enabled\n')
 -    proof=json.loads(R.call(slot,'python3','-c',setup,data=(json.dumps(cfg)+'\n').encode(),timeout=145))
-+    try:
-+        proof=json.loads(R.call(slot,'python3','-c',setup,data=(json.dumps(cfg)+'\n').encode(),timeout=145))
-+    except RuntimeError as error:
-+        if 'Runtime mismatch: ' in str(error):
-+            R.write(folder/'setup-error.json',dict(task=row['task'],error=str(error).split('Runtime mismatch: ',1)[1]))
-+        raise
++    proof=R.setup_runtime(slot,row['task'],folder,cfg,setup)
      if row['variant'] in 'BD':
 --- a/.tmp/hub-deepseek/replay10-f415adb/common.py
 +++ b/.tmp/hub-deepseek/replay10-f415adb/common.py
-@@ -62,3 +62,3 @@
+@@ -62,3 +62,2 @@
               version=version,relay=R.RELAY,occonfig=json.dumps(config) if arm=='oc' else None)
 -    cfg["runtime_flags"]=native9.flags(row["task"],R.STAGE)
-+    R.qualify(cfg,row["task"])
      setup=R.SETUP
-@@ -69,3 +69,3 @@
+@@ -69,3 +68,3 @@
          cfg['relay']=digest
 -        setup=setup.replace("d+'/relay:/bench-relay:ro'", "d+'/relay-stream-v1:/bench-relay:ro'")
 +        cfg['streaming']=True
      if row['variant']=='B':
-@@ -75,3 +75,8 @@
+@@ -75,3 +74,3 @@
          setup=setup.replace(r'kind: openai\n',r'kind: openai\n    thinking: enabled\n    base_url: http://127.0.0.1:8167/v1\n    deepseek_replay: true\n')
 -    proof=json.loads(R.call(slot,'python3','-c',setup,data=(json.dumps(cfg)+'\n').encode(),timeout=145))
-+    try:
-+        proof=json.loads(R.call(slot,'python3','-c',setup,data=(json.dumps(cfg)+'\n').encode(),timeout=145))
-+    except RuntimeError as error:
-+        if 'Runtime mismatch: ' in str(error):
-+            R.write(folder/'setup-error.json',dict(task=row['task'],error=str(error).split('Runtime mismatch: ',1)[1]))
-+        raise
++    proof=R.setup_runtime(slot,row['task'],folder,cfg,setup)
      if row['variant']=='B':
 --- a/.tmp/hub-deepseek/run_probe.py
 +++ b/.tmp/hub-deepseek/run_probe.py
-@@ -106,2 +106,3 @@
+@@ -106,3 +106,3 @@
               version=version,relay=R.RELAY,occonfig=json.dumps(config) if arm=='oc' else None)
-+    R.qualify(cfg,'csv-json-jsonl-merger')
-     proof=json.loads(R.call(SLOT,'python3','-c',R.SETUP,data=(json.dumps(cfg)+'\n').encode(),timeout=145))
+-    proof=json.loads(R.call(SLOT,'python3','-c',R.SETUP,data=(json.dumps(cfg)+'\n').encode(),timeout=145))
++    proof=R.setup_runtime(SLOT,'csv-json-jsonl-merger',folder,cfg,R.SETUP)
+     R.write(folder/'attestation.json',proof)
 --- a/.tmp/tblite-arm-trio-20261221/batch9_control.py
 +++ b/.tmp/tblite-arm-trio-20261221/batch9_control.py
-@@ -13,5 +13,6 @@
+@@ -13,5 +13,4 @@
  try:
 -    import native9
 -    mounts=native9.flags(task,remote.STAGE)
 -    docker('run',*mounts,'-d','--name',name,*'--network=none --pull=never --platform linux/amd64 --cpus=2 --memory=4096m --pids-limit=384 --cap-drop=NET_ADMIN --cap-drop=NET_RAW'.split(),v.MANIFEST[task]['id'],'sh','-c','sleep infinity')
-+    import json
 +    cfg=dict(arm=None,name=name,trial=name,id=v.MANIFEST[task]['id'],stage=remote.STAGE)
-+    remote.qualify(cfg,task)
-+    remote.call(6,'python3','-c',remote.SETUP,data=json.dumps(cfg).encode(),timeout=145)
++    remote.setup_runtime(6,task,folder,cfg,remote.SETUP)
      digest=batch9.install(v.SSH,name,task)
-@@ -30,2 +31,2 @@
+@@ -30,2 +29,2 @@
  finally:
 -    docker('rm','-fv',name)
 +    remote.cleanup(6,name)
@@ -84,21 +71,21 @@
 +from pathlib import Path
 +import sys
 +sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'scripts/benchmark-relay'))
-+from arm_runtime import JAVA, TASKS, flags
++from arm_runtime import JAVA, TASKS, checked_setup, flags
 --- a/.tmp/tblite-arm-trio-20261221/remote.py
 +++ b/.tmp/tblite-arm-trio-20261221/remote.py
 @@ -37,3 +37,9 @@
      return p.stdout
 -SETUP=r"""
 +import native9
-+def qualify(cfg,task):
-+    if cfg['id']!=TASKS[task]['id']:
-+        raise RuntimeError('Image differs from the qualified task')
-+    cfg.update(task=task,runtime_flags=native9.flags(task,STAGE,cfg['arm']))
++def setup_runtime(slot,task,folder,cfg,setup):
++    def invoke(data):
++        return call(slot,'python3','-c',setup,data=data,timeout=145)
++    return native9.checked_setup(cfg,task,TASKS[task]['id'],STAGE,folder,invoke)
 +
 +SETUP=(BASE.parents[1]/'scripts/benchmark-relay/arm_runtime.py').read_text()+r"""
  import json,sys,subprocess as sp,os,platform,shutil,datetime
-@@ -42,14 +48,10 @@
+@@ -42,14 +48,11 @@
   return sp.check_output(['docker',*args],text=True,timeout=55).strip()
 -if platform.machine()!='aarch64' or shutil.disk_usage('/var/lib/docker').free < 35*1024**3:raise RuntimeError('Host identity or disk check')
 +if shutil.disk_usage('/var/lib/docker').free < 35*1024**3:raise RuntimeError('Disk check')
@@ -117,22 +104,26 @@
 +try:
 + cid,i=launch(cfg,docker,options)
 +except RuntimeMismatch as error:
-+ sys.exit('Runtime mismatch: '+str(error))
++ print(json.dumps(dict(runtime_mismatch=str(error))))
++ sys.exit(0)
  h=i['HostConfig']
-@@ -60,2 +62,4 @@
+@@ -60,2 +63,5 @@
  assert docker('exec',cid,'sh','-ec','test ! -e /var/run/docker.sock; test ! -e /run/containerd/containerd.sock; ls /sys/class/net')=='lo'
 +if cfg['arm'] is None:
++ print(json.dumps(dict(container=cid)))
 + sys.exit(0)
  hashes=docker('exec',cid,'sha256sum','/bench-client','/bench-relay').splitlines()
-@@ -80,4 +84,3 @@
+@@ -80,5 +86,3 @@
      cfg=dict(arm=arm,name=c,id=image,trial=row['trial'],stage=STAGE,client=client,hash=sha,version=version,relay=RELAY,occonfig=json.dumps(config) if arm=='oc' else None)
 -    import native9
 -    cfg['runtime_flags']=native9.flags(row['task'],STAGE)
-+    qualify(cfg,row['task'])
-     proof=json.loads(call(slot,'python3','-c',SETUP,data=(json.dumps(cfg)+'\n').encode(),timeout=145))
+-    proof=json.loads(call(slot,'python3','-c',SETUP,data=(json.dumps(cfg)+'\n').encode(),timeout=145))
++    proof=setup_runtime(slot,row['task'],folder,cfg,SETUP)
+     import batch9
 --- a/.tmp/terminal-bench-preparation/terminal_runner.py
 +++ b/.tmp/terminal-bench-preparation/terminal_runner.py
-@@ -157,2 +157,3 @@
+@@ -157,3 +157,3 @@
          cfg.update(extra_config)
-+    remote.qualify(cfg,row['task'])
-     proof = json.loads(remote.call(slot, 'python3', '-c', setup, data=(json.dumps(cfg) + '\n').encode(), timeout=145))
+-    proof = json.loads(remote.call(slot, 'python3', '-c', setup, data=(json.dumps(cfg) + '\n').encode(), timeout=145))
++    proof = remote.setup_runtime(slot, row['task'], folder, cfg, setup)
+     remote.write(folder / 'attestation.json', proof)

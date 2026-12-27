@@ -115,3 +115,33 @@ def launch(cfg, docker, options):
     inspection = json.loads(docker("inspect", cid))[0]
     verify(cfg["id"], inspection, mounts, env)
     return cid, inspection
+
+
+def qualify(cfg, task, image, stage):
+    """Match the controller's pinned image before sending a setup request."""
+    if cfg["id"] != image:
+        raise RuntimeMismatch(f"expected pinned image {image}")
+    cfg.update(task=task, runtime_flags=flags(task, stage, cfg["arm"]))
+
+
+def checked_setup(cfg, task, image, stage, folder, invoke):
+    """Keep local and remote qualification failures in the trial evidence."""
+    phase = "controller"
+    try:
+        qualify(cfg, task, image, stage)
+        phase = "executor"
+        proof = json.loads(invoke((json.dumps(cfg) + "\n").encode()))
+        if not isinstance(proof, dict):
+            raise RuntimeError("Invalid runtime setup response")
+        if "runtime_mismatch" in proof:
+            raise RuntimeMismatch(proof["runtime_mismatch"])
+        if not proof.get("container"):
+            raise RuntimeError("Missing runtime setup attestation")
+        return proof
+    except RuntimeMismatch as error:
+        record = dict(task=task, phase=phase, error=str(error))
+        path = folder / "setup-error.json"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(record, indent=2) + "\n")
+        tmp.replace(path)
+        raise

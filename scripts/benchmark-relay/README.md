@@ -97,7 +97,9 @@ Before Docker starts, the executor checks the proposed flags, ARM64 host, pinned
 After creation it compares the actual image, read-only bind sources and destinations, and required environment against the specification.
 The launcher still checks isolation, limits, binary hashes, client version and offline dependencies before starting inference.
 A runtime mismatch fails setup before any model reservation.
-The Hub dispatcher records a technical outcome without a reward and keeps the failed dependency in `setup-error.json` for remote runtime mismatches.
+The Hub, TBLite and Terminal Bench launchers record the task, failure phase (controller or executor) and failed dependency in `setup-error.json`.
+The executor returns a structured mismatch so the controller never parses SSH stderr for evidence.
+The Hub dispatcher records a technical outcome without a reward.
 The caller cleans up by container name even if inspection fails.
 Do not edit earlier grades or replacement links when repeating qualification.
 

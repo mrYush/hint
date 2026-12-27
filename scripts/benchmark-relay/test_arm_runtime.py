@@ -129,3 +129,58 @@ class RuntimeTest(unittest.TestCase):
             self.assertTrue(any(value.startswith(key + "=") for value in cfg["runtime_flags"]))
             self.edit = lambda i: i["Config"]["Env"].append(key + "=/wrong")
             self.reject(cfg, key)
+
+    def setup_trial(self, cfg, invoke):
+        proof = runtime.checked_setup(cfg, MLFLOW, "sha256:fixture", self.stage,
+                                      Path(self.stage), invoke)
+        self.reserved()
+        return proof
+
+    def test_controller_rejects_image_before_ssh(self):
+        invoke = Mock()
+        with self.assertRaisesRegex(runtime.RuntimeMismatch, "pinned image"):
+            self.setup_trial(dict(self.config(), id="wrong-image"), invoke)
+        invoke.assert_not_called()
+        self.reserved.assert_not_called()
+        record = json.loads(Path(self.stage, "setup-error.json").read_text())
+        self.assertEqual(record, dict(task=MLFLOW, phase="controller",
+                                      error="expected pinned image sha256:fixture"))
+
+    def test_executor_reports_missing_mount_before_reservation(self):
+        def invoke(data):
+            cfg = json.loads(data)
+            del cfg["runtime_flags"]
+            try:
+                runtime.launch(cfg, self.docker, ["--network=none"])
+            except runtime.RuntimeMismatch as error:
+                return json.dumps(dict(runtime_mismatch=str(error)))
+            self.fail("unqualified setup passed")
+
+        for arm in (None, "v043", "dev", "oc"):
+            with self.subTest(arm=arm):
+                with self.assertRaisesRegex(runtime.RuntimeMismatch, runtime.LIBS):
+                    self.setup_trial(self.config(arm=arm), invoke)
+                record = json.loads(Path(self.stage, "setup-error.json").read_text())
+                self.assertEqual((record["task"], record["phase"]), (MLFLOW, "executor"))
+                self.assertIn("batch9/armlibs", record["error"])
+                self.assertIn(runtime.LIBS, record["error"])
+                self.assertFalse(hasattr(self, "container"))
+                self.reserved.assert_not_called()
+
+    def test_transport_error_is_not_runtime_evidence(self):
+        for invoke in (Mock(side_effect=RuntimeError("Runtime mismatch: private stderr")),
+                       Mock(return_value=b"{}")):
+            with self.assertRaises(RuntimeError):
+                self.setup_trial(self.config(), invoke)
+            self.reserved.assert_not_called()
+            self.assertFalse(Path(self.stage, "setup-error.json").exists())
+
+    def test_setup_preserves_attestation(self):
+        cfg = self.config()
+        del cfg["runtime_flags"]
+        invoke = Mock(return_value=b'{"container":"checked"}')
+        self.assertEqual(self.setup_trial(cfg, invoke), {"container": "checked"})
+        sent = json.loads(invoke.call_args.args[0])
+        self.assertEqual(sent["runtime_flags"], runtime.flags(MLFLOW, self.stage, "dev"))
+        self.reserved.assert_called_once()
+        self.assertFalse(Path(self.stage, "setup-error.json").exists())
