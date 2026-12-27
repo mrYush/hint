@@ -1,0 +1,131 @@
+"""Portable controls for admission to the ARM64 benchmark host."""
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import arm_runtime as runtime
+
+
+MLFLOW = "breast-cancer-mlflow"
+ORDINARY = "csv-json-jsonl-merger"
+
+
+class RuntimeTest(unittest.TestCase):
+    def setUp(self):
+        self.stage = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch("arm_runtime.platform.machine", return_value="aarch64"))
+        for name in ("clients/hint", "clients/opencode", "relay", "relay-stream-v1",
+                     "verify/batch9/armlibs/ld-linux-aarch64.so.1",
+                     "clients/arm64-runtime/ld-linux-aarch64.so.1"):
+            path = Path(self.stage, name)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"\x7fELF\x02\x01" + bytes(12) + b"\xb7\x00")
+            path.chmod(0o700)
+        self.image = "sha256:fixture linux amd64"
+        self.reserved = Mock()
+        self.edit = lambda inspection: None
+
+    def config(self, task=MLFLOW, arm="dev"):
+        cfg = dict(task=task, arm=arm, stage=self.stage, id="sha256:fixture",
+                   runtime_flags=runtime.flags(task, self.stage, arm))
+        if arm:
+            cfg.update(client="opencode" if arm == "oc" else "hint", streaming=True)
+        return cfg
+
+    def docker(self, command, *args):
+        if command == "image":
+            self.assertEqual(args[-1], "sha256:fixture")
+            return self.image
+        if command == "run":
+            self.assertEqual(args[0], "--network=none")
+            self.container = dict(Image=args[-4], Mounts=[], Config={"Env": []})
+            for flag, value in zip(args[1:-4:2], args[2:-4:2]):
+                if flag == "-v":
+                    src, dst, mode = value.split(":")
+                    self.container["Mounts"].append(dict(Type="bind", Source=src,
+                                                         Destination=dst, RW=mode != "ro"))
+                else:
+                    self.assertEqual(flag, "-e")
+                    self.container["Config"]["Env"].append(value)
+            return "container"
+        self.assertEqual((command, args), ("inspect", ("container",)))
+        self.edit(self.container)
+        return json.dumps([self.container])
+
+    def admit(self, cfg):
+        _, info = runtime.launch(cfg, self.docker, ["--network=none"])
+        self.reserved()
+        return {m["Destination"]: m["Source"] for m in info["Mounts"]}
+
+    def reject(self, cfg, reason):
+        with self.assertRaisesRegex(runtime.RuntimeMismatch, reason):
+            self.admit(cfg)
+        self.reserved.assert_not_called()
+
+    def test_reference_and_three_clients(self):
+        for arm in (None, "v043", "dev", "oc"):
+            with self.subTest(arm=arm):
+                mounts = self.admit(self.config(arm=arm))
+                libs = self.stage + "/verify/batch9/armlibs"
+                self.assertEqual(mounts[runtime.LIBS], libs)
+                self.assertEqual(mounts[runtime.LOADER], libs + "/ld-linux-aarch64.so.1")
+                if arm:
+                    self.assertEqual(mounts["/bench-relay"], self.stage + "/relay-stream-v1")
+                self.assertTrue(all(not m["RW"] for m in self.container["Mounts"]))
+
+    def test_ordinary_task(self):
+        cfg = self.config(ORDINARY)
+        cfg["streaming"] = False
+        self.assertEqual(self.admit(cfg), {"/bench-client": self.stage + "/clients/hint",
+                                           "/bench-relay": self.stage + "/relay"})
+        self.assertEqual(self.admit(self.config(ORDINARY, "oc"))[runtime.LIBS],
+                         self.stage + "/clients/arm64-runtime")
+
+    def test_missing_flags_never_start_container(self):
+        for arm in ("v043", "dev", "oc"):
+            cfg = self.config(arm=arm)
+            del cfg["runtime_flags"]
+            self.reject(cfg, runtime.LIBS)
+        self.reject(dict(self.config(), runtime_flags=runtime.flags(ORDINARY, self.stage, "oc")),
+                    "batch9/armlibs")
+        self.reject(dict(self.config(), task=None), "task identity")
+        self.assertFalse(hasattr(self, "container"))
+
+    def test_host_image_and_executables(self):
+        with patch("arm_runtime.platform.machine", return_value="x86_64"):
+            self.reject(self.config(), "host architecture")
+        for image in ("sha256:other linux amd64", "sha256:fixture linux arm64"):
+            self.image = image
+            self.reject(self.config(), "pinned")
+        self.image = "sha256:fixture linux amd64"
+        for name, label in (("clients/hint", "bench-client"), ("relay-stream-v1", "bench-relay"),
+                            ("verify/batch9/armlibs/ld-linux-aarch64.so.1", runtime.LOADER)):
+            path = Path(self.stage, name)
+            original = path.read_bytes()
+            path.write_bytes(original[:18] + b"\x3e\x00")
+            self.reject(self.config(), label)
+            path.write_bytes(original)
+        path.unlink()
+        self.reject(self.config(), "missing or not executable")
+        self.assertFalse(hasattr(self, "container"))
+
+    def test_effective_runtime_drift(self):
+        for edit, reason in (
+            (lambda i: i.update(Image="other"), "image"),
+            (lambda i: i["Mounts"].pop(1), runtime.LOADER),
+            (lambda i: i["Mounts"][0].update(RW=True), runtime.LIBS),
+            (lambda i: i["Mounts"][0].update(Source="/other"), runtime.LIBS),
+            (lambda i: i["Mounts"].pop(), "bench-relay"),
+        ):
+            self.edit = edit
+            self.reject(self.config(), reason)
+
+    def test_task_environment(self):
+        for task, key in (("token-auth-websocket", "JAVA_HOME"), ("reproducibility-and-envsetup", "PATH")):
+            cfg = self.config(task)
+            self.assertTrue(any(value.startswith(key + "=") for value in cfg["runtime_flags"]))
+            self.edit = lambda i: i["Config"]["Env"].append(key + "=/wrong")
+            self.reject(cfg, key)

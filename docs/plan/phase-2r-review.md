@@ -60,7 +60,7 @@ Record the selected controls, their results and the reason for any that do not a
 - [ ] Count all billed tokens, including retries, and validate result collection and offline grading for every selected task.
 - [x] [#202](https://github.com/mrYush/hint/issues/202) — [Offline replay controls](../../scripts/benchmark-relay/README.md#replay-diagnostics) distinguish retries from missing, unexpected and changed traces while preserving each usage receipt.
 - [ ] Check architecture, loader and mounts for the selected tasks on the actual host using the paid launcher.
-  Apply [#203](https://github.com/mrYush/hint/issues/203) to configurations that require task-specific runtime mounts.
+- [x] [#203](https://github.com/mrYush/hint/issues/203) — The [shared ARM runtime preflight](../../scripts/benchmark-relay/README.md#arm-runtime-preflight) checks task dependencies before inference and rejects missing MLflow mounts for all three clients.
 - [ ] For an automated queue, validate [#204](https://github.com/mrYush/hint/issues/204) by simulating repeated setup failures, draining running jobs and resuming only missing positions.
 - [ ] Check effective settings and token receipts under the [run protocol](review-2026-12-24-quality.md#release-measurement).
 

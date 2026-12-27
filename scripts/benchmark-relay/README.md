@@ -84,16 +84,44 @@ A socket timeout alone does not establish that the task deadline expired.
 Trials 026-a and 080-a both had client exit 143 and a passing workspace.
 A technical trial retains its verifier result even when excluded from scoring.
 
+## ARM runtime preflight
+
+[Issue #203](https://github.com/mrYush/hint/issues/203) arose when a paid MLflow launcher dropped two bindings that the offline reference had used.
+The controller and the remote Docker executor both use [arm_runtime.py](arm_runtime.py).
+The reference, diagnostic and paid paths select the pinned task image and derive the same task requirements.
+Ordinary Hint tasks need only the client and relay.
+OpenCode uses its standard ARM libraries unless the task supplies a dedicated runtime.
+The MLflow, Java and Python setup tasks use the qualified library directory and loader, with the original Java or Python environment where required.
+
+Before Docker starts, the executor checks the proposed flags, ARM64 host, pinned Linux amd64 image and ARM64 ELF headers for the executables and applicable loader.
+After creation it compares the actual image, read-only bind sources and destinations, and required environment against the specification.
+The launcher still checks isolation, limits, binary hashes, client version and offline dependencies before starting inference.
+A runtime mismatch fails setup before any model reservation.
+The Hub dispatcher records a technical outcome without a reward and keeps the failed dependency in `setup-error.json` for remote runtime mismatches.
+The caller cleans up by container name even if inspection fails.
+Do not edit earlier grades or replacement links when repeating qualification.
+
+Run `python3 -B -m unittest discover -s scripts/benchmark-relay -p test_arm_runtime.py` for portable controls with a fake Docker executor.
+On 2026-12-27 the offline launcher on the ARM64 host passed setup for Hint 0.4.3, Hint f415adb and OpenCode 2.6.6 on both `breast-cancer-mlflow` and `csv-json-jsonl-merger`.
+With the MLflow flags deliberately omitted, all three configurations failed before container creation.
+The separate empty MLflow reference control returned reward zero without a verifier exception.
+Repeat these controls on the selected host whenever images, clients or runtime dependencies change.
+
 ## Launcher installation
 
 The historical launcher lives outside Git.
 `adapter.patch` records the changes to the December 24 Hub diagnostic and its shared remote driver.
 Apply it once at the repository root only if the matching local files are still unmodified.
-Use `git apply --reverse --check scripts/benchmark-relay/adapter.patch` to check an already wired checkout.
+Apply `runtime.patch` second to the matching local workspace with the December 27 diagnostic, reference controls and Terminal Bench launcher.
+If the streaming adapter is already installed, start at the runtime patch.
+The second patch updates some of the first patch's lines.
+Use `git apply --reverse --check scripts/benchmark-relay/runtime.patch` to check the final installation.
 
 ```sh
 git apply --check scripts/benchmark-relay/adapter.patch
 git apply scripts/benchmark-relay/adapter.patch
+git apply --check scripts/benchmark-relay/runtime.patch
+git apply scripts/benchmark-relay/runtime.patch
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o .tmp/relay-check/relay-stream-v1 ./scripts/benchmark-relay
 sha256sum .tmp/relay-check/relay-stream-v1
 ```
