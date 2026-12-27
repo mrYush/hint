@@ -109,13 +109,16 @@ def summary(records):
     return dict(requests=len(records), receipts=len(billed), input=aggregate("input"),
                 output=aggregate("output"), total_tokens=aggregate("total"),
                 reasoning_tokens=aggregate("reasoning"),
-                reasoning_replay_requests=sum(r["replayed"] > 0 for r in completed),
+                reasoning_replay_attempts=sum(r.get("replayed", 0) > 0 for r in records),
+                reasoning_replay_requests=sum(r["linked_replay"] for r in checks),
                 logical_requests=len(logical),
                 mismatches=sum(r["match"] is False for r in checks),
                 legacy_ambiguous=sum("logical_request" not in r and not r["match"] for r in completed),
                 retries=sum(bool(r.get("retry")) for r in records),
                 disconnects=sum(r.get("trace", {}).get("termination") == "disconnect" for r in records),
-                compactions=sum(r["compacted"] for r in checks),
+                deadline_reached=any(r.get("trace", {}).get("termination") == "deadline" for r in records),
+                compactions=sum(r["new_compaction"] for r in checks),
+                compacted_requests=sum(r["compacted"] for r in checks),
                 **{k + "_traces": sum(r[k] for r in checks)
                    for k in ("missing", "unexpected", "unequal", "unknown")},
                 opportunities=sum(r["available"] > 0 for r in checks),
@@ -126,6 +129,9 @@ def summary(records):
 
 def outcome(info, grade, stats, reason, error):
     """Keep the workspace grade independent of client exit and transport status."""
+    timed_out = info.get("reason") == "timeout" if info.get("reason") else None
+    if stats.get("deadline_reached"):
+        timed_out = True
     if stats["transport_failures"]:
         reason = "transport_failure"
     valid = (not stats["transport_failures"] and not error and grade.get("reward") is not None
@@ -134,6 +140,6 @@ def outcome(info, grade, stats, reason, error):
     status = "solved" if grade.get("solved") else "unsolved"
     return dict(status=status if valid else "technical", reason=reason,
                 client_exit=info.get("client_exit"), client_reason=info.get("reason"),
-                timed_out=info.get("reason") == "timeout" if info.get("reason") else None,
+                timed_out=timed_out,
                 verifier_solved=grade.get("solved"), verifier_exception=grade.get("exception"),
                 reward=grade.get("reward"), exception=error or grade.get("exception") or "")

@@ -25,6 +25,7 @@ class Replay:
         self.enabled = enabled
         self.requests = {}
         self.turns = {}
+        self.compaction_boundaries = set()
 
     def inspect(self, payload):
         # A retry can follow a successful flush. Only a subsequent assistant
@@ -36,6 +37,7 @@ class Replay:
         path = tuple(linkage(m.get("tool_calls")) for m in messages)
         counts = dict(missing=0, unexpected=0, unequal=0, unknown=0, available=0)
         compacted = False
+        linked_replay = False
         replayed = 0
         for index, (message, calls) in enumerate(zip(messages, path)):
             sent = digest(message.get("reasoning_content") or message.get("reasoning"))
@@ -52,6 +54,7 @@ class Replay:
                 continue
             compacted |= index < len(parents)
             counts["available"] += bool(observed)
+            linked_replay |= bool(observed and sent)
             expected = observed if self.enabled else b""
             if expected and not sent:
                 counts["missing"] += 1
@@ -59,10 +62,17 @@ class Replay:
                 counts["unexpected"] += 1
             elif expected != sent:
                 counts["unequal"] += 1
+        # Later requests can extend the same retained suffix. Only its first
+        # linked turn identifies the cut, regardless of retries or tail growth.
+        compacted = compacted and not counts["unknown"]
+        new_compaction = compacted and path[0] not in self.compaction_boundaries
+        if new_compaction:
+            self.compaction_boundaries.add(path[0])
         mismatch = any(counts[k] for k in ("missing", "unexpected", "unequal"))
         match = False if mismatch else None if counts["unknown"] else True
         return path, dict(logical_request=logical, retry=retry, prior=len(path),
-                          compacted=compacted, replayed=replayed, match=match, **counts)
+                          compacted=compacted, new_compaction=new_compaction,
+                          replayed=replayed, linked_replay=linked_replay, match=match, **counts)
 
     def remember(self, path, calls, observed):
         if calls:

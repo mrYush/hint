@@ -61,6 +61,28 @@ class ReplayTest(unittest.TestCase):
         self.assertEqual((stats["missing_traces"], stats["mismatches"], stats["retries"]), (1, 1, 1))
         self.assertEqual(stats["total_tokens"], 30)
 
+    def test_compaction_boundary_survives_growth_and_retries(self):
+        replay = Replay(True)
+        records = []
+        for history, response in (("", "a"), ("a", "b"), ("b", "c"), ("bc", "d"),
+                                  ("bcd", "e"), ("bcd", "f"), ("cd", "g")):
+            path, check = replay.inspect(dict(messages=[turn(i) for i in history]))
+            replay.remember(path, linkage(turn(response)["tool_calls"]), digest("private"))
+            records.append(dict(check, status="complete", total=15, trace=dict(finish_reason="stop")))
+        stats = summary(records[:-1])
+        self.assertEqual((stats["compactions"], stats["compacted_requests"]), (1, 3))
+        self.assertEqual((stats["reasoning_replay_requests"], stats["opportunities"]), (4, 4))
+        self.assertEqual((stats["reasoning_replay_attempts"], stats["total_tokens"]), (5, 90))
+        self.assertEqual(summary(records)["compactions"], 2)
+
+    def test_unlinked_replay_and_transport_timeout(self):
+        replay = Replay(True)
+        _, check = replay.inspect(dict(messages=[turn("unknown")]))
+        stats = summary([dict(check, status="interrupted", trace=dict(termination="timeout"))])
+        self.assertEqual(stats["reasoning_replay_attempts"], 1)
+        self.assertEqual((stats["reasoning_replay_requests"], stats["opportunities"]), (0, 0))
+        self.assertIsNone(outcome({}, {}, stats, "", "")["timed_out"])
+
     def test_legacy_evidence(self):
         record = dict(status="complete", total=15, match=False, replayed=0,
                       trace=dict(finish_reason="stop"))

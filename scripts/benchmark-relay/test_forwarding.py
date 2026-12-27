@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 from fixture import DONE, FIRST, STOP, USAGE, headers, provider, start_relay
 from forwarding import Exchange
-from hub import HubSession, summary
+from hub import HubSession, outcome, summary
 
 
 class ForwardingTest(unittest.TestCase):
@@ -288,15 +288,18 @@ class ForwardingTest(unittest.TestCase):
             stack.enter_context(os.fdopen(read_fd, "rb"))
             writer = stack.enter_context(os.fdopen(write_fd, "wb"))
             relay = SimpleNamespace(stdin=writer, stdout=self.relay.stdout)
-            exchange = Exchange(relay, time.monotonic() + 0.5)
-            trace = {}
-            receipts = []
-            future = self.pool.submit(exchange.forward, http.client.HTTPConnection(*upstream),
-                                      "/", b"{}", "fixture-only", trace, receipts.append)
-            self.assertTrue(concurrent.futures.wait([future], timeout=2).done)
+            self.upstream = upstream
+            future = self.pool.submit(self.session.stream, {"messages": []}, time.monotonic() + 1.5, relay)
+            self.assertTrue(concurrent.futures.wait([future], timeout=4).done)
             self.assertIsInstance(future.exception(), RuntimeError)
-            self.assertEqual(trace["termination"], "deadline")
-            self.assertEqual(len(receipts), 1)
+            record, = self.records()
+            self.assertEqual(record["trace"]["termination"], "deadline")
+            stats = summary([record])
+            self.assertEqual((stats["receipts"], stats["total_tokens"]), (1, 15))
+            result = outcome({}, dict(solved=True, reward=1), stats, "RuntimeError", "RuntimeError")
+            self.assertIs(result["timed_out"], True)
+            self.assertIsNone(result["client_exit"])
+            self.assertEqual((result["status"], result["reward"]), ("technical", 1))
             self.assertTrue(os.get_blocking(relay.stdout.fileno()))
 
     def test_partial_usage_is_unresolved(self):
