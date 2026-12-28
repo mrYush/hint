@@ -91,6 +91,8 @@ The controller and the remote Docker executor both use [arm_runtime.py](arm_runt
 The reference, diagnostic and paid paths select the pinned task image and derive the same task requirements.
 Ordinary Hint tasks need only the client and relay.
 OpenCode uses its standard ARM libraries unless the task supplies a dedicated runtime.
+The batch 9 audit checks client-specific flags in attestations with a task identity.
+Historical attestations without a `task` field recorded only task flags because the executor added OpenCode mounts separately.
 The MLflow, Java and Python setup tasks use the qualified library directory and loader, with the original Java or Python environment where required.
 
 Before Docker starts, the executor checks the proposed flags, ARM64 host, pinned Linux amd64 image and ARM64 ELF headers for the executables and applicable loader.

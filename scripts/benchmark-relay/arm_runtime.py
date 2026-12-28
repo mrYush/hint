@@ -44,6 +44,19 @@ def flags(task, stage, arm=None):
     return args
 
 
+def audit_flags(proof, task, stage, arm):
+    """Check client mounts only in attestations that recorded them."""
+    # The original launcher recorded task flags before adding OpenCode binds.
+    if "task" not in proof:
+        expected = flags(task, stage)
+    else:
+        if proof["task"] != task:
+            raise RuntimeMismatch(f"{task}: attestation task differs")
+        expected = flags(task, stage, arm)
+    if proof.get("runtime_flags") != expected:
+        raise RuntimeMismatch(f"{task}: attested runtime flags differ for {arm}")
+
+
 def check_elf(path, label):
     """Read only the ELF identity and machine fields on the Docker host."""
     if not path.is_file() or not os.access(path, os.X_OK):

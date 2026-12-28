@@ -184,3 +184,32 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(sent["runtime_flags"], runtime.flags(MLFLOW, self.stage, "dev"))
         self.reserved.assert_called_once()
         self.assertFalse(Path(self.stage, "setup-error.json").exists())
+
+    def test_audit_opencode_attestations(self):
+        for task in ("hydra-debug-slurm-mode", "bloom-filter-cache-penetration-prevention",
+                     "amuse-install"):
+            with self.subTest(task=task):
+                legacy = dict(arm="oc", runtime_flags=[])
+                runtime.audit_flags(legacy, task, self.stage, "oc")
+                runtime.audit_flags(self.config(task, "oc"), task, self.stage, "oc")
+                with self.assertRaisesRegex(runtime.RuntimeMismatch, "runtime flags"):
+                    runtime.audit_flags(dict(legacy, task=task), task, self.stage, "oc")
+
+    def test_audit_requires_task_mounts_in_both_formats(self):
+        for arm in ("dev", "v043", "oc"):
+            for legacy in (False, True):
+                with self.subTest(arm=arm, legacy=legacy):
+                    proof = self.config(MLFLOW, arm)
+                    if legacy:
+                        del proof["task"]
+                    runtime.audit_flags(proof, MLFLOW, self.stage, arm)
+                    proof["runtime_flags"] = []
+                    with self.assertRaisesRegex(runtime.RuntimeMismatch, "runtime flags"):
+                        runtime.audit_flags(proof, MLFLOW, self.stage, arm)
+
+    def test_audit_rejects_mismatched_task_even_with_identical_flags(self):
+        for task in (None, "", "mlflow-register"):
+            with self.subTest(task=task):
+                proof = dict(self.config(), task=task)
+                with self.assertRaisesRegex(runtime.RuntimeMismatch, "attestation task"):
+                    runtime.audit_flags(proof, MLFLOW, self.stage, "dev")

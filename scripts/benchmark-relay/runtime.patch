@@ -37,6 +37,13 @@
 -    proof=json.loads(R.call(SLOT,'python3','-c',R.SETUP,data=(json.dumps(cfg)+'\n').encode(),timeout=145))
 +    proof=R.setup_runtime(SLOT,'csv-json-jsonl-merger',folder,cfg,R.SETUP)
      R.write(folder/'attestation.json',proof)
+--- a/.tmp/tblite-arm-trio-20261221/batch9_audit.py
++++ b/.tmp/tblite-arm-trio-20261221/batch9_audit.py
+@@ -17,3 +17,3 @@
+         assert proof['hash']==remote.BIN[arm][1]
+-        assert proof['runtime_flags']==native9.flags(task,remote.STAGE)
++        native9.audit_flags(proof,task,remote.STAGE,arm)
+         assert proof['dependency_archive_sha256']==batch9.profiles()[task][1]
 --- a/.tmp/tblite-arm-trio-20261221/batch9_control.py
 +++ b/.tmp/tblite-arm-trio-20261221/batch9_control.py
 @@ -13,5 +13,4 @@
@@ -71,7 +78,7 @@
 +from pathlib import Path
 +import sys
 +sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'scripts/benchmark-relay'))
-+from arm_runtime import JAVA, TASKS, checked_setup, flags
++from arm_runtime import JAVA, TASKS, audit_flags, checked_setup, flags
 --- a/.tmp/tblite-arm-trio-20261221/remote.py
 +++ b/.tmp/tblite-arm-trio-20261221/remote.py
 @@ -37,3 +37,9 @@
