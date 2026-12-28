@@ -61,7 +61,7 @@ Record the selected controls, their results and the reason for any that do not a
 - [x] [#202](https://github.com/mrYush/hint/issues/202) — [Offline replay controls](../../scripts/benchmark-relay/README.md#replay-diagnostics) distinguish retries from missing, unexpected and changed traces while preserving each usage receipt.
 - [ ] Check architecture, loader and mounts for the selected tasks on the actual host using the paid launcher.
 - [x] [#203](https://github.com/mrYush/hint/issues/203) — The [shared ARM runtime preflight](../../scripts/benchmark-relay/README.md#arm-runtime-preflight) checks task dependencies before inference and rejects missing MLflow mounts for all three clients.
-- [ ] For an automated queue, validate [#204](https://github.com/mrYush/hint/issues/204) by simulating repeated setup failures, draining running jobs and resuming only missing positions.
+- [x] [#204](https://github.com/mrYush/hint/issues/204) — The [offline queue test](../../scripts/benchmark-relay/README.md#queue-recovery) drains five active workers after three setup failures and resumes only missing positions and approved technical replacements.
 - [ ] Check effective settings and token receipts under the [run protocol](review-2026-12-24-quality.md#release-measurement).
 
 For release acceptance, restore and adapt the [#164 scorecard](https://github.com/mrYush/hint/pull/164) separately from runtime changes.

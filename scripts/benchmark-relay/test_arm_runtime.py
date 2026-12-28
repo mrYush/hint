@@ -41,7 +41,11 @@ class RuntimeTest(unittest.TestCase):
             return self.image
         if command == "run":
             self.assertEqual(args[0], "--network=none")
-            self.container = dict(Image=args[-4], Mounts=[], Config={"Env": []})
+            host = dict(NetworkMode="none", Privileged=False, CapAdd=[], PidMode="",
+                        NanoCpus=2_000_000_000, Memory=4_294_967_296, PidsLimit=384,
+                        CapDrop=["NET_RAW", "NET_ADMIN"])
+            self.container = dict(Image=args[-4], Mounts=[], Config={"Env": []},
+                                  HostConfig=host, NetworkSettings={"Networks": {"none": {}}})
             for flag, value in zip(args[1:-4:2], args[2:-4:2]):
                 if flag == "-v":
                     src, dst, mode = value.split(":")
@@ -51,6 +55,8 @@ class RuntimeTest(unittest.TestCase):
                     self.assertEqual(flag, "-e")
                     self.container["Config"]["Env"].append(value)
             return "container"
+        if command == "exec":
+            return "lo"
         self.assertEqual((command, args), ("inspect", ("container",)))
         self.edit(self.container)
         return json.dumps([self.container])
@@ -122,6 +128,23 @@ class RuntimeTest(unittest.TestCase):
         ):
             self.edit = edit
             self.reject(self.config(), reason)
+
+    def test_isolation_takes_priority_over_missing_dependency(self):
+        for edit in (
+            lambda i: i["Mounts"].append(dict(Type="bind", Destination="/extra",
+                                             Source="/other", RW=True)),
+            lambda i: i["Mounts"][-1].update(RW=True),
+            lambda i: i["HostConfig"].update(NetworkMode="bridge"),
+        ):
+            with self.subTest(edit=edit):
+                def combined(inspection):
+                    inspection["Mounts"].pop(0)
+                    edit(inspection)
+
+                self.edit = combined
+                with self.assertRaises(runtime.UnsafeIsolation):
+                    self.admit(self.config())
+                self.reserved.assert_not_called()
 
     def test_task_environment(self):
         for task, key in (("token-auth-websocket", "JAVA_HOME"), ("reproducibility-and-envsetup", "PATH")):
