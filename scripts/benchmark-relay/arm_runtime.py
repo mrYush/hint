@@ -17,6 +17,10 @@ class RuntimeMismatch(RuntimeError):
     """The proposed or running container differs from qualification."""
 
 
+class UnsafeIsolation(RuntimeMismatch):
+    """Stop all model traffic when container isolation cannot be trusted."""
+
+
 def specification(task, stage, arm=None):
     """Return read-only binds and required environment for one task and client."""
     if arm not in (None, "v043", "dev", "oc"):
@@ -111,10 +115,12 @@ def verify(image, inspection, mounts, env):
     binds = {m["Destination"]: m for m in inspection["Mounts"] if m["Type"] == "bind"}
     for dest, source in mounts.items():
         m = binds.get(dest)
-        if not m or m["Source"] != source or m["RW"]:
+        if m and (m["Source"] != source or m["RW"]):
+            raise UnsafeIsolation(f"expected read-only bind {source} at {dest}")
+        if not m:
             raise RuntimeMismatch(f"expected read-only bind {source} at {dest}")
     if binds.keys() != mounts.keys():
-        raise RuntimeMismatch("unexpected bind mount")
+        raise UnsafeIsolation("unexpected bind mount")
     actual = dict(item.split("=", 1) for item in inspection["Config"]["Env"] if "=" in item)
     for name, value in env.items():
         if actual.get(name) != value:
@@ -147,6 +153,8 @@ def checked_setup(cfg, task, image, stage, folder, invoke):
         if not isinstance(proof, dict):
             raise RuntimeError("Invalid runtime setup response")
         if "runtime_mismatch" in proof:
+            if proof.get("unsafe"):
+                raise UnsafeIsolation(proof["runtime_mismatch"])
             raise RuntimeMismatch(proof["runtime_mismatch"])
         if not proof.get("container"):
             raise RuntimeError("Missing runtime setup attestation")

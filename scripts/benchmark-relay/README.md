@@ -111,6 +111,31 @@ With the MLflow flags deliberately omitted, all three configurations failed befo
 The separate empty MLflow reference control returned reward zero without a verifier exception.
 Repeat these controls on the selected host whenever images, clients or runtime dependencies change.
 
+## Queue recovery
+
+[Issue #204](https://github.com/mrYush/hint/issues/204) interrupted five healthy workers when three unrelated setups failed.
+The [shared controller](dispatch_queue.py) reserves at most eight slots, including containers still starting and other running Hint containers.
+After a technical failure it waits for another active result before refilling slots, or admits a single probe if no workers remain.
+Three consecutive technical failures pause automated admission.
+The supervised pilot keeps its stricter limit of one technical failure or a failed replay or receipt check.
+
+During `draining`, active trials retain their original deadlines, model reservations, external grading and cleanup.
+The last worker leaves the queue `paused`.
+An explicit `pause` file, unsafe isolation, failed cleanup, credential errors or a ledger stop still block new model turns immediately once detected.
+Inspect `status.json` for `pause_reason`, `recovery`, active trials and the pending count within the current stage.
+The queued count also includes later supervised stages.
+
+Before restarting, correct the cause, repeat the affected offline controls, reconcile held reservations and confirm cleanup.
+Clear an explicit stop only after review.
+Restart the same frozen schedule under its queue lock.
+Incomplete evidence blocks recovery.
+The publisher deduplicates by trial ID and keeps the original timestamps, usage and grades.
+Only explicitly approved schedule entries with a new trial ID and a unique `retry_of` link to a settled technical attempt qualify as replacements.
+A graded failure never triggers an automatic retry.
+
+Run `python3 -B -m unittest discover -s scripts/benchmark-relay -p test_dispatch_queue.py` without a provider or Docker.
+The fixture synchronizes five workers after their first receipts, fails three setups and checks the second turns, grading, cleanup and restart.
+
 ## Launcher installation
 
 The historical launcher lives outside Git.
@@ -119,13 +144,17 @@ Apply it once at the repository root only if the matching local files are still 
 Apply `runtime.patch` second to the matching local workspace with the December 27 diagnostic, reference controls and Terminal Bench launcher.
 If the streaming adapter is already installed, start at the runtime patch.
 The second patch updates some of the first patch's lines.
-Use `git apply --reverse --check scripts/benchmark-relay/runtime.patch` to check the final installation.
+Check the runtime patch before applying `queue.patch` to the launchers with UTC start and finish timestamps.
+The queue patch updates the same remote setup code and both Hub dispatchers.
+Use `git apply --reverse --check scripts/benchmark-relay/queue.patch` to verify the final queue installation.
 
 ```sh
 git apply --check scripts/benchmark-relay/adapter.patch
 git apply scripts/benchmark-relay/adapter.patch
 git apply --check scripts/benchmark-relay/runtime.patch
 git apply scripts/benchmark-relay/runtime.patch
+git apply --check scripts/benchmark-relay/queue.patch
+git apply scripts/benchmark-relay/queue.patch
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o .tmp/relay-check/relay-stream-v1 ./scripts/benchmark-relay
 sha256sum .tmp/relay-check/relay-stream-v1
 ```
