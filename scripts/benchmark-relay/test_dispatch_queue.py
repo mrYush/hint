@@ -4,6 +4,7 @@ from collections import Counter
 import datetime
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -11,6 +12,7 @@ from unittest.mock import Mock
 
 import arm_runtime
 import dispatch_queue
+import hub
 
 
 class QueueTest(unittest.TestCase):
@@ -114,7 +116,7 @@ class QueueTest(unittest.TestCase):
             self.assertEqual(path.read_bytes(), data)
         for parent in ("5", "0", "missing"):
             with self.subTest(parent=parent), self.assertRaises(ValueError):
-                dispatch_queue.restore(self, self.rows + [dict(trial="extra", retry_of=parent)])
+                dispatch_queue.restore(self, self, self.rows + [dict(trial="extra", retry_of=parent)])
 
     def test_single_failed_setup_and_supervised_limit(self):
         self.setup_failures = {"0"}
@@ -192,6 +194,55 @@ class QueueTest(unittest.TestCase):
         self.assertIn("replay", status["pause_reason"])
         self.assertEqual(self.published["0"]["status"], "unsolved")
         self.assertFalse(self.stop.is_set())
+
+    def test_missing_billed_evidence_blocks_entire_schedule(self):
+        self.rows = self.rows[:2]
+        self.dispatch(threshold=3)
+        self.starts.clear()
+        self.published.clear()
+        folder = self.BASE / "evidence" / "1"
+        folder.rename(self.BASE / "missing")
+        with self.assertRaisesRegex(ValueError, "Missing evidence"):
+            self.dispatch(threshold=3)
+        self.assertFalse(self.starts)
+        self.assertFalse(self.published)
+        self.assertEqual(self.requests, {"0": 2, "1": 2})
+
+    def test_inconsistent_usage_blocks_publication_and_restart(self):
+        self.rows = self.rows[:1]
+        self.dispatch(threshold=3)
+        self.published.clear()
+        path = self.BASE / "evidence" / "0" / "result.json"
+        saved = self.read(path)
+        for key in ("requests", "receipts", "total_tokens"):
+            with self.subTest(key=key):
+                self.write(path, dict(saved, **{key: saved[key] + 1}))
+                with self.assertRaisesRegex(ValueError, "Reconcile evidence"):
+                    self.dispatch(threshold=3)
+        self.assertEqual(self.starts, ["0"])
+        self.assertFalse(self.published)
+
+    def test_pause_between_turns_blocks_reservation_without_controller_poll(self):
+        self.lock = threading.RLock()
+        self.db = sqlite3.connect(":memory:")
+        self.addCleanup(self.db.close)
+        self.db.execute("create table usage(id integer primary key, trial, at, status)")
+        self.CONTEXT = 100
+        self.balance.return_value = {"remaining": 500}
+        hub.reserve(self, "0")
+        (self.BASE / "pause").touch()
+        with self.assertRaisesRegex(StopIteration, "paused"):
+            hub.reserve(self, "0")
+        self.assertTrue(self.stop.is_set())
+        (self.BASE / "pause").unlink()
+        with self.assertRaises(StopIteration):
+            hub.reserve(self, "1")
+        self.stop.clear()
+        self.balance.return_value = {"remaining": 99}
+        with self.assertRaises(StopIteration):
+            hub.reserve(self, "1")
+        self.assertTrue(self.stop.is_set())
+        self.assertEqual(self.db.execute("select trial from usage").fetchall(), [("0",)])
 
     def test_unreconciled_work_never_restarts(self):
         self.balance.return_value = {"held": 1}

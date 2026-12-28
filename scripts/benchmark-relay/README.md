@@ -122,13 +122,16 @@ The supervised pilot keeps its stricter limit of one technical failure or a fail
 During `draining`, active trials retain their original deadlines, model reservations, external grading and cleanup.
 The last worker leaves the queue `paused`.
 An explicit `pause` file, unsafe isolation, failed cleanup, credential errors or a ledger stop still block new model turns immediately once detected.
+Every paid reservation checks the operator pause file under the ledger lock, even between controller polls.
+Container isolation checks take precedence over missing runtime dependencies.
 Inspect `status.json` for `pause_reason`, `recovery`, active trials and the pending count within the current stage.
 The queued count also includes later supervised stages.
 
 Before restarting, correct the cause, repeat the affected offline controls, reconcile held reservations and confirm cleanup.
 Clear an explicit stop only after review.
 Restart the same frozen schedule under its queue lock.
-Incomplete evidence blocks recovery.
+Recovery checks the request count, receipt count and total tokens against the ledger before publishing any results or admitting work.
+Incomplete evidence or ledger activity for a missing trial directory blocks recovery.
 The publisher deduplicates by trial ID and keeps the original timestamps, usage and grades.
 Only explicitly approved schedule entries with a new trial ID and a unique `retry_of` link to a settled technical attempt qualify as replacements.
 A graded failure never triggers an automatic retry.

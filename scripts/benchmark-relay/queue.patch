@@ -206,27 +206,55 @@
  if __name__=='__main__':main()
 --- a/.tmp/tblite-arm-trio-20261221/remote.py
 +++ b/.tmp/tblite-arm-trio-20261221/remote.py
-@@ -54,12 +54,16 @@
+@@ -54,12 +54,7 @@
   cid,i=launch(cfg,docker,options)
  except RuntimeMismatch as error:
 - print(json.dumps(dict(runtime_mismatch=str(error))))
 + print(json.dumps(dict(runtime_mismatch=str(error),unsafe=isinstance(error,UnsafeIsolation))))
   sys.exit(0)
--h=i['HostConfig']
+ h=i['HostConfig']
 -net=i['NetworkSettings']['Networks']
 -assert i['Image']==image and h['NetworkMode']=='none' and list(net)==['none'] and not h['Privileged'] and not h['CapAdd'] and not h['PidMode']
 -assert h['NanoCpus']==2000000000 and h['Memory']==4294967296 and h['PidsLimit']==384 and {'NET_RAW','NET_ADMIN'} <= {x.removeprefix('CAP_') for x in h['CapDrop']}, (h['NanoCpus'],h['Memory'],h['PidsLimit'],h['CapDrop'])
 -assert all(m['Type']=='volume' or (m['Type']=='bind' and not m['RW']) for m in i['Mounts'])
 -assert docker('exec',cid,'sh','-ec','test ! -e /var/run/docker.sock; test ! -e /run/containerd/containerd.sock; ls /sys/class/net')=='lo'
-+try:
-+ h=i['HostConfig']
-+ net=i['NetworkSettings']['Networks']
-+ assert i['Image']==image and h['NetworkMode']=='none' and list(net)==['none'] and not h['Privileged'] and not h['CapAdd'] and not h['PidMode']
-+ assert h['NanoCpus']==2000000000 and h['Memory']==4294967296 and h['PidsLimit']==384 and {'NET_RAW','NET_ADMIN'} <= {x.removeprefix('CAP_') for x in h['CapDrop']}, (h['NanoCpus'],h['Memory'],h['PidsLimit'],h['CapDrop'])
-+ assert all(m['Type']=='volume' or (m['Type']=='bind' and not m['RW']) for m in i['Mounts'])
-+ assert docker('exec',cid,'sh','-ec','test ! -e /var/run/docker.sock; test ! -e /run/containerd/containerd.sock; ls /sys/class/net')=='lo'
-+except Exception:
-+ print(json.dumps(dict(runtime_mismatch='Container isolation check failed',unsafe=True)))
-+ sys.exit(0)
  if cfg['arm'] is None:
   print(json.dumps(dict(container=cid)))
+--- a/.tmp/hub-deepseek/diagnostic/usage.py
++++ b/.tmp/hub-deepseek/diagnostic/usage.py
+@@ -12,13 +12,9 @@
+         return dict(prior=PRIOR,used=used,held=held,reserved=held*CONTEXT,remaining=CAP-PRIOR-used-held*CONTEXT)
+
+-def reserve(trial):
+-    with lock,db:
+-        if stop.is_set() or balance()['remaining']<CONTEXT:
+-            stop.set()
+-            raise StopIteration('paused')
+-        return db.execute("insert into usage(trial,at,status) values(?,?,'reserved')",(trial,R.now())).lastrowid
+-
+ sys.path.insert(0,str(BASE.parents[2]/'scripts'/'benchmark-relay'))
+ import hub
++
++def reserve(trial):
++    return hub.reserve(sys.modules[__name__],trial)
+
+ def session(row,folder):
+--- a/.tmp/hub-deepseek/replay10-f415adb/usage.py
++++ b/.tmp/hub-deepseek/replay10-f415adb/usage.py
+@@ -12,13 +12,9 @@
+         return dict(prior=PRIOR,used=used,held=held,reserved=held*CONTEXT,remaining=CAP-PRIOR-used-held*CONTEXT)
+
+-def reserve(trial):
+-    with lock,db:
+-        if stop.is_set() or balance()['remaining']<CONTEXT:
+-            stop.set()
+-            raise StopIteration('paused')
+-        return db.execute("insert into usage(trial,at,status) values(?,?,'reserved')",(trial,R.now())).lastrowid
+-
+ sys.path.insert(0,str(BASE.parents[2]/'scripts'/'benchmark-relay'))
+ import hub
++
++def reserve(trial):
++    return hub.reserve(sys.modules[__name__],trial)
+
+ def session(row,folder):

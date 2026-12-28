@@ -66,7 +66,7 @@ def attempt(client, ledger, row, slot, container):
     return result
 
 
-def restore(client, rows):
+def restore(client, ledger, rows):
     """Validate the frozen schedule and its explicit replacement links before publication."""
     done = {}
     seen, replaced = set(), set()
@@ -85,12 +85,16 @@ def restore(client, rows):
                 raise ValueError(f"Invalid technical replacement {trial}")
             replaced.add(parent)
         folder = client.BASE / "evidence" / trial
+        usage = ledger.summary(trial)
         if not folder.exists():
+            if usage["requests"]:
+                raise ValueError(f"Missing evidence for billed or reserved trial {trial}")
             continue
         result = client.read(folder / "result.json")
         start = client.read(folder / "start.json")
         if (not client.read(folder / "cleanup.json")["removed"] or start["row"] != row
                 or any(result.get(k) != v for k, v in row.items())
+                or any(result[k] != usage[k] for k in ("requests", "receipts", "total_tokens"))
                 or result.get("retry_of") != row.get("retry_of")
                 or result.get("started_at", start["at"]) != start["at"]
                 or not result["finished_at"]):
@@ -104,7 +108,7 @@ def run(client, ledger, rows, publish, *, threshold, limit=None):
     remote = client.R
     if ledger.balance()["held"]:
         raise RuntimeError("Review outstanding reservations first")
-    done = restore(client, rows)
+    done = restore(client, ledger, rows)
     for result in done.values():
         publish(result)
     pending = deque(r for r in rows[:limit] if r["trial"] not in done)

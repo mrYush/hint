@@ -108,31 +108,56 @@ def prepare(cfg, docker):
     return expected, mounts, env
 
 
-def verify(image, inspection, mounts, env):
+def verify(image, inspection, mounts, env, cid, docker):
     """Check Docker's effective runtime before client setup or model admission."""
+    # Check every actual mount before reporting a missing dependency.
+    seen = set()
+    for mount in inspection["Mounts"]:
+        if mount["Type"] == "volume":
+            continue
+        dest = mount["Destination"]
+        if mount["Type"] != "bind" or dest not in mounts or dest in seen:
+            raise UnsafeIsolation("unexpected bind mount")
+        if mount["Source"] != mounts[dest] or mount["RW"]:
+            raise UnsafeIsolation(f"expected read-only bind {mounts[dest]} at {dest}")
+        seen.add(dest)
+    verify_isolation(inspection, cid, docker)
     if inspection["Image"] != image:
         raise RuntimeMismatch("container image differs from pinned image")
-    binds = {m["Destination"]: m for m in inspection["Mounts"] if m["Type"] == "bind"}
     for dest, source in mounts.items():
-        m = binds.get(dest)
-        if m and (m["Source"] != source or m["RW"]):
-            raise UnsafeIsolation(f"expected read-only bind {source} at {dest}")
-        if not m:
+        if dest not in seen:
             raise RuntimeMismatch(f"expected read-only bind {source} at {dest}")
-    if binds.keys() != mounts.keys():
-        raise UnsafeIsolation("unexpected bind mount")
     actual = dict(item.split("=", 1) for item in inspection["Config"]["Env"] if "=" in item)
     for name, value in env.items():
         if actual.get(name) != value:
             raise RuntimeMismatch(f"container environment differs for {name}")
 
 
+def verify_isolation(inspection, cid, docker):
+    """Reject unsafe host settings before ordinary runtime mismatches can mask them."""
+    host = inspection["HostConfig"]
+    dropped = {cap.removeprefix("CAP_") for cap in host["CapDrop"]}
+    if (host["NetworkMode"] != "none" or list(inspection["NetworkSettings"]["Networks"]) != ["none"]
+            or host["Privileged"] or host["CapAdd"] or host["PidMode"]
+            or host["NanoCpus"] != 2_000_000_000 or host["Memory"] != 4_294_967_296
+            or host["PidsLimit"] != 384 or not {"NET_RAW", "NET_ADMIN"} <= dropped):
+        raise UnsafeIsolation("Container isolation check failed")
+    check = "test ! -e /var/run/docker.sock; test ! -e /run/containerd/containerd.sock; ls /sys/class/net"
+    if docker("exec", cid, "sh", "-ec", check) != "lo":
+        raise UnsafeIsolation("Container isolation check failed")
+
+
 def launch(cfg, docker, options):
     """The caller owns cleanup even when inspection fails after creation."""
     args, mounts, env = prepare(cfg, docker)
     cid = docker("run", *options, *args, cfg["id"], "sh", "-c", "sleep infinity")
-    inspection = json.loads(docker("inspect", cid))[0]
-    verify(cfg["id"], inspection, mounts, env)
+    try:
+        inspection = json.loads(docker("inspect", cid))[0]
+        verify(cfg["id"], inspection, mounts, env, cid, docker)
+    except RuntimeMismatch:
+        raise
+    except Exception as exc:
+        raise UnsafeIsolation("Cannot verify container isolation") from exc
     return cid, inspection
 
 

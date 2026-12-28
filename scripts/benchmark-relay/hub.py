@@ -9,6 +9,18 @@ from replay import Replay
 from stream_diag_v1 import identifier, StreamFailure
 
 
+def reserve(ledger, trial):
+    """Check the operator stop inside the same critical section as the paid reservation."""
+    with ledger.lock, ledger.db:
+        if (ledger.stop.is_set() or (ledger.BASE / "pause").exists()
+                or ledger.balance()["remaining"] < ledger.CONTEXT):
+            ledger.stop.set()
+            raise StopIteration("paused")
+        return ledger.db.execute(
+            "insert into usage(trial,at,status) values(?,?,'reserved')",
+            (trial, ledger.R.now())).lastrowid
+
+
 class HubSession:
     """Keep replay hashes in memory and persist only counters and safe metadata."""
 
