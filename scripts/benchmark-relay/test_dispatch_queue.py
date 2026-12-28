@@ -168,6 +168,38 @@ class QueueTest(unittest.TestCase):
                 self.assertTrue(self.stop.is_set())
                 self.assertFalse(self.requests)
 
+    def test_isolation_stop_survives_evidence_write_failure(self):
+        self.check_isolation_stop("setup-error.tmp")
+
+    def test_isolation_stop_survives_evidence_rename_failure(self):
+        self.check_isolation_stop("setup-error.json")
+
+    def check_isolation_stop(self, blocked_path):
+        # Leave one slot free so the next trial can only start after the first finishes.
+        self.call.return_value = b"".join(f"hint-{i}\n".encode() for i in range(7))
+        self.rows = self.rows[:2]
+        setup = self.setup
+
+        def unsafe(row, container, folder, slot, streaming):
+            setup(row, container, folder, slot, streaming)
+            if row["trial"] == "0":
+                # A directory blocks either the initial write or the atomic rename.
+                (folder / blocked_path).mkdir()
+                arm_runtime.checked_setup(dict(id="image", arm="dev"), "fixture",
+                                          "image", "/stage", folder,
+                                          lambda _: '{"runtime_mismatch":"unsafe","unsafe":true}')
+
+        self.setup = unsafe
+        status = self.dispatch(threshold=3)
+        self.assertTrue(self.stop.is_set())
+        self.assertEqual(status["pause_reason"], "Emergency stop")
+        self.assertEqual(status["pending"], 1)
+        self.assertEqual(self.published["0"]["exception"], "setup_UnsafeIsolation")
+        self.assertEqual(self.starts, ["0"])
+        self.cleanup.assert_called_once()
+        self.session.assert_not_called()
+        self.assertFalse(self.requests)
+
     def test_emergency_during_drain_interrupts_active_turns(self):
         self.setup_failures = {"5", "6", "7"}
         self.barrier = threading.Barrier(8)

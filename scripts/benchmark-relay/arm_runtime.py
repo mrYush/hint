@@ -188,6 +188,12 @@ def checked_setup(cfg, task, image, stage, folder, invoke):
         record = dict(task=task, phase=phase, error=str(error))
         path = folder / "setup-error.json"
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(record, indent=2) + "\n")
-        tmp.replace(path)
+        try:
+            tmp.write_text(json.dumps(record, indent=2) + "\n")
+            tmp.replace(path)
+        except OSError as storage_error:
+            # The dispatcher must still recognize an unsafe container and stop admission.
+            if isinstance(error, UnsafeIsolation):
+                raise error from storage_error
+            raise
         raise
