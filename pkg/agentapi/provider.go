@@ -35,11 +35,29 @@ func OmitsReasoning(p ChatProvider, req ChatRequest) bool {
 	return ok && route.OmitsReasoning(req)
 }
 
+// FallbackRoute describes the destination a router can use for one request.
+// A zero context window inherits the caller's configured window.
+type FallbackRoute struct {
+	Name           string
+	ContextWindow  int
+	OmitsReasoning bool
+	Resumed        bool
+}
+
+// FallbackFor returns the router's fallback policy, or a zero value for a single provider.
+func FallbackFor(p ChatProvider, req ChatRequest) FallbackRoute {
+	if r, ok := p.(interface {
+		FallbackFor(ChatRequest) FallbackRoute
+	}); ok {
+		return r.FallbackFor(req)
+	}
+	return FallbackRoute{}
+}
+
 // ChatRequest is one call to a [ChatProvider].
 type ChatRequest struct {
-	// BlockReplayFallback is a local admission decision for this message snapshot.
-	// A router must check it before switching to a fallback that sends reasoning.
-	BlockReplayFallback bool `json:"-"`
+	// BlockFallback prevents dispatch when the fallback's input budget is exhausted.
+	BlockFallback bool `json:"-"`
 	// Model is the provider-specific model identifier. Empty means the
 	// profile's configured default.
 	Model string `json:"model,omitempty"`

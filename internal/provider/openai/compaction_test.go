@@ -257,19 +257,22 @@ func TestResumedToolRouteSizesOptionalReasoning(t *testing.T) {
 	primary := New(testProfile(srv.URL))
 	fp := testProfile(srv.URL)
 	fp.Name, fp.DeepSeekReplay = "alternate", true
+	fp.ContextWindow = 4000
 	fallback := New(fp)
 	l := agent.DefaultLimits()
-	l.MaxContextTokens, l.PreserveToolReasoning = 4000, true
-	a := agent.New(router.New(primary, router.WithFallback(fallback)), agent.WithLimits(l), agent.WithTools(probeTool{}))
+	l.PreserveToolReasoning = true
 	for _, tc := range []struct {
-		name, origin string
-		want         agentapi.FinishReason
-		requests     int32
+		name, origin  string
+		primaryWindow int
+		want          agentapi.FinishReason
+		requests      int32
 	}{
-		{"primary", reasoningOrigin(primary.profile), agentapi.FinishStop, 1},
-		{"fallback", fallback.ReplayOrigin(), agentapi.FinishError, 0},
+		{"primary", reasoningOrigin(primary.profile), 4000, agentapi.FinishStop, 1},
+		{"fallback", fallback.ReplayOrigin(), 16000, agentapi.FinishError, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			l.MaxContextTokens = tc.primaryWindow
+			a := agent.New(router.New(primary, router.WithFallback(fallback)), agent.WithLimits(l), agent.WithTools(probeTool{}))
 			before := calls.Load()
 			msg := agentapi.AssistantMessage("ok")
 			msg.ReplayProfile, msg.ReasoningOrigin = primary.Name(), tc.origin
@@ -297,11 +300,14 @@ func TestResumedToolRouteSizesOptionalReasoning(t *testing.T) {
 func TestFailoverChecksReplayInputBeforeSending(t *testing.T) {
 	for _, tc := range []struct {
 		name                                                    string
+		window, fallbackWindow                                  int
 		traceBytes, oldResultBytes, primaryCalls, fallbackCalls int
 	}{
-		{"protected trace exceeds reserve", 15000, 0, 1, 0},
-		{"fits without compaction", 1000, 0, 1, 1},
-		{"fits after clipping an older result", 8500, 6000, 2, 1},
+		{"inherit primary window", 4000, 0, 15000, 0, 1, 0},
+		{"smaller fallback", 16000, 4000, 15000, 0, 1, 0},
+		{"larger fallback", 4000, 16000, 15000, 0, 1, 1},
+		{"fits without compaction", 4000, 4000, 1000, 0, 1, 1},
+		{"fits after clipping an older result", 16000, 4000, 8500, 6000, 2, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var primaryCalls, fallbackCalls, checkpoints int32
@@ -334,6 +340,7 @@ func TestFailoverChecksReplayInputBeforeSending(t *testing.T) {
 			defer fallbackServer.Close()
 			profile := testProfile(fallbackServer.URL)
 			profile.Name, profile.DeepSeekReplay = "secondary", true
+			profile.ContextWindow = tc.fallbackWindow
 			fallback := New(profile)
 			r := router.New(New(testProfile(primaryServer.URL)), router.WithFallback(fallback))
 			history := []agentapi.Message{agentapi.UserMessage("first")}
@@ -346,7 +353,7 @@ func TestFailoverChecksReplayInputBeforeSending(t *testing.T) {
 			m.Content = append(m.Content, agentapi.Thinking(trace))
 			history = append(history, m, agentapi.UserMessage("continue"))
 			l := agent.DefaultLimits()
-			l.PreserveToolReasoning, l.MaxContextTokens = true, 4000
+			l.PreserveToolReasoning, l.MaxContextTokens = true, tc.window
 			a := agent.New(r, agent.WithLimits(l), agent.WithTools(probeTool{}))
 			var finish agentapi.FinishReason
 			for ev := range a.RunTurn(t.Context(), history) {

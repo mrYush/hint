@@ -141,10 +141,18 @@ func (inferenceReplayProvider) OmitsReasoning(req agentapi.ChatRequest) bool {
 	return len(req.Tools) == 0
 }
 
+func (inferenceReplayProvider) FallbackFor(req agentapi.ChatRequest) agentapi.FallbackRoute {
+	return agentapi.FallbackRoute{Name: "alternate", ContextWindow: 4000, Resumed: len(req.Tools) > 0}
+}
+
 func TestInferenceProviderForwardsReasoningPolicy(t *testing.T) {
 	p := &inferenceProvider{chat: inferenceReplayProvider{}}
 	if !p.OmitsReasoning(agentapi.ChatRequest{}) || p.OmitsReasoning(agentapi.ChatRequest{Tools: []agentapi.ToolSchema{{Name: "read"}}}) {
 		t.Fatal("wrapper lost request-specific reasoning policy")
+	}
+	route := agentapi.FallbackFor(p, agentapi.ChatRequest{Tools: []agentapi.ToolSchema{{Name: "read"}}})
+	if route.Name != "alternate" || route.ContextWindow != 4000 || !route.Resumed {
+		t.Fatalf("fallback=%+v", route)
 	}
 	p.chat = inferenceTestProvider{}
 	if p.OmitsReasoning(agentapi.ChatRequest{}) {

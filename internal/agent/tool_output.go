@@ -47,7 +47,8 @@ func (a *Agent) shortenOutputs(estimate func([]agentapi.Message) int64, messages
 		}
 		reduced := m
 		reduced.Content = parts
-		savings := estimate(messages[i:i+1]) - estimate([]agentapi.Message{reduced})
+		// A single tool result has no replay charges from the full conversation.
+		savings := a.estimator.Estimate(messages[i:i+1]) - a.estimator.Estimate([]agentapi.Message{reduced})
 		cuts = append(cuts, reduction{i, parts, savings})
 	}
 	if len(cuts) == 0 {

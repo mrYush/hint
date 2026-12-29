@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"context"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -320,5 +321,88 @@ func TestCompactionCannotDiscountRetainedReplayOutput(t *testing.T) {
 		if billed == nil || *billed.Usage != usage {
 			t.Fatalf("lost confirmed usage: %v", billed)
 		}
+	}
+}
+
+// A rule activated by a tool may replace or extend the system prefix.
+type replayPreamble struct{ grow bool }
+
+func (p replayPreamble) Prefix(_ context.Context, h []agentapi.Message) ([]agentapi.Message, error) {
+	prefix := []agentapi.Message{agentapi.SystemMessage("first")}
+	if h[len(h)-1].Role == agentapi.RoleTool {
+		prefix[0] = agentapi.SystemMessage("changed")
+		if p.grow {
+			prefix = append(prefix, agentapi.SystemMessage("new rule"))
+		}
+	}
+	return prefix, nil
+}
+
+func TestReplayChargesSurviveLaterRoundsAndRuleActivation(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		preamble        agent.Preamble
+		first, second   int64
+		fits            bool
+		checkpointAfter int
+	}{
+		{"prefix replaced", replayPreamble{}, 3300, 0, false, 0},
+		{"prefix extended", replayPreamble{grow: true}, 3300, 0, false, 0},
+		{"both outputs protected", nil, 2400, 1000, false, 0},
+		{"both outputs fit after clipping", nil, 1900, 900, true, 2},
+		{"extended prefix and two outputs", replayPreamble{grow: true}, 2400, 1000, false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &fakeProvider{}
+			var billed agentapi.Usage
+			addRound := func(id string, input, output int64, traceBytes int) {
+				usage := agentapi.Usage{InputTokens: input, OutputTokens: output, ReasoningTokens: output - 10}
+				billed = billed.Add(usage)
+				p.scripts = append(p.scripts, script{events: []agentapi.ChatEvent{
+					{Kind: agentapi.ChatThinkingDelta, Text: strings.Repeat("x", traceBytes)},
+					toolCallEvent(id, "count", "{}"), {Kind: agentapi.ChatUsage, Usage: &usage},
+					{Kind: agentapi.ChatDone, FinishReason: agentapi.FinishToolCalls, ReplayReasoning: true},
+				}})
+			}
+			addRound("first", 500, tc.first, 3200)
+			if tc.second > 0 {
+				addRound("second", 2950, tc.second, 1400)
+			}
+			rounds := len(p.scripts)
+			p.scripts = append(p.scripts, script{events: []agentapi.ChatEvent{delta("done"), done(agentapi.FinishStop)}})
+			l := agent.DefaultLimits()
+			l.MaxContextTokens, l.PreserveToolReasoning = 4000, true
+			calls := 0
+			a := agent.New(p, agent.WithLimits(l), agent.WithTools(countingTool{&calls}), agent.WithPreamble(tc.preamble))
+			events := collect(t, a.RunTurn(t.Context(), oldResult(strings.Repeat("x", 7000))))
+			usage := lastEvent(events, agentapi.EventUsage)
+			if calls != rounds || usage == nil || *usage.Usage != billed {
+				t.Fatalf("calls=%d usage=%v", calls, usage)
+			}
+			checkpoint := lastEvent(events, agentapi.EventCompaction)
+			failure := lastEvent(events, agentapi.EventError)
+			if tc.checkpointAfter == 0 {
+				if checkpoint != nil {
+					t.Fatal("unexpected checkpoint")
+				}
+			} else {
+				minimum := tc.first
+				if tc.checkpointAfter == 2 {
+					minimum += tc.second
+				}
+				if countEvents(events, agentapi.EventCompaction) != 1 || len(p.calls) <= tc.checkpointAfter ||
+					checkpoint.Compaction.TokensAfter < int(minimum) || checkpoint.Compaction.TokensAfter > 3200 ||
+					!reflect.DeepEqual(checkpoint.Compaction.History, p.calls[tc.checkpointAfter].Messages) {
+					t.Fatalf("requests=%d checkpoint=%v", len(p.calls), checkpoint)
+				}
+			}
+			if tc.fits {
+				if failure != nil || len(p.calls) != rounds+1 {
+					t.Fatalf("requests=%d failure=%v", len(p.calls), failure)
+				}
+			} else if len(p.calls) != rounds || failure == nil || failure.Err.Kind != agentapi.ErrContextOverflow {
+				t.Fatalf("requests=%d failure=%v", len(p.calls), failure)
+			}
+		})
 	}
 }

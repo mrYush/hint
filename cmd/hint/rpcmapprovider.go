@@ -24,6 +24,11 @@ func (e *rpcEngine) observeInference(chat agentapi.ChatProvider) agentapi.ChatPr
 	return &inferenceProvider{chat: chat, begin: e.mapIndex.Inference}
 }
 
+// FallbackFor forwards the route without starting an inference.
+func (p *inferenceProvider) FallbackFor(req agentapi.ChatRequest) agentapi.FallbackRoute {
+	return agentapi.FallbackFor(p.chat, req)
+}
+
 // OmitsReasoning forwards the selected provider's request sizing policy.
 func (p *inferenceProvider) OmitsReasoning(req agentapi.ChatRequest) bool {
 	return agentapi.OmitsReasoning(p.chat, req)

@@ -118,6 +118,9 @@ func defaultHTTPClient(headerTimeout time.Duration) *http.Client {
 // Name implements agentapi.ChatProvider.
 func (c *Client) Name() string { return c.profile.Name }
 
+// ContextWindow returns this profile's configured token window.
+func (c *Client) ContextWindow() int { return c.profile.ContextWindow }
+
 // OmitsReasoning reports whether this request excludes reasoning from the wire.
 func (c *Client) OmitsReasoning(req agentapi.ChatRequest) bool {
 	return !replaysToolReasoning(c.profile.DeepSeekThinking(), req)

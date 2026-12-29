@@ -93,7 +93,8 @@ func (b compactionBudget) estimate(e Estimator, messages []agentapi.Message) int
 	if b.omitReasoning {
 		messages = dropThinking(messages)
 	}
-	return e.Estimate(messages)
+	variable, _, _, fixed := b.baseline.split(messages)
+	return fixed + e.Estimate(variable)
 }
 
 // correctedSize applies the observed underestimate only to the fraction of
@@ -101,24 +102,24 @@ func (b compactionBudget) estimate(e Estimator, messages []agentapi.Message) int
 // summary each have their own estimates and never inherit that correction.
 func (a *Agent) correctedSize(messages []agentapi.Message, budget compactionBudget) func(int64, int64) int64 {
 	base := budget.baseline
-	var measured, extra, appended, replayAdjustment int64
-	if base.messages > 0 && base.messages <= len(messages) {
-		appended = budget.estimate(a.estimator, messages[base.messages:])
-		measured = budget.estimate(a.estimator, messages) - appended
-		extra = max(0, base.inputTokens-base.toolTokens-measured)
-		if base.replayOutput > 0 && budget.replay && !budget.omitReasoning && base.messages < len(messages) {
-			// Replay preserves this assistant verbatim even as earlier tool results shrink.
-			replayAdjustment = base.replayOutput + budget.estimate(a.estimator, messages[base.messages+1:]) - appended
+	var measured, extra, appended int64
+	variable, prefix, prior, fixed := base.split(messages)
+	if base.inputTokens > 0 && prefix >= 0 && base.messages > 0 && prefix <= len(variable) {
+		if budget.omitReasoning {
+			variable = dropThinking(variable)
 		}
+		appended = a.estimator.Estimate(variable[prefix:])
+		measured = a.estimator.Estimate(variable) - appended
+		extra = max(0, base.inputTokens-prior-base.toolTokens-measured)
 	}
 	return func(estimate, summary int64) int64 {
-		total := estimate + budget.toolTokens + replayAdjustment
+		total := estimate + budget.toolTokens
 		if measured == 0 {
 			// With no estimated prefix weight, its measured cost cannot be prorated.
 			return total + extra
 		}
 		if measured > 0 && extra > 0 {
-			retained := min(measured, max(0, estimate-appended-summary))
+			retained := min(measured, max(0, estimate-fixed-appended-summary))
 			total += int64(float64(extra) * (float64(retained) / float64(measured)))
 		}
 		return total
