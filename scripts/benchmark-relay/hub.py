@@ -34,12 +34,17 @@ def usage_counts(usage):
         obj = usage.get(key)
         return count(obj.get(field)) if isinstance(obj, dict) else None
 
+    prompt = count(usage.get("prompt_tokens", usage.get("input_tokens")))
+    hits = count(usage.get("prompt_cache_hit_tokens"))
+    misses = count(usage.get("prompt_cache_miss_tokens"))
+    # Match the ledger's usage_total fallback. Both parts are required,
+    # and a reported prompt total already includes any cache hits.
+    if prompt is None and hits is not None and misses is not None:
+        prompt = hits + misses
     cached = detail("prompt_tokens_details", "cached_tokens")
-    if cached is None:
-        cached = count(usage.get("prompt_cache_hit_tokens"))
-    return dict(input=count(usage.get("prompt_tokens", usage.get("input_tokens"))),
+    return dict(input=prompt,
                 output=count(usage.get("completion_tokens", usage.get("output_tokens"))),
-                cached_input=cached,
+                cached_input=hits if cached is None else cached,
                 reasoning=detail("completion_tokens_details", "reasoning_tokens"))
 
 

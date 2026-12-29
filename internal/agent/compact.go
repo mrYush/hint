@@ -23,7 +23,8 @@ type llmCompactor struct {
 
 func (c *llmCompactor) Compact(ctx context.Context, messages []agentapi.Message) (string, error) {
 	req := agentapi.ChatRequest{
-		Messages: append([]agentapi.Message{agentapi.SystemMessage(compactSystemPrompt)}, messages...),
+		RequireComplete: true,
+		Messages:        append([]agentapi.Message{agentapi.SystemMessage(compactSystemPrompt)}, messages...),
 	}
 
 	events, err := c.provider.Stream(ctx, req)
@@ -77,22 +78,65 @@ func contextLimit(reason string) *agentapi.Error {
 		"context overflow: %s. Start a new session or use a model with a larger context window", reason)
 }
 
+// compactionBudget describes the request being reduced. Only a proactive
+// pass can use a previous request's measured usage as its baseline.
+type compactionBudget struct {
+	toolTokens int64
+	baseline   usageBaseline
+	replay     bool
+	reactive   bool
+}
+
+// correctedSize applies the observed underestimate only to the fraction of
+// the measured history still present. The catalog, new tool batch and new
+// summary each have their own estimates and never inherit that correction.
+func (a *Agent) correctedSize(messages []agentapi.Message, budget compactionBudget) func(int64, int64) int64 {
+	base := budget.baseline
+	var measured, extra, appended int64
+	if base.inputTokens > 0 && base.messages > 0 && base.messages <= len(messages) {
+		appended = a.estimator.Estimate(messages[base.messages:])
+		measured = a.estimator.Estimate(messages) - appended
+		extra = max(0, base.inputTokens-base.toolTokens-measured)
+	}
+	return func(estimate, summary int64) int64 {
+		total := estimate + budget.toolTokens
+		if measured > 0 && extra > 0 {
+			retained := min(measured, max(0, estimate-appended-summary))
+			total += int64(float64(extra) * (float64(retained) / float64(measured)))
+		}
+		return total
+	}
+}
+
 // compact publishes one checkpoint only after the chosen history shrinks.
-// fixed includes tool schemas and any measured underestimate of the input.
-func (a *Agent) compact(ctx context.Context, messages []agentapi.Message, fixed int64, hasTools bool, out chan<- agentapi.Event) ([]agentapi.Message, error) {
-	size := func(ms []agentapi.Message) int64 { return a.estimator.Estimate(ms) + fixed }
-	before := size(messages)
-	replay := hasTools && a.limits.PreserveToolReasoning
-	result := a.shortenOutputs(messages, before, foldRepeatedLines)
+func (a *Agent) compact(ctx context.Context, messages []agentapi.Message, budget compactionBudget, out chan<- agentapi.Event) ([]agentapi.Message, error) {
+	if budget.reactive && !budget.replay {
+		// Optional thinking was absent on the wire. Removing it cannot
+		// justify spending the only retry on the same provider request.
+		messages = dropThinking(messages)
+	}
+	size := a.correctedSize(messages, budget)
+	original := a.estimator.Estimate(messages)
+	before := size(original, 0)
 	checkpoint := &agentapi.Compaction{TokensBefore: int(before)}
-	needMore := func() bool {
-		after := size(result)
+	var summaryTokens int64
+	needMore := func(estimate int64) bool {
+		// A refusal invalidates the soft threshold as a stopping rule.
+		// Aim to free one fifth of the rejected history, exhausting safe
+		// reductions if less is available.
+		if budget.reactive && original-estimate < max(1, original/5) {
+			return true
+		}
+		after := size(estimate, summaryTokens)
 		return after >= before || (a.limits.MaxContextTokens > 0 && a.overflowing(after))
 	}
-	if !replay && needMore() {
-		result = dropThinking(result)
-		if needMore() {
-			candidate, err := a.summarize(ctx, result, fixed)
+	result := a.shortenOutputs(messages, foldRepeatedLines, needMore)
+	if !budget.replay && needMore(a.estimator.Estimate(result)) {
+		if !budget.reactive {
+			result = dropThinking(result)
+		}
+		if needMore(a.estimator.Estimate(result)) {
+			candidate, err := a.summarize(ctx, result, budget.toolTokens)
 			if err != nil {
 				return nil, err
 			}
@@ -100,15 +144,16 @@ func (a *Agent) compact(ctx context.Context, messages []agentapi.Message, fixed 
 				result = candidate.History
 				checkpoint.Summary = candidate.Summary
 				checkpoint.MessagesReplaced = candidate.MessagesReplaced
+				summaryTokens = a.estimator.Estimate([]agentapi.Message{agentapi.SummaryMessage(candidate.Summary)})
 			}
 		}
 	}
-	if needMore() {
-		result = a.shortenOutputs(result, size(result), clipOutput)
+	if needMore(a.estimator.Estimate(result)) {
+		result = a.shortenOutputs(result, clipOutput, needMore)
 	}
-	after := size(result)
+	after := size(a.estimator.Estimate(result), summaryTokens)
 	if after >= before || a.exceedsBudget(after) {
-		if replay {
+		if budget.replay {
 			return nil, contextLimit("tool requests require reasoning from every prior turn and older tool results cannot be reduced enough")
 		}
 		return nil, contextLimit("cannot reduce the history safely while keeping the current exchange")

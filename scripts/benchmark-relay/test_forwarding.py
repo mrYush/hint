@@ -234,6 +234,14 @@ class ForwardingTest(unittest.TestCase):
                      prompt_tokens_details=dict(cached_tokens=200000),
                      completion_tokens_details=dict(reasoning_tokens=3000))
 
+        self.check_over_budget(usage)
+
+    def test_over_budget_with_only_cache_components_for_input(self):
+        self.check_over_budget(dict(prompt_cache_hit_tokens=200000, prompt_cache_miss_tokens=55000,
+                                    completion_tokens=3341, total_tokens=258341,
+                                    completion_tokens_details=dict(reasoning_tokens=3000)))
+
+    def check_over_budget(self, usage):
         def serve(handler):
             headers(handler)
             handler.wfile.write(FIRST + STOP + b"data: " + json.dumps({"usage": usage}).encode()
@@ -252,12 +260,20 @@ class ForwardingTest(unittest.TestCase):
                          [255000, 3341, 200000, 3000])
         self.assertEqual(json.loads((self.folder / "requests.jsonl").read_text()), record)
         self.assertEqual(self.db.execute("select tokens from usage").fetchall(), [(258341,)])
-        self.assertEqual(summary([record])["total_tokens"], 258341)
+        stats = summary([record])
+        self.assertEqual(stats["total_tokens"], 258341)
+        self.assertEqual(stats["input"], 255000)
 
     def test_usage_detail_shapes(self):
         counts = usage_counts(dict(prompt_cache_hit_tokens=0, completion_tokens_details="bad",
                                    prompt_tokens_details={"cached_tokens": "private"}))
         self.assertEqual(counts, dict(input=None, output=None, cached_input=0, reasoning=None))
+
+        for hits, misses, expected in (("100", "0", 100), (0, 3, 3), (0, 0, 0),
+                                       (None, 3, None), (3, -1, None), (True, 1, None)):
+            usage = dict(prompt_cache_hit_tokens=hits, prompt_cache_miss_tokens=misses)
+            self.assertEqual(usage_counts(usage)["input"], expected)
+            self.assertEqual(usage_counts(dict(usage, prompt_tokens=42))["input"], 42)
 
     def test_usage_snapshot_order(self):
         partial = b'data: {"usage":{"prompt_tokens":12}}\n\n'

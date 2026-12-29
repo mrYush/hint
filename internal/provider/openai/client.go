@@ -210,7 +210,7 @@ func (c *Client) Stream(ctx context.Context, req agentapi.ChatRequest) (<-chan a
 	c.debugf("response %d", resp.StatusCode)
 
 	events := make(chan agentapi.ChatEvent)
-	go c.readStream(ctx, resp, events, names, privateReplay)
+	go c.readStream(ctx, resp, events, names, privateReplay, req.RequireComplete)
 	return events, nil
 }
 

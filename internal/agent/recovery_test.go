@@ -134,3 +134,74 @@ func TestReplayRefusesUnsafeReduction(t *testing.T) {
 		t.Fatal("must not clip the latest batch or send an oversized request")
 	}
 }
+
+func TestOverflowCannotRetryByDroppingOnlyThinking(t *testing.T) {
+	p := &fakeProvider{scripts: []script{{events: []agentapi.ChatEvent{failure(agentapi.ErrContextOverflow)}}}}
+	history := oldResult("current result")[1:4]
+	a := agent.New(p, agent.WithTools(countingTool{}))
+	events := collect(t, a.RunTurn(t.Context(), history))
+	ev := lastEvent(events, agentapi.EventError)
+	if len(p.calls) != 1 || lastEvent(events, agentapi.EventCompaction) != nil ||
+		ev == nil || ev.Err.Kind != agentapi.ErrContextOverflow {
+		t.Fatal("removing optional thinking cannot reduce the provider request")
+	}
+}
+
+func TestSummaryReleasesCorrectionForReplacedHistory(t *testing.T) {
+	l := agent.DefaultLimits()
+	l.MaxContextTokens = 4000
+	history := history4()
+	history[1] = agentapi.UserMessage(strings.Repeat("a?8!", 1000))
+	// The first prompt cost 3,100 tokens despite a much smaller estimate.
+	// The current call and its echoed result are new and unmeasured.
+	value := strings.Repeat("x", 2800)
+	c := &stubCompactor{summary: "keep invoice 712"}
+	p := &fakeProvider{scripts: []script{
+		{events: []agentapi.ChatEvent{toolCallEvent("new", "echo", `{"text":"`+value+`"}`), usageEvent(3100), done(agentapi.FinishToolCalls)}},
+		{events: []agentapi.ChatEvent{done(agentapi.FinishStop)}},
+	}}
+	a := agent.New(p, agent.WithLimits(l), agent.WithTools(echoTool{}), agent.WithCompactor(c))
+	events := collect(t, a.RunTurn(t.Context(), history))
+	ev := lastEvent(events, agentapi.EventCompaction)
+	if len(p.calls) != 2 || c.calls != 1 || ev == nil || ev.Compaction.TokensBefore <= l.MaxContextTokens ||
+		ev.Compaction.TokensAfter > 3200 || lastEvent(events, agentapi.EventTurnEnd).FinishReason != agentapi.FinishStop {
+		t.Fatalf("requests=%d summaries=%d checkpoint=%v", len(p.calls), c.calls, ev)
+	}
+	got := p.calls[1].Messages
+	if len(got) != 5 || got[1].Text() != c.summary || got[4].Text() != value || got[4].ToolCallID != "new" {
+		t.Fatal("lost the summary or the current tool batch")
+	}
+}
+
+func TestReplayOverflowPrioritizesLargeOldResults(t *testing.T) {
+	for _, small := range []string{strings.Repeat("x", 1025), strings.Repeat("running\n", 12)} {
+		history := oldResult(small)[:4]
+		for _, id := range []string{"large", "latest"} {
+			output := "current result"
+			if id == "large" {
+				output = strings.Repeat("y", 30000)
+			}
+			history = append(history, agentapi.Message{Role: agentapi.RoleAssistant,
+				Content:   []agentapi.ContentPart{agentapi.Thinking("trace " + id)},
+				ToolCalls: []agentapi.ToolCall{{ID: id, Name: "count", Arguments: json.RawMessage(`{}`)}}},
+				agentapi.TextResult(id, "count", output).Message())
+		}
+		l := agent.DefaultLimits()
+		l.MaxContextTokens, l.PreserveToolReasoning = 12000, true
+		p := &fakeProvider{scripts: []script{
+			{events: []agentapi.ChatEvent{failure(agentapi.ErrContextOverflow)}},
+			{events: []agentapi.ChatEvent{done(agentapi.FinishStop)}},
+		}}
+		a := agent.New(p, agent.WithLimits(l), agent.WithTools(countingTool{}))
+		events := collect(t, a.RunTurn(t.Context(), history))
+		if len(p.calls) != 2 || countEvents(events, agentapi.EventCompaction) != 1 ||
+			!reflect.DeepEqual(p.calls[0].Messages, history) {
+			t.Fatal("expected a single reactive reduction after the initial underestimate")
+		}
+		got := p.calls[1].Messages
+		if len(got) != len(history) || len(got[5].Text()) > 1024 || !strings.Contains(got[5].Text(), "output truncated") ||
+			!reflect.DeepEqual(got[6:], history[6:]) || strings.Contains(got[3].Text(), "output truncated") {
+			t.Fatal("retry should shorten the large result and preserve the current batch")
+		}
+	}
+}

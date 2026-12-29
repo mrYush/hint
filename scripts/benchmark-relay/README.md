@@ -76,6 +76,7 @@ The [direct DeepSeek model table](https://api-docs.deepseek.com/quick_start/pric
 
 The relay saves available counters before enforcing the reservation, stops admission and charges the full confirmed total once.
 Cached input and reasoning are subsets of the input and output counts.
+When the prompt total is absent, the relay reconstructs it from a complete pair of cache-hit and cache-miss counts using the ledger's rule.
 An unresolved request continues to hold its reservation against the shared budget.
 Keep the existing budget and reservation in place until the gateway's limits and real usage are verified.
 A reservation checks admission and cannot cap an in-flight completion.

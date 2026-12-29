@@ -83,7 +83,7 @@ func TestCompact_ThinkingOnlyShortcut(t *testing.T) {
 	}
 
 	out := make(chan agentapi.Event, 10)
-	result, err := a.compact(context.Background(), messages, 0, false, out)
+	result, err := a.compact(context.Background(), messages, compactionBudget{}, out)
 	close(out)
 	if err != nil {
 		t.Fatalf("compact: %v", err)
@@ -150,7 +150,7 @@ func TestCompact_SummarizesBodyBetweenPrefixAndTail(t *testing.T) {
 	}
 
 	out := make(chan agentapi.Event, 10)
-	result, err := a.compact(context.Background(), messages, 0, false, out)
+	result, err := a.compact(context.Background(), messages, compactionBudget{}, out)
 	close(out)
 	if err != nil {
 		t.Fatalf("compact: %v", err)
@@ -206,7 +206,7 @@ func TestCompact_EmptyBodyIsFatal(t *testing.T) {
 	}
 
 	out := make(chan agentapi.Event, 10)
-	_, err := a.compact(context.Background(), messages, 0, false, out)
+	_, err := a.compact(context.Background(), messages, compactionBudget{}, out)
 	close(out)
 
 	if err == nil {
@@ -240,7 +240,7 @@ func TestCompact_PropagatesCompactorError(t *testing.T) {
 	}
 
 	out := make(chan agentapi.Event, 10)
-	_, err := a.compact(context.Background(), messages, 0, false, out)
+	_, err := a.compact(context.Background(), messages, compactionBudget{}, out)
 	close(out)
 
 	if !errors.Is(err, want) {
@@ -277,7 +277,7 @@ func TestCompact_ReplacesPreviousSummary(t *testing.T) {
 	}
 
 	out := make(chan agentapi.Event, 10)
-	result, err := a.compact(context.Background(), messages, 0, false, out)
+	result, err := a.compact(context.Background(), messages, compactionBudget{}, out)
 	close(out)
 	if err != nil {
 		t.Fatalf("compact: %v", err)
@@ -322,7 +322,7 @@ func TestCompact_OnlySummariesIsFatal(t *testing.T) {
 	}
 
 	out := make(chan agentapi.Event, 10)
-	_, err := a.compact(context.Background(), messages, 0, false, out)
+	_, err := a.compact(context.Background(), messages, compactionBudget{}, out)
 	close(out)
 
 	if err == nil {
@@ -372,7 +372,7 @@ func TestCompactFallsBackToMarkedOutputAfterSummaryOverflow(t *testing.T) {
 				agentapi.UserMessage("verify only"),
 			}
 			out := make(chan agentapi.Event, 1)
-			got, err := a.compact(t.Context(), history, 0, true, out)
+			got, err := a.compact(t.Context(), history, compactionBudget{}, out)
 			if err != nil || c.calls != 1 || c.got[2].Text() != log || len(out) != 1 {
 				t.Fatalf("summary should see the original result first: %v", err)
 			}

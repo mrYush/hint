@@ -1,7 +1,9 @@
 package agent
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/mrYush/hint/internal/tool"
@@ -11,12 +13,17 @@ import (
 // shortenOutputs edits only text in old results. Keep the entire outstanding
 // batch verbatim, including parallel results, and never modify a message
 // already handed to the journal or a provider.
-func (a *Agent) shortenOutputs(messages []agentapi.Message, tokens int64, shorten func(string) string) []agentapi.Message {
+func (a *Agent) shortenOutputs(messages []agentapi.Message, shorten func(string) string, needMore func(int64) bool) []agentapi.Message {
 	end := len(messages)
 	for end > 0 && messages[end-1].Role == agentapi.RoleTool {
 		end--
 	}
-	var result []agentapi.Message
+	type reduction struct {
+		index   int
+		parts   []agentapi.ContentPart
+		savings int64
+	}
+	var cuts []reduction
 	for i, m := range messages[:end] {
 		if m.Role != agentapi.RoleTool {
 			continue
@@ -38,18 +45,26 @@ func (a *Agent) shortenOutputs(messages []agentapi.Message, tokens int64, shorte
 		if parts == nil {
 			continue
 		}
-		if result == nil {
-			result = append([]agentapi.Message(nil), messages...)
-		}
-		result[i].Content = parts
-		// Avoid rescanning a long conversation after each individual cut.
-		tokens -= a.estimator.Estimate(messages[i:i+1]) - a.estimator.Estimate(result[i:i+1])
-		if !a.overflowing(tokens) {
+		reduced := m
+		reduced.Content = parts
+		savings := a.estimator.Estimate(messages[i:i+1]) - a.estimator.Estimate([]agentapi.Message{reduced})
+		cuts = append(cuts, reduction{i, parts, savings})
+	}
+	if len(cuts) == 0 {
+		return messages
+	}
+	// Prefer a substantial cut over several small ones. Preserve the
+	// original order for ties and never reorder the actual messages.
+	slices.SortStableFunc(cuts, func(x, y reduction) int { return cmp.Compare(y.savings, x.savings) })
+	result := append([]agentapi.Message(nil), messages...)
+	tokens := a.estimator.Estimate(messages)
+	for _, cut := range cuts {
+		result[cut.index].Content = cut.parts
+		tokens -= cut.savings
+		// With no configured window, finish the entire chosen stage.
+		if a.limits.MaxContextTokens > 0 && !needMore(tokens) {
 			break
 		}
-	}
-	if result == nil {
-		return messages
 	}
 	return result
 }

@@ -512,9 +512,12 @@ Repeat in a workspace without access to either source and verify that no graph p
 - ✅ Fold repeated lines in older tool results before removing optional thinking and summarizing earlier turns.
   As a last resort, retain the beginning and end of older tool results with a visible omission marker and keep the latest batch intact.
 - ✅ Write the reduced history through the existing session compaction record and restore it on resume.
+  A summary from the OpenAI-compatible adapter requires an explicit text finish, a complete stream and valid frames before it can replace history.
 - ✅ Use reported prompt usage, the cost of replayed output and the current tool catalog to trigger proactive reduction at 80% occupancy.
   Reserve 4,096 tokens for output or one fifth of a small window, whichever is smaller.
+  Apply measured estimation errors only to retained history, excluding the new summary, appended tool batch and catalog.
   Allow one smaller retry after a context refusal before visible output, with no repeat of completed tools.
+  Exclude optional reasoning from the rejected request estimate and target a 20% reduction in visible history, prioritizing larger savings while preserving tool order.
   Stop with an actionable error when safe reduction is exhausted.
 - ✅ Keep every assistant turn, reasoning origin, trace and tool pairing on primary and fallback routes that require [DeepSeek reasoning replay](https://api-docs.deepseek.com/guides/thinking_mode).
   The offline gateway test checks both proactive reduction and HTTP overflow with 12 two-tool rounds, verifies task facts and reopens the checkpoint for another replay.

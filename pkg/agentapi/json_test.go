@@ -188,8 +188,9 @@ func TestChatRequestRoundTrip(t *testing.T) {
 			Name:        "list_dir",
 			InputSchema: json.RawMessage(`{"type":"object"}`),
 		}},
-		Temperature: &temp,
-		MaxTokens:   2048,
+		Temperature:     &temp,
+		MaxTokens:       2048,
+		RequireComplete: true,
 	})
 }
 

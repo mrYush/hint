@@ -97,7 +97,7 @@ func TestCompactThinkingShortcutCountsTools(t *testing.T) {
 		agentapi.UserMessage("current question"),
 	}
 	out := make(chan agentapi.Event, 1)
-	_, err := a.compact(t.Context(), messages, 75, true, out)
+	_, err := a.compact(t.Context(), messages, compactionBudget{toolTokens: 75}, out)
 	close(out)
 	if err != nil {
 		t.Fatalf("compact: %v", err)
@@ -127,7 +127,7 @@ func TestCompactReservesToolCatalogBeforeSplittingTail(t *testing.T) {
 		)
 	}
 	out := make(chan agentapi.Event, 1)
-	result, err := a.compact(t.Context(), messages, 80, true, out)
+	result, err := a.compact(t.Context(), messages, compactionBudget{toolTokens: 80}, out)
 	close(out)
 	if err != nil {
 		t.Fatalf("compact must release an older tool round from the tail after reserving catalog space: %v", err)
@@ -188,5 +188,31 @@ func TestAliasCostsTriggerProactiveCompaction(t *testing.T) {
 	a.limits = Limits{MaxContextTokens: int(got), CompactThreshold: 1}
 	if !a.overflowing(got) || a.overflowing(withoutAliases) {
 		t.Fatalf("alias cost did not cross compaction threshold: got %d, old %d", got, withoutAliases)
+	}
+}
+
+func TestCorrectionTracksOnlyRetainedMeasuredHistory(t *testing.T) {
+	a := &Agent{estimator: charEstimator{}}
+	history := []agentapi.Message{
+		agentapi.UserMessage(strings.Repeat("x", 400)),
+		agentapi.TextResult("id", "echo", strings.Repeat("y", 80)).Message(),
+	}
+	// The catalog grew from 10 to 30. The provider measured 200 history
+	// tokens for the 100 estimated tokens, before the 20-token tool result.
+	size := a.correctedSize(history, compactionBudget{
+		toolTokens: 30,
+		baseline:   usageBaseline{inputTokens: 210, messages: 1, toolTokens: 10},
+	})
+	for _, tc := range []struct {
+		estimate, summary, want int64
+	}{
+		{120, 0, 250},
+		{70, 0, 150},
+		{80, 10, 160},
+		{30, 10, 60},
+	} {
+		if got := size(tc.estimate, tc.summary); got != tc.want {
+			t.Errorf("size(%d, %d)=%d, want %d", tc.estimate, tc.summary, got, tc.want)
+		}
 	}
 }

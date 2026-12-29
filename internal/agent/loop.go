@@ -66,10 +66,9 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 		if a.limits.MaxContextTokens > 0 {
 			input := a.occupancy(messages, toolTokens, lastUsage)
 			if a.overflowing(input) {
-				// Carry measured underestimation through the reduction. A cold
-				// estimate alone could declare the very same request safe.
-				fixed := max(toolTokens, input-a.estimator.Estimate(messages))
-				compacted, err := a.compact(ctx, messages, fixed, len(tools) > 0, out)
+				compacted, err := a.compact(ctx, messages, compactionBudget{
+					toolTokens: toolTokens, baseline: lastUsage, replay: replay,
+				}, out)
 				switch {
 				case err == nil:
 					messages = compacted
@@ -125,7 +124,9 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 				endTurn(out, total, agentapi.FinishError)
 				return
 			}
-			compacted, cerr := a.compact(ctx, messages, toolTokens, len(tools) > 0, out)
+			compacted, cerr := a.compact(ctx, messages, compactionBudget{
+				toolTokens: toolTokens, reactive: true, replay: replay,
+			}, out)
 			if cerr != nil {
 				if agentapi.KindOf(cerr) == agentapi.ErrCanceled {
 					endTurn(out, total, agentapi.FinishCanceled)
