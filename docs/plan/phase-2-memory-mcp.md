@@ -509,9 +509,9 @@ Repeat in a workspace without access to either source and verify that no graph p
 
 [Issue #218](https://github.com/mrYush/hint/issues/218) tracks the compaction and context-recovery work.
 
-- [ ] Layered: microcompact tool outputs → summarize turns → hard truncation
-- [ ] Compaction records preserved in the session file (already a record kind)
-- [ ] Regression tests: long multi-tool sessions stay under the window with no loss of task-critical facts (golden scenarios)
+- [ ] Apply layered compaction by shortening tool outputs first, summarizing older turns next and using hard truncation only as a last resort.
+- [ ] Write compaction checkpoints using the existing session record kind and restore the resulting history on resume.
+- [ ] Add regression scenarios that keep long multi-tool sessions within the window, preserve task-critical facts and verify checkpoint restoration on resume.
 - [ ] Investigate and implement bounded recovery when a request approaches or exceeds a provider's context limit, including proactive compaction and a safe retry where the provider protocol permits it.
   Preserve task-critical facts and tool-call integrity, reserve space for output and use actual provider usage where available.
   Respect reasoning replay requirements for DeepSeek and compatible gateways, and verify any compaction strategy against the selected provider rather than assuming old reasoning can be discarded.
@@ -520,8 +520,11 @@ Repeat in a workspace without access to either source and verify that no graph p
   Verify that recovery does not repeat completed tool side effects or silently discard task-critical facts.
 - [ ] Investigate the 2026-12-28 Terminal Bench `cad-model` Hint `180df0d` attempt 11 against Hub DeepSeek Flash.
   The benchmark relay stopped the queue when the provider reported 258,341 total tokens against a 256,000-token per-request reservation.
-  Determine the provider's input and output accounting and whether Hint's context management could have prevented the overrun before attributing the incident to a Hint defect.
-  Separately review benchmark reservation and accounting behavior so a fully accounted overrun can be handled without silently exceeding the shared budget.
+  The relay recorded the total and stopped before saving the input, output and reasoning counts.
+  Try to recover the original provider usage receipt first.
+  If it is unavailable, record that limitation and run a controlled reproduction that records the provider's available input, output, cached and reasoning counts before the relay enforces its reservation.
+  Compare the breakdown against the provider's documented input and output limits to assess whether Hint's context management could have prevented the overrun.
+  Review the relay's reservation policy separately, preserving confirmed usage and the shared budget.
 
 ### WP2.6 — A2A: `hint` among other agents
 
