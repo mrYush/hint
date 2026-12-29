@@ -657,10 +657,15 @@ When a completed tool call or text response omits reasoning, Hint replays an emp
 An explicit empty `reasoning_content` on a complete response remains valid unless the provider reports nonzero reasoning usage.
 If the stream breaks or contains a malformed frame after reasoning starts, Hint reports an error and leaves the partial assistant message out of history.
 If reasoning is missing and cannot be verified, Hint keeps the visible answer but blocks the next request that requires full replay.
-Hint sends the full conversation, including completed turns, even when its estimated size crosses the compaction threshold.
-If the provider rejects that history for context overflow, the turn ends without a summary or retry.
-Hint also preserves the full conversation when a replay-enabled profile is configured only as the fallback.
-This applies before failover, so a long tool exchange can exhaust the context window even while a local primary is answering.
+With reasoning replay enabled on the primary or fallback, Hint keeps every assistant turn, reasoning trace and tool call.
+At 80% of the configured window, Hint first folds repeated lines in older tool results.
+Replay rules prevent summarizing those turns, so if more space is needed Hint can shorten older results to their beginning and end with an explicit omission marker.
+The latest tool batch stays intact.
+A session checkpoint preserves the reduced conversation on resume.
+Hint reserves up to 4,096 tokens for a reply, capped at one fifth of the window.
+The provider still controls the actual reply length.
+If the provider reports context overflow before any visible output, Hint can retry once with a smaller request without repeating completed tools.
+If the protected history cannot fit or the retry fails, start a new session or use a larger context window.
 Set `thinking: disabled` to turn off reasoning and replay.
 If a resumed journal contains a compaction summary or answers recorded without reasoning, use `disabled` for that profile or start a new session with thinking enabled.
 

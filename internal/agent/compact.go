@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/mrYush/hint/pkg/agentapi"
@@ -18,15 +19,23 @@ const compactSystemPrompt = "Summarize the conversation so far for a colleague "
 // same [agentapi.ChatProvider] the agent already talks to for a plain-text
 // summary, with no tools offered.
 type llmCompactor struct {
-	provider agentapi.ChatProvider
+	agent *Agent
 }
 
 func (c *llmCompactor) Compact(ctx context.Context, messages []agentapi.Message) (string, error) {
 	req := agentapi.ChatRequest{
-		Messages: append([]agentapi.Message{agentapi.SystemMessage(compactSystemPrompt)}, messages...),
+		RequireComplete: true,
+		Messages:        append([]agentapi.Message{agentapi.SystemMessage(compactSystemPrompt)}, messages...),
 	}
 
-	events, err := c.provider.Stream(ctx, req)
+	a := c.agent
+	input := a.estimator.Estimate(req.Messages)
+	if a.exceedsBudget(input) {
+		return "", contextLimit("summary request exceeds the reserved input limit")
+	}
+	fallback := agentapi.FallbackFor(a.provider, req)
+	req.BlockFallback = fallback.Name != "" && a.forFallback(fallback).exceedsBudget(input)
+	events, err := a.provider.Stream(ctx, req)
 	if err != nil {
 		return "", err
 	}
@@ -38,95 +47,213 @@ func (c *llmCompactor) Compact(ctx context.Context, messages []agentapi.Message)
 			text.WriteString(ev.Text)
 		case agentapi.ChatError:
 			return "", ev.Err
-		case agentapi.ChatThinkingDelta, agentapi.ChatToolCall, agentapi.ChatUsage, agentapi.ChatDone:
+		case agentapi.ChatDone:
+			if ev.FinishReason == agentapi.FinishStop {
+				return text.String(), nil
+			}
+			if ev.FinishReason == agentapi.FinishCanceled {
+				return "", context.Canceled
+			}
+			return "", agentapi.NewError(agentapi.ErrContextOverflow, "incomplete compaction summary")
+		case agentapi.ChatThinkingDelta, agentapi.ChatToolCall, agentapi.ChatUsage:
 			// A summary is plain text: reasoning, tool calls and
 			// accounting from the summarizing model are ignored.
 		}
 	}
-	return text.String(), nil
+	return "", agentapi.NewError(agentapi.ErrUnknown, "summary stream ended without a terminal event")
 }
 
-// overflowing reports whether tokens should still be considered "too many"
-// for the configured window.
-//
-// With no window configured (MaxContextTokens <= 0, reactive-only mode: the
-// agent only ever compacts in response to the provider's own
-// ErrContextOverflow) there is no number to measure against, so this always
-// answers true — the drop-thinking shortcut in [Agent.compact] can only be
-// taken when a real window says it is enough; otherwise compaction always
-// falls through to the full prefix/body/tail summarization.
+// forFallback uses the destination window when the profile specifies one.
+func (a *Agent) forFallback(route agentapi.FallbackRoute) *Agent {
+	if route.ContextWindow <= 0 {
+		return a
+	}
+	destination := *a
+	destination.limits.MaxContextTokens = route.ContextWindow
+	return &destination
+}
+
+// inputLimit reserves room for a reply independently of the soft trigger.
+// A zero reserve retains the provider's final say on estimated sizes.
+func (a *Agent) inputLimit() int64 {
+	window := a.limits.MaxContextTokens
+	return int64(window - min(window/5, max(0, a.limits.OutputReserveTokens)))
+}
+
+func (a *Agent) exceedsBudget(tokens int64) bool {
+	return a.limits.MaxContextTokens > 0 && a.limits.OutputReserveTokens > 0 && tokens > a.inputLimit()
+}
+
+// Without a window only provider refusals trigger compaction. In that case
+// there is no target size, so finish the current stage before retrying.
 func (a *Agent) overflowing(tokens int64) bool {
-	if a.limits.MaxContextTokens <= 0 {
-		return true
-	}
-	return float64(tokens) >= a.limits.CompactThreshold*float64(a.limits.MaxContextTokens)
+	return a.limits.MaxContextTokens <= 0 || a.exceedsBudget(tokens) ||
+		float64(tokens) >= a.limits.CompactThreshold*float64(a.limits.MaxContextTokens)
 }
 
-// compact refuses to shorten history when the provider requires full replay.
-// Otherwise it drops optional reasoning and, if needed, summarizes older messages.
-// The compaction event carries the resulting history so the journal can
-// restore the exact messages on resume.
-func (a *Agent) compact(ctx context.Context, messages []agentapi.Message, toolTokens int64, hasTools bool, out chan<- agentapi.Event) ([]agentapi.Message, error) {
-	if hasTools && a.limits.PreserveToolReasoning {
-		return nil, agentapi.NewError(agentapi.ErrContextOverflow,
-			"context overflow: this route requires reasoning from every prior turn for tool requests. Start a new session or use a model with a larger context window")
+func contextLimit(reason string) *agentapi.Error {
+	return agentapi.NewError(agentapi.ErrContextOverflow,
+		"context overflow: %s. Start a new session or use a model with a larger context window", reason)
+}
+
+// compactionBudget describes the request being reduced. Local admission checks
+// can use measured input. Replay also retains measured output on a retry.
+type compactionBudget struct {
+	toolTokens    int64
+	baseline      usageBaseline
+	replay        bool
+	reactive      bool
+	omitReasoning bool
+}
+
+func (b compactionBudget) estimate(e Estimator, messages []agentapi.Message) int64 {
+	if b.omitReasoning {
+		messages = dropThinking(messages)
 	}
-	before := a.estimator.Estimate(messages) + toolTokens
-	stripped, dropped := dropThinking(messages)
-	if dropped > 0 {
-		after := a.estimator.Estimate(stripped) + toolTokens
-		if !a.overflowing(after) {
-			out <- agentapi.Event{Kind: agentapi.EventCompaction, Compaction: &agentapi.Compaction{
-				TokensBefore: int(before),
-				TokensAfter:  int(after),
-				History:      stripped,
-			}}
-			return stripped, nil
+	variable, _, _, fixed := b.baseline.split(messages)
+	return fixed + e.Estimate(variable)
+}
+
+// correctedSize applies the observed underestimate only to the fraction of
+// the measured history still present. The catalog, new tool batch and new
+// summary each have their own estimates and never inherit that correction.
+func (a *Agent) correctedSize(messages []agentapi.Message, budget compactionBudget) func(int64, int64) int64 {
+	base := budget.baseline
+	var measured, extra, appended int64
+	variable, prefix, prior, fixed := base.split(messages)
+	if base.inputTokens > 0 && prefix >= 0 && base.messages > 0 && prefix <= len(variable) {
+		if budget.omitReasoning {
+			variable = dropThinking(variable)
 		}
-		messages = stripped
+		appended = a.estimator.Estimate(variable[prefix:])
+		measured = a.estimator.Estimate(variable) - appended
+		extra = max(0, base.inputTokens-prior-base.toolTokens-measured)
 	}
-
-	window := int64(a.limits.MaxContextTokens)
-	if window > 0 {
-		// Tools survive compaction. Reserve their cost when deciding how
-		// much of the current exchange can remain verbatim in the tail.
-		window = max(1, window-toolTokens)
+	return func(estimate, summary int64) int64 {
+		total := estimate + budget.toolTokens
+		if measured == 0 {
+			// With no estimated prefix weight, its measured cost cannot be prorated.
+			return total + extra
+		}
+		if measured > 0 && extra > 0 {
+			retained := min(measured, max(0, estimate-fixed-appended-summary))
+			total += int64(float64(extra) * (float64(retained) / float64(measured)))
+		}
+		return total
 	}
-	prefix, body, tail := splitForCompaction(messages, a.estimator.Estimate, window)
-	if onlySummaries(body) {
-		// Nothing left to compact: dropping thinking did not save it, and
-		// the whole remaining history is either the leading system prompt,
-		// the tail we refuse to cut a ToolCall/RoleTool pair out of, or a
-		// summary and nothing else. Summarizing a summary cannot shrink
-		// the request, so a retry would only repeat this call forever.
-		return nil, agentapi.NewError(agentapi.ErrContextOverflow, "context overflow: nothing left to compact")
+}
+
+// compact publishes one checkpoint only after the chosen history shrinks.
+func (a *Agent) compact(ctx context.Context, messages []agentapi.Message, budget compactionBudget, out chan<- agentapi.Event) ([]agentapi.Message, error) {
+	if budget.reactive && !budget.replay {
+		// Optional thinking was absent on the wire. Removing it cannot
+		// justify spending the only retry on the same provider request.
+		messages = dropThinking(messages)
 	}
-
-	summary, err := a.compactor.Compact(ctx, body)
-	if err != nil {
-		return nil, err
+	size := a.correctedSize(messages, budget)
+	estimate := func(history []agentapi.Message) int64 { return budget.estimate(a.estimator, history) }
+	original := estimate(messages)
+	before := size(original, 0)
+	checkpoint := &agentapi.Compaction{TokensBefore: int(before)}
+	var summaryTokens int64
+	needMore := func(estimate int64) bool {
+		// A refusal invalidates the soft threshold as a stopping rule.
+		// Aim to free one fifth of the rejected history, exhausting safe
+		// reductions if less is available.
+		if budget.reactive && original-estimate < max(1, original/5) {
+			return true
+		}
+		after := size(estimate, summaryTokens)
+		return after >= before || (a.limits.MaxContextTokens > 0 && a.overflowing(after))
 	}
-
-	result := make([]agentapi.Message, 0, len(prefix)+1+len(tail))
-	result = append(result, prefix...)
-	result = append(result, agentapi.SummaryMessage(summary))
-	result = append(result, tail...)
-
-	out <- agentapi.Event{Kind: agentapi.EventCompaction, Compaction: &agentapi.Compaction{
-		MessagesReplaced: len(body),
-		TokensBefore:     int(before),
-		TokensAfter:      int(a.estimator.Estimate(result) + toolTokens),
-		Summary:          summary,
-		History:          result,
-	}}
+	var beforeSummary []agentapi.Message
+	result := a.shortenOutputs(estimate, messages, foldRepeatedLines, needMore)
+	if !budget.replay && needMore(estimate(result)) {
+		if !budget.reactive {
+			result = dropThinking(result)
+		}
+		if needMore(estimate(result)) {
+			candidate, err := a.summarize(ctx, result, budget.toolTokens)
+			if err != nil {
+				return nil, err
+			}
+			if candidate != nil {
+				beforeSummary = result
+				result = candidate.History
+				checkpoint.Summary = candidate.Summary
+				checkpoint.MessagesReplaced = candidate.MessagesReplaced
+				summaryTokens = estimate([]agentapi.Message{agentapi.SummaryMessage(candidate.Summary)})
+			}
+		}
+	}
+	if needMore(estimate(result)) {
+		result = a.shortenOutputs(estimate, result, clipOutput, needMore)
+	}
+	after := size(estimate(result), summaryTokens)
+	if beforeSummary != nil && (a.exceedsBudget(after) || after >= before || (budget.reactive && needMore(estimate(result)))) {
+		// A verbose summary may have consumed the only tool results eligible for clipping.
+		// Compare both candidates before publishing either checkpoint.
+		summaryTokens = 0
+		clipped := a.shortenOutputs(estimate, beforeSummary, clipOutput, needMore)
+		clippedSize := size(estimate(clipped), 0)
+		if clippedSize < after {
+			result, after = clipped, clippedSize
+			checkpoint.Summary, checkpoint.MessagesReplaced = "", 0
+		}
+	}
+	if after >= before || a.exceedsBudget(after) {
+		if budget.replay {
+			return nil, contextLimit("tool requests require reasoning from every prior turn and older tool results cannot be reduced enough")
+		}
+		return nil, contextLimit("cannot reduce the history safely while keeping the current exchange")
+	}
+	// Recorders replace live history as soon as they see the checkpoint.
+	if err := (agentapi.ChatRequest{Messages: result}).Validate(); err != nil {
+		return nil, agentapi.WrapError(agentapi.ErrContextOverflow, err, "cannot save invalid reduced history, start a new session")
+	}
+	checkpoint.History = result
+	checkpoint.TokensAfter = int(after)
+	out <- agentapi.Event{Kind: agentapi.EventCompaction, Compaction: checkpoint}
 	return result, nil
 }
 
-// onlySummaries reports whether messages holds nothing but compaction
-// summaries, or nothing at all. Summarizing them again cannot shrink the
-// request — the new summary stands in for the old one, so the provider
-// would see the same history a second time. [Agent.compact] therefore
-// treats this as the fatal "nothing left" case instead of another retry.
+// summarize returns nil when a summary is unsafe, too large or unavailable
+// because the provider itself ran out of context. Other failures propagate.
+func (a *Agent) summarize(ctx context.Context, messages []agentapi.Message, fixed int64) (*agentapi.Compaction, error) {
+	window := a.inputLimit()
+	if window > 0 {
+		window = max(1, window-fixed)
+	}
+	prefix, body, tail := splitForCompaction(messages, a.estimator.Estimate, window)
+	if onlySummaries(body) {
+		return nil, nil
+	}
+	// The summary request has its own prompt and no tool catalog.
+	prompt := []agentapi.Message{agentapi.SystemMessage(compactSystemPrompt)}
+	if a.exceedsBudget(a.estimator.Estimate(body) + a.estimator.Estimate(prompt)) {
+		return nil, nil
+	}
+	text, err := a.compactor.Compact(ctx, body)
+	if err != nil {
+		if agentapi.KindOf(err) == agentapi.ErrContextOverflow {
+			return nil, nil
+		}
+		return nil, agentapi.WrapError(agentapi.KindOf(err), err, "cannot summarize history for context recovery")
+	}
+	if strings.TrimSpace(text) == "" {
+		return nil, nil
+	}
+	result := make([]agentapi.Message, 0, len(prefix)+1+len(tail))
+	result = append(result, prefix...)
+	result = append(result, agentapi.SummaryMessage(text))
+	result = append(result, tail...)
+	if a.estimator.Estimate(result) >= a.estimator.Estimate(messages) {
+		return nil, nil
+	}
+	return &agentapi.Compaction{MessagesReplaced: len(body), Summary: text, History: result}, nil
+}
+
+// onlySummaries prevents re-summarizing a summary without new evidence.
 func onlySummaries(messages []agentapi.Message) bool {
 	for _, m := range messages {
 		if !m.Summary {
@@ -136,24 +263,27 @@ func onlySummaries(messages []agentapi.Message) bool {
 	return true
 }
 
-// dropThinking returns a copy of messages with every PartThinking content
-// part removed, and how many parts were dropped. It never mutates its
-// argument: messages is also the caller's in-flight turn history.
-func dropThinking(messages []agentapi.Message) (out []agentapi.Message, dropped int) {
-	out = make([]agentapi.Message, len(messages))
+// dropThinking shares unmodified history and copies messages whose reasoning is removed.
+func dropThinking(messages []agentapi.Message) []agentapi.Message {
+	out := messages
+	copied := false
+	isThinking := func(p agentapi.ContentPart) bool { return p.Kind == agentapi.PartThinking }
 	for i, m := range messages {
-		var content []agentapi.ContentPart
-		for _, p := range m.Content {
-			if p.Kind == agentapi.PartThinking {
-				dropped++
-				continue
-			}
-			content = append(content, p)
+		if !slices.ContainsFunc(m.Content, isThinking) {
+			continue
+		}
+		if !copied {
+			out = slices.Clone(messages)
+			copied = true
+		}
+		content := slices.DeleteFunc(slices.Clone(m.Content), isThinking)
+		if m.Role == agentapi.RoleAssistant && len(content) == 0 && len(m.ToolCalls) == 0 {
+			content = []agentapi.ContentPart{agentapi.Text("")}
 		}
 		m.Content = content
 		out[i] = m
 	}
-	return out, dropped
+	return out
 }
 
 // splitForCompaction partitions messages into three regions:

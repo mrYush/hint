@@ -76,8 +76,13 @@ const (
 // does not recognise a Kind must skip the event rather than fail — new kinds
 // are additive.
 type ChatEvent struct {
+	// Provider on ChatDone identifies the responding profile for token accounting.
+	Provider string `json:"provider,omitempty"`
 	// ReasoningOrigin binds private thinking to its source for replay. It is set on ChatDone.
 	ReasoningOrigin string `json:"reasoning_origin,omitempty"`
+	// ReplayReasoning on ChatDone means the responding provider includes
+	// reasoning in subsequent tool requests on this route.
+	ReplayReasoning bool `json:"replay_reasoning,omitempty"`
 
 	// Kind selects the payload. Always set.
 	Kind ChatEventKind `json:"kind"`
@@ -300,7 +305,7 @@ func (r *PermissionRequest) Validate() error {
 	return nil
 }
 
-// Compaction reports that older turns were summarised to fit the context
+// Compaction reports that history was shortened to fit the context
 // window. It exists so a client can show the user why earlier messages
 // stopped influencing the conversation.
 type Compaction struct {
@@ -310,7 +315,7 @@ type Compaction struct {
 	// the compaction.
 	TokensBefore int `json:"tokens_before,omitempty"`
 	TokensAfter  int `json:"tokens_after,omitempty"`
-	// Summary is the text that replaced them.
+	// Summary is empty when only tool output or optional reasoning changed.
 	Summary string `json:"summary,omitempty"`
 	// History is the conversation as it stands after the compaction — the
 	// messages the next provider request will carry, leading system

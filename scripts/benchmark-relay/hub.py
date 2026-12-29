@@ -21,6 +21,33 @@ def reserve(ledger, trial):
             (trial, ledger.R.now())).lastrowid
 
 
+def usage_counts(usage):
+    """Keep scalar counters only. Cache hits and reasoning are subsets."""
+    def count(value):
+        if type(value) is int and value >= 0:
+            return value
+        if isinstance(value, str) and value.isascii() and value.isdigit() and len(value) <= 20:
+            return int(value)
+        return None
+
+    def detail(key, field):
+        obj = usage.get(key)
+        return count(obj.get(field)) if isinstance(obj, dict) else None
+
+    prompt = count(usage.get("prompt_tokens", usage.get("input_tokens")))
+    hits = count(usage.get("prompt_cache_hit_tokens"))
+    misses = count(usage.get("prompt_cache_miss_tokens"))
+    # Match the ledger's usage_total fallback. Both parts are required,
+    # and a reported prompt total already includes any cache hits.
+    if prompt is None and hits is not None and misses is not None:
+        prompt = hits + misses
+    cached = detail("prompt_tokens_details", "cached_tokens")
+    return dict(input=prompt,
+                output=count(usage.get("completion_tokens", usage.get("output_tokens"))),
+                cached_input=hits if cached is None else cached,
+                reasoning=detail("completion_tokens_details", "reasoning_tokens"))
+
+
 class HubSession:
     """Keep replay hashes in memory and persist only counters and safe metadata."""
 
@@ -62,7 +89,7 @@ class HubSession:
             except (TypeError, ValueError, KeyError):
                 # A later snapshot may settle this attempt. Until then keep
                 # the original reservation even if an earlier total was valid.
-                for field in ("total", "input", "output", "reasoning"):
+                for field in ("total", "input", "output", "cached_input", "reasoning"):
                     record.pop(field, None)
                 return False
             if total < high_water:
@@ -70,13 +97,10 @@ class HubSession:
                 ledger.stop.set()
                 raise StreamFailure("invalid_usage")
             high_water = total
-            record["total"] = total
+            record.update(total=total, **usage_counts(usage))
             if total > ledger.CONTEXT:
                 ledger.stop.set()
                 raise StreamFailure("over_budget")
-            record.update(input=usage.get("prompt_tokens"),
-                          output=usage.get("completion_tokens"),
-                          reasoning=(usage.get("completion_tokens_details") or {}).get("reasoning_tokens"))
             return True
 
         try:

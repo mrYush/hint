@@ -119,6 +119,29 @@ func (r *Router) StreamWithFallback(ctx context.Context, req agentapi.ChatReques
 	return out, nil
 }
 
+// FallbackFor describes the fallback that would handle this request.
+func (r *Router) FallbackFor(req agentapi.ChatRequest) agentapi.FallbackRoute {
+	if r.fallback == nil {
+		return agentapi.FallbackRoute{}
+	}
+	route := agentapi.FallbackRoute{
+		Name: r.fallback.Name(), OmitsReasoning: agentapi.OmitsReasoning(r.fallback, req),
+		Resumed: r.resumeFallback(req),
+	}
+	if p, ok := r.fallback.(interface{ ContextWindow() int }); ok {
+		route.ContextWindow = p.ContextWindow()
+	}
+	return route
+}
+
+// OmitsReasoning follows the same initial route as Stream, including a resumed fallback.
+func (r *Router) OmitsReasoning(req agentapi.ChatRequest) bool {
+	if r.resumeFallback(req) {
+		return agentapi.OmitsReasoning(r.fallback, req)
+	}
+	return agentapi.OmitsReasoning(r.primary, req)
+}
+
 // resumeFallback follows the latest assistant's route only while both the
 // selected profile and the configured fallback still match the conversation.
 func (r *Router) resumeFallback(req agentapi.ChatRequest) bool {
@@ -149,6 +172,11 @@ func (r *Router) run(ctx context.Context, req agentapi.ChatRequest, out chan<- a
 		}
 		_, _ = fmt.Fprintf(r.noticeWriter(), "hint: provider %q failed (%s), falling back to %q\n",
 			r.primary.Name(), err.Kind, r.fallback.Name())
+	}
+	if req.BlockFallback {
+		err := agentapi.NewError(agentapi.ErrContextOverflow, "fallback request exceeds the reserved input limit").WithProvider(r.fallback.Name())
+		r.deliver(ctx, out, agentapi.ChatEvent{Kind: agentapi.ChatError, Err: err})
+		return
 	}
 	if onFallback != nil {
 		onFallback()
@@ -230,6 +258,7 @@ func (r *Router) attempt(ctx context.Context, p agentapi.ChatProvider, req agent
 		case agentapi.ChatUsage:
 			usage = &ev
 		case agentapi.ChatDone:
+			ev.Provider = p.Name()
 			if usage != nil {
 				r.deliver(ctx, out, *usage)
 			}

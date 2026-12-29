@@ -39,11 +39,11 @@ const (
 // The wire protocol itself lives in decoder, which is deliberately sans-IO
 // (fed line by line, no HTTP anywhere), so the dialect quirks are testable
 // from string literals.
-func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<- agentapi.ChatEvent, names map[string]string, privateReplay bool) {
+func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<- agentapi.ChatEvent, names map[string]string, privateReplay, requireComplete bool) {
 	defer close(out)
 	defer func() { _ = resp.Body.Close() }()
 
-	dec := &decoder{log: c.debugf, preserveReasoning: c.profile.DeepSeekThinking() == config.ThinkingEnabled}
+	dec := &decoder{log: c.debugf, requireComplete: requireComplete, preserveReasoning: c.profile.DeepSeekThinking() == config.ThinkingEnabled}
 	delivered := false
 
 	// emit forwards one event unless the consumer cancelled. The contract
@@ -160,6 +160,7 @@ func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<-
 		if ev.Terminal() {
 			if ev.Kind == agentapi.ChatDone && (dec.emittedReasoning || dec.preserveReasoning) {
 				ev.ReasoningOrigin = reasoningOrigin(c.profile)
+				ev.ReplayReasoning = dec.preserveReasoning
 			}
 			terminal(ev)
 			return
@@ -239,6 +240,9 @@ type decoder struct {
 	// data collects the data: lines of the SSE record being read; the SSE
 	// grammar joins them with newlines at the blank-line record boundary.
 	data []string
+
+	// A checkpoint must never rely on a finish inferred from EOF.
+	requireComplete bool
 
 	// Direct DeepSeek history must be safe to replay on a later tool turn.
 	// Empty traces are deferred until the response is complete.
@@ -378,6 +382,12 @@ func (d *decoder) finalizeAfter(delivered bool) ([]agentapi.ChatEvent, *agentapi
 		// A half-built call must never escape: the contract promises every
 		// ChatToolCall is complete and JSON-valid.
 		return nil, agentapi.WrapError(agentapi.ErrUnknown, err, "malformed tool call in stream")
+	}
+
+	// An explicit output limit lets the compactor discard the partial
+	// summary and try local truncation. All framing checks still apply.
+	if d.requireComplete && (!d.done || (!d.textStop && d.finish != agentapi.FinishLength) || d.malformed || d.failure != nil || len(calls) != 0) {
+		return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "incomplete text stream, cannot confirm a complete response")
 	}
 
 	finish := d.finish

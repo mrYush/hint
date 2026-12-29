@@ -321,10 +321,11 @@ This companion package supplies external evaluation evidence for WP2R.2 and keep
 - ✅ Add offline Python CI for option validation, partial log recovery, result accounting, static typing and API documentation.
 - ✅ Unblock direct DeepSeek in a separate provider change with explicit reasoning controls and reasoning history on tool turns.
   The provider change is `fix/deepseek-reasoning-history`.
-  For direct DeepSeek with thinking and tools, the loop sends the full history including all completed turns, even past the estimated compaction threshold.
+  For direct DeepSeek with thinking and tools, the loop preserves every assistant turn and reasoning trace, including completed turns.
   Compaction uses this policy when either the selected profile or its fallback requires replay, since routing happens after compaction.
   If a previous provider produced no trace, a direct DeepSeek thinking request still fails local validation.
-  If the full request exceeds the provider window, the run ends with `ErrContextOverflow`, including with `--max-turns 0`.
+  Under [WP2.5](phase-2-memory-mcp.md#wp25--compaction-v2), older tool outputs may be shortened while retaining all calls and their results.
+  A provider refusal before visible output permits one smaller retry, even with `--max-turns 0`.
   On 2026-11-19 a `go run` of this change called `deepseek-flash` at `https://api.deepseek.com`.
   The conversation made two `read_file` calls and then answered.
   Each later request sent `thinking.type` `enabled` and `reasoning_content` for every previous assistant message.

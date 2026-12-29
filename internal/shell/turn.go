@@ -139,7 +139,11 @@ func RunTurn(ctx context.Context, cl *rpc.Client, sessionID, text string, sink S
 		case agentapi.EventToolEnd:
 			sink.ToolEnd(*ev.Result)
 		case agentapi.EventCompaction:
-			sink.Notice(fmt.Sprintf("compacted %d messages into a summary", ev.Compaction.MessagesReplaced))
+			if ev.Compaction.Summary == "" {
+				sink.Notice(fmt.Sprintf("reduced context from ~%d to ~%d tokens", ev.Compaction.TokensBefore, ev.Compaction.TokensAfter))
+			} else {
+				sink.Notice(fmt.Sprintf("compacted %d messages into a summary", ev.Compaction.MessagesReplaced))
+			}
 		case agentapi.EventUsage:
 			res.Usage = *ev.Usage
 		case agentapi.EventError:

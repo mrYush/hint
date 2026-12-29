@@ -28,8 +28,36 @@ type ChatProvider interface {
 	Stream(ctx context.Context, req ChatRequest) (<-chan ChatEvent, error)
 }
 
+// OmitsReasoning reports whether the provider confirms that the initial route
+// for req excludes assistant reasoning from the prompt.
+func OmitsReasoning(p ChatProvider, req ChatRequest) bool {
+	route, ok := p.(interface{ OmitsReasoning(ChatRequest) bool })
+	return ok && route.OmitsReasoning(req)
+}
+
+// FallbackRoute describes the destination a router can use for one request.
+// A zero context window inherits the caller's configured window.
+type FallbackRoute struct {
+	Name           string
+	ContextWindow  int
+	OmitsReasoning bool
+	Resumed        bool
+}
+
+// FallbackFor returns the router's fallback policy, or a zero value for a single provider.
+func FallbackFor(p ChatProvider, req ChatRequest) FallbackRoute {
+	if r, ok := p.(interface {
+		FallbackFor(ChatRequest) FallbackRoute
+	}); ok {
+		return r.FallbackFor(req)
+	}
+	return FallbackRoute{}
+}
+
 // ChatRequest is one call to a [ChatProvider].
 type ChatRequest struct {
+	// BlockFallback prevents dispatch when the fallback's input budget is exhausted.
+	BlockFallback bool `json:"-"`
 	// Model is the provider-specific model identifier. Empty means the
 	// profile's configured default.
 	Model string `json:"model,omitempty"`
@@ -43,6 +71,11 @@ type ChatRequest struct {
 	Temperature *float64 `json:"temperature,omitempty"`
 	// MaxTokens caps the response length. Zero means the provider default.
 	MaxTokens int `json:"max_tokens,omitempty"`
+	// RequireComplete requires a confirmed text ending before replacing
+	// durable history. A confirmed output limit is reported as FinishLength
+	// so the caller can discard the partial text and recover locally.
+	// This is a local validation policy and stays off the provider wire.
+	RequireComplete bool `json:"require_complete,omitempty"`
 }
 
 // Validate reports whether the request is well-formed enough to send.

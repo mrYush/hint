@@ -54,6 +54,33 @@ An incomplete snapshot keeps the reservation open until a later valid snapshot s
 Unresolved attempts keep their reservation and prevent publication of a complete token total.
 Transport failures make the trial technical while the original verifier reward and exception remain available separately.
 
+## Context reservation control
+
+[Issue #218](https://github.com/mrYush/hint/issues/218) covers Terminal Bench `cad-model` attempt 11 with Hint `180df0d` on 2026-12-28.
+The shared ledger entry 5939 and the trial request log both show HTTP 200, a tool-call finish, no provider error and a relay stop at 258,341 total tokens.
+The reservation was 256,000 tokens, leaving a 2,341-token overrun.
+Neither record nor the remaining trial artifacts contain the original component counts.
+The previous successful request used 253,242 input tokens and 1,420 output tokens, including 1,366 reasoning tokens.
+The largest observed completion across the 126 earlier successful requests was 4,422 tokens.
+That earlier input alone would cross Hint's new 251,904-token input ceiling for this window, so the new policy would intervene earlier.
+The available evidence cannot establish whether the next request could have been reduced enough or whether the provider was near its own limit.
+
+Run the offline HTTP control from the repository root with `python3 -m unittest discover -s scripts/benchmark-relay -p test_forwarding.py -k over_budget`.
+The synthetic receipt combines 255,000 input tokens (200,000 cached) and 3,341 output tokens (3,000 reasoning).
+It reproduces the observed total without estimating the missing counts.
+On 2026-12-29 the [Hub model catalog](https://hub.api-bar.online/models/v1/models) returned `max_model_len=262144` for `deepseek-v4.1-flash` with no separate input or output cap.
+The synthetic prompt leaves 7,144 tokens within that length and the synthetic completion fits with 3,803 tokens to spare.
+The successful 4,422-token completion provides an observed lower bound on supported output.
+The catalog describes the deployment at inspection time and cannot prove which limits applied to the original request.
+The [direct DeepSeek model table](https://api-docs.deepseek.com/quick_start/pricing/) lists a 1M context and a 384K maximum output for Flash, but those limits apply to a different endpoint.
+
+The relay saves available counters before enforcing the reservation, stops admission and charges the full confirmed total once.
+Cached input and reasoning are subsets of the input and output counts.
+When the prompt total is absent, the relay reconstructs it from a complete pair of cache-hit and cache-miss counts using the ledger's rule.
+An unresolved request continues to hold its reservation against the shared budget.
+Keep the existing budget and reservation in place until the gateway's limits and real usage are verified.
+A reservation checks admission and cannot cap an in-flight completion.
+
 ## Replay diagnostics
 
 For [#202](https://github.com/mrYush/hint/issues/202), run the offline tests above with replay enabled and disabled.
