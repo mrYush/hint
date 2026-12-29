@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 from fixture import DONE, FIRST, STOP, USAGE, headers, provider, start_relay
 from forwarding import Exchange
-from hub import HubSession, outcome, summary
+from hub import HubSession, outcome, summary, usage_counts
 
 
 class ForwardingTest(unittest.TestCase):
@@ -227,6 +227,37 @@ class ForwardingTest(unittest.TestCase):
                     self.assertEqual(summary([record])["receipts"], 0)
                     tokens, = self.db.execute("select tokens from usage where id=?", (record["id"],)).fetchone()
                     self.assertIsNone(tokens)
+
+    def test_over_budget_preserves_breakdown(self):
+        # Synthetic components reproduce the recorded total, not the lost receipt.
+        usage = dict(prompt_tokens=255000, completion_tokens=3341, total_tokens=258341,
+                     prompt_tokens_details=dict(cached_tokens=200000),
+                     completion_tokens_details=dict(reasoning_tokens=3000))
+
+        def serve(handler):
+            headers(handler)
+            handler.wfile.write(FIRST + STOP + b"data: " + json.dumps({"usage": usage}).encode()
+                                + b"\n\n" + DONE)
+
+        client, future = self.begin(serve)
+        with client.getresponse() as response:
+            with contextlib.suppress(http.client.IncompleteRead):
+                response.read()
+        future.result(5)
+        self.assertTrue(self.session.ledger.stop.is_set())
+        record, = self.records()
+        self.assertEqual(record["trace"]["termination"], "over_budget")
+        self.assertEqual(record["status"], "StreamFailure")
+        self.assertEqual([record[k] for k in ("input", "output", "cached_input", "reasoning")],
+                         [255000, 3341, 200000, 3000])
+        self.assertEqual(json.loads((self.folder / "requests.jsonl").read_text()), record)
+        self.assertEqual(self.db.execute("select tokens from usage").fetchall(), [(258341,)])
+        self.assertEqual(summary([record])["total_tokens"], 258341)
+
+    def test_usage_detail_shapes(self):
+        counts = usage_counts(dict(prompt_cache_hit_tokens=0, completion_tokens_details="bad",
+                                   prompt_tokens_details={"cached_tokens": "private"}))
+        self.assertEqual(counts, dict(input=None, output=None, cached_input=0, reasoning=None))
 
     def test_usage_snapshot_order(self):
         partial = b'data: {"usage":{"prompt_tokens":12}}\n\n'

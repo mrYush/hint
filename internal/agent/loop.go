@@ -62,30 +62,37 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 		// retries. A subsequent logical round can refresh a changed schema.
 		tools := a.schemas()
 		toolTokens := a.estimateTools(tools)
-		// Full replay cannot be compacted. The provider decides whether it fits.
-		canCompact := len(tools) == 0 || !a.limits.PreserveToolReasoning
-		if canCompact && a.limits.MaxContextTokens > 0 && a.overflowing(a.occupancy(messages, toolTokens, lastUsage)) {
-			compacted, err := a.compact(ctx, messages, toolTokens, len(tools) > 0, out)
-			if err != nil {
-				// Proactive compaction is a courtesy, not a requirement: if
-				// it fails, report it and try the request as-is — the
-				// provider's own ErrContextOverflow, handled below, is the
-				// fallback that actually protects the turn.
-				out <- agentapi.Event{Kind: agentapi.EventError, Err: agentapi.WrapError(
-					agentapi.ErrUnknown, err, "proactive compaction")}
-			} else {
-				messages = compacted
-				lastUsage = usageBaseline{}
+		replay := len(tools) > 0 && a.limits.PreserveToolReasoning
+		if a.limits.MaxContextTokens > 0 {
+			input := a.occupancy(messages, toolTokens, lastUsage)
+			if a.overflowing(input) {
+				// Carry measured underestimation through the reduction. A cold
+				// estimate alone could declare the very same request safe.
+				fixed := max(toolTokens, input-a.estimator.Estimate(messages))
+				compacted, err := a.compact(ctx, messages, fixed, len(tools) > 0, out)
+				switch {
+				case err == nil:
+					messages = compacted
+				case ctx.Err() != nil || agentapi.KindOf(err) == agentapi.ErrCanceled:
+					endTurn(out, total, agentapi.FinishCanceled)
+					return
+				case a.exceedsBudget(input):
+					out <- agentapi.Event{Kind: agentapi.EventError, Err: toError(err)}
+					endTurn(out, total, agentapi.FinishError)
+					return
+				case !replay:
+					// Below the reserved limit a failed proactive summary
+					// is advisory. Replay can simply have no eligible output.
+					out <- agentapi.Event{Kind: agentapi.EventError, Err: agentapi.WrapError(
+						agentapi.ErrUnknown, err, "proactive compaction")}
+				}
 			}
 		}
 
-		// One outer iteration is one logical round. A retry after
-		// ErrContextOverflow re-sends the same request against the
-		// compacted history; it is not a new round, so it does not spend
-		// the MaxIterations budget — but it is bounded by compaction
-		// itself, which refuses once nothing but summaries is left.
+		// One logical round allows one smaller retry before any visible
+		// output. Only a successful round can reach runTools below.
 		var res streamResult
-		for {
+		for attempt := 0; ; attempt++ {
 			baseline := len(messages)
 			var err error
 			res, err = a.streamOnce(ctx, agentapi.ChatRequest{Messages: messages, Tools: tools}, out)
@@ -98,26 +105,37 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 				out <- agentapi.Event{Kind: agentapi.EventTurnEnd, FinishReason: agentapi.FinishError}
 				return
 			}
+			total = total.Add(res.usage)
 			if !res.overflow {
-				total = total.Add(res.usage)
 				lastUsage = usageBaseline{
 					inputTokens: res.usage.InputTokens,
 					messages:    baseline,
 					toolTokens:  toolTokens,
 				}
+				if replay && res.usage.InputTokens > 0 && res.usage.OutputTokens > 0 {
+					// The entire generated turn is replayed. Count its actual
+					// cost once, then estimate only newly appended tool results.
+					lastUsage.inputTokens = res.usage.Total()
+					lastUsage.messages++
+				}
 				break
+			}
+			if attempt > 0 {
+				out <- agentapi.Event{Kind: agentapi.EventError, Err: contextLimit("the provider rejected the reduced request")}
+				endTurn(out, total, agentapi.FinishError)
+				return
 			}
 			compacted, cerr := a.compact(ctx, messages, toolTokens, len(tools) > 0, out)
 			if cerr != nil {
+				if agentapi.KindOf(cerr) == agentapi.ErrCanceled {
+					endTurn(out, total, agentapi.FinishCanceled)
+					return
+				}
 				out <- agentapi.Event{Kind: agentapi.EventError, Err: toError(cerr)}
-				out <- agentapi.Event{Kind: agentapi.EventTurnEnd, FinishReason: agentapi.FinishError}
+				endTurn(out, total, agentapi.FinishError)
 				return
 			}
 			messages = compacted
-			// The history the last usage figure was measured with is gone:
-			// the next attempt must estimate from scratch, and a stale
-			// baseline would index past the shorter history.
-			lastUsage = usageBaseline{}
 		}
 
 		assistant := res.message

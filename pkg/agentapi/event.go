@@ -300,7 +300,7 @@ func (r *PermissionRequest) Validate() error {
 	return nil
 }
 
-// Compaction reports that older turns were summarised to fit the context
+// Compaction reports that history was shortened to fit the context
 // window. It exists so a client can show the user why earlier messages
 // stopped influencing the conversation.
 type Compaction struct {
@@ -310,7 +310,7 @@ type Compaction struct {
 	// the compaction.
 	TokensBefore int `json:"tokens_before,omitempty"`
 	TokensAfter  int `json:"tokens_after,omitempty"`
-	// Summary is the text that replaced them.
+	// Summary is empty when only tool output or optional reasoning changed.
 	Summary string `json:"summary,omitempty"`
 	// History is the conversation as it stands after the compaction — the
 	// messages the next provider request will carry, leading system

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -714,5 +715,125 @@ func TestProfileSwitchDoesNotRouteNewTurnToOldFallback(t *testing.T) {
 	}
 	if cloudCalls.Load() != 1 || localCalls.Load() != 4 {
 		t.Fatalf("cloud=%d local=%d", cloudCalls.Load(), localCalls.Load())
+	}
+}
+
+func TestReplayCompactionSurvivesResume(t *testing.T) {
+	for _, reactive := range []bool{false, true} {
+		t.Run(map[bool]string{true: "HTTP overflow", false: "proactive"}[reactive], func(t *testing.T) {
+			profile := testProfile("https://gateway.example")
+			profile.DeepSeekReplay = true
+			store := session.NewStore(t.TempDir())
+			journal, err := store.Create(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := session.NewRecorder(journal, 1)
+			history := []agentapi.Message{agentapi.SystemMessage("Protect /data"),
+				agentapi.UserMessage("Verify invoice 712 without changing /data")}
+			const rounds = 12
+			for i := range rounds {
+				m := agentapi.Message{Role: agentapi.RoleAssistant, ReplayProfile: profile.Name,
+					ReasoningOrigin: reasoningOrigin(profile), Content: []agentapi.ContentPart{agentapi.Thinking(fmt.Sprint("trace ", i))}}
+				var results []agentapi.Message
+				for j := range 2 {
+					id := fmt.Sprintf("probe_%d_%d", i, j)
+					m.ToolCalls = append(m.ToolCalls, agentapi.ToolCall{ID: id, Name: "probe", Arguments: json.RawMessage(`{}`)})
+					results = append(results, agentapi.TextResult(id, "probe", "invoice 712 "+strings.Repeat("x", 4096)+" status=paid").Message())
+				}
+				history = append(history, m)
+				history = append(history, results...)
+			}
+			for _, m := range history[1:] {
+				if err := rec.Append(m); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req wireRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+				n := requests.Add(1)
+				if reactive && n == 1 {
+					http.Error(w, `{"error":{"code":"context_length_exceeded","message":"maximum context length"}}`, http.StatusBadRequest)
+					return
+				}
+				if req.Thinking == nil || req.Thinking.Type != "enabled" || len(req.Tools) != 1 || len(req.Messages) != len(history) {
+					t.Error("lost thinking, tools or history")
+					return
+				}
+				for i, m := range req.Messages {
+					orig := history[i]
+					switch orig.Role {
+					case agentapi.RoleAssistant:
+						if m.ReasoningContent == nil || *m.ReasoningContent != orig.Thinking() || len(m.ToolCalls) != 2 ||
+							m.ToolCalls[0].ID != orig.ToolCalls[0].ID || m.ToolCalls[1].ID != orig.ToolCalls[1].ID {
+							t.Errorf("changed assistant replay at %d", i)
+						}
+					case agentapi.RoleTool:
+						if m.ToolCallID != orig.ToolCallID || m.Content == nil || !strings.HasPrefix(*m.Content, "invoice 712") ||
+							!strings.HasSuffix(*m.Content, "status=paid") || (i >= len(history)-2 && *m.Content != orig.Text()) {
+							t.Errorf("lost facts or changed the current tool batch at %d", i)
+						}
+					default:
+						if m.Content == nil || *m.Content != orig.Text() {
+							t.Errorf("changed instructions at %d", i)
+						}
+					}
+				}
+				fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"verified\",\"content\":\"paid\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+			}))
+			defer srv.Close()
+			client := New(profile, WithHTTPClient(srv.Client()))
+			client.url = srv.URL
+			l := agent.DefaultLimits()
+			l.PreserveToolReasoning, l.MaxContextTokens = true, 16000
+			wantRequests := int32(1)
+			if reactive {
+				l.MaxContextTokens = 0
+				wantRequests++
+			}
+			a := agent.New(client, agent.WithTools(probeTool{}), agent.WithLimits(l))
+			var checkpoint *agentapi.Compaction
+			for ev := range a.RunTurn(t.Context(), history) {
+				if ev.Kind == agentapi.EventError {
+					t.Error(ev.Err)
+				}
+				if ev.Kind == agentapi.EventCompaction {
+					checkpoint = ev.Compaction
+				}
+				rec.Observe(ev)
+			}
+			if err := rec.Err(); err != nil {
+				t.Fatal(err)
+			}
+			if err := journal.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if requests.Load() != wantRequests || checkpoint == nil || checkpoint.Summary != "" ||
+				checkpoint.TokensAfter >= checkpoint.TokensBefore || checkpoint.TokensAfter > 12800 {
+				t.Fatalf("unexpected recovery with %d requests", requests.Load())
+			}
+			resumed, err := store.Open(journal.Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			msgs := resumed.Messages()
+			if err := resumed.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if len(msgs) != len(history) || !reflect.DeepEqual(msgs[:len(msgs)-1], checkpoint.History[1:]) ||
+				msgs[len(msgs)-1].Text() != "paid" || !strings.Contains(msgs[2].Text(), "output truncated") {
+				t.Fatal("resumed history differs from the reduced request plus the answer")
+			}
+			if _, err := convertRequest(profile.Model, profile, agentapi.ChatRequest{Messages: msgs,
+				Tools: []agentapi.ToolSchema{agentapi.SchemaOf(probeTool{})}}); err != nil {
+				t.Fatalf("resumed history cannot be replayed: %v", err)
+			}
+		})
 	}
 }

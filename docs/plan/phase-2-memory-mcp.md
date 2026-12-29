@@ -509,22 +509,20 @@ Repeat in a workspace without access to either source and verify that no graph p
 
 [Issue #218](https://github.com/mrYush/hint/issues/218) tracks the compaction and context-recovery work.
 
-- [ ] Apply layered compaction by shortening tool outputs first, summarizing older turns next and using hard truncation only as a last resort.
-- [ ] Write compaction checkpoints using the existing session record kind and restore the resulting history on resume.
-- [ ] Add regression scenarios that keep long multi-tool sessions within the window, preserve task-critical facts and verify checkpoint restoration on resume.
-- [ ] Investigate and implement bounded recovery when a request approaches or exceeds a provider's context limit, including proactive compaction and a safe retry where the provider protocol permits it.
-  Preserve task-critical facts and tool-call integrity, reserve space for output and use actual provider usage where available.
-  Respect reasoning replay requirements for DeepSeek and compatible gateways, and verify any compaction strategy against the selected provider rather than assuming old reasoning can be discarded.
-  Bound recovery attempts and report a clear error if the request cannot be reduced safely.
-- [ ] Add regression tests for long tool sessions, provider overflow responses, accurate and underestimated token counts, compaction failure, reasoning replay and exhaustion of the recovery limit.
-  Verify that recovery does not repeat completed tool side effects or silently discard task-critical facts.
-- [ ] Investigate the 2026-12-28 Terminal Bench `cad-model` Hint `180df0d` attempt 11 against Hub DeepSeek Flash.
-  The benchmark relay stopped the queue when the provider reported 258,341 total tokens against a 256,000-token per-request reservation.
-  The relay recorded the total and stopped before saving the input, output and reasoning counts.
-  Try to recover the original provider usage receipt first.
-  If it is unavailable, record that limitation and run a controlled reproduction that records the provider's available input, output, cached and reasoning counts before the relay enforces its reservation.
-  Compare the breakdown against the provider's documented input and output limits to assess whether Hint's context management could have prevented the overrun.
-  Review the relay's reservation policy separately, preserving confirmed usage and the shared budget.
+- ✅ Fold repeated lines in older tool results before removing optional thinking and summarizing earlier turns.
+  As a last resort, retain the beginning and end of older tool results with a visible omission marker and keep the latest batch intact.
+- ✅ Write the reduced history through the existing session compaction record and restore it on resume.
+- ✅ Use reported prompt usage, the cost of replayed output and the current tool catalog to trigger proactive reduction at 80% occupancy.
+  Reserve 4,096 tokens for output or one fifth of a small window, whichever is smaller.
+  Allow one smaller retry after a context refusal before visible output, with no repeat of completed tools.
+  Stop with an actionable error when safe reduction is exhausted.
+- ✅ Keep every assistant turn, reasoning origin, trace and tool pairing on primary and fallback routes that require [DeepSeek reasoning replay](https://api-docs.deepseek.com/guides/thinking_mode).
+  The offline gateway test checks both proactive reduction and HTTP overflow with 12 two-tool rounds, verifies task facts and reopens the checkpoint for another replay.
+  Agent tests cover measured usage, underestimated costs, failed summaries, unsafe reductions and retry exhaustion.
+- ✅ Investigate the 2026-12-28 `cad-model` attempt and reproduce the relay stop with a synthetic usage receipt.
+  The [accounting review](../../scripts/benchmark-relay/README.md#context-reservation-control) separates the confirmed overrun from the unknown original token breakdown.
+  The Hub catalog advertises 262,144 tokens and omits a separate output cap.
+  A live rerun would be needed to measure the effect on this task, since the original receipt lacks component counts.
 
 ### WP2.6 — A2A: `hint` among other agents
 

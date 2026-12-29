@@ -31,6 +31,9 @@ type streamResult struct {
 // (compact, then retry the same request) is not a failure path.
 func (a *Agent) streamOnce(ctx context.Context, req agentapi.ChatRequest, out chan<- agentapi.Event) (streamResult, error) {
 	events, err := a.provider.Stream(ctx, req)
+	if agentapi.KindOf(err) == agentapi.ErrContextOverflow {
+		return streamResult{overflow: true}, nil
+	}
 	if err != nil {
 		return streamResult{}, err
 	}

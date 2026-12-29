@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/mrYush/hint/pkg/agentapi"
 )
@@ -347,5 +349,44 @@ func TestOccupancy_StaleBaselineFallsBackToEstimate(t *testing.T) {
 	}
 	if got := a.occupancy(messages, 0, usageBaseline{inputTokens: 100, messages: 1}); got != 100 {
 		t.Errorf("occupancy with a baseline at the end = %d, want the reported usage 100", got)
+	}
+}
+
+func TestCompactFallsBackToMarkedOutputAfterSummaryOverflow(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"summary", nil},
+		{"summary overflow", agentapi.NewError(agentapi.ErrContextOverflow, "summary too large")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &stubCompactor{summary: "invoice 712 paid", err: tc.err}
+			a := &Agent{compactor: c, estimator: charEstimator{}}
+			log := "invoice 712 " + strings.Repeat("ø", 4096) + " paid"
+			history := []agentapi.Message{
+				agentapi.UserMessage("check invoice 712"),
+				{Role: agentapi.RoleAssistant, ToolCalls: []agentapi.ToolCall{{ID: "q", Name: "lookup", Arguments: json.RawMessage(`{}`)}}},
+				agentapi.TextResult("q", "lookup", log).Message(),
+				agentapi.AssistantMessage("invoice 712 paid"),
+				agentapi.UserMessage("verify only"),
+			}
+			out := make(chan agentapi.Event, 1)
+			got, err := a.compact(t.Context(), history, 0, true, out)
+			if err != nil || c.calls != 1 || c.got[2].Text() != log || len(out) != 1 {
+				t.Fatalf("summary should see the original result first: %v", err)
+			}
+			if got[len(got)-1].Text() != "verify only" || history[2].Text() != log {
+				t.Fatal("changed the task or the caller's history")
+			}
+			if tc.err == nil {
+				if len(got) != 2 || !got[0].Summary || got[0].Text() != c.summary {
+					t.Fatal("missing summary")
+				}
+			} else if len(got) != len(history) || got[2].ToolCallID != "q" || !strings.Contains(got[2].Text(), "output truncated") ||
+				!strings.HasPrefix(got[2].Text(), "invoice 712 ") || !strings.HasSuffix(got[2].Text(), " paid") || !utf8.ValidString(got[2].Text()) {
+				t.Fatal("missing marked fallback or damaged result")
+			}
+		})
 	}
 }
