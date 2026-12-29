@@ -13,15 +13,17 @@ import (
 // have been.
 func (a *app) tui(ctx context.Context) error {
 	out, err := tui.Run(ctx, tui.Options{
-		Client:        a.client,
-		SessionID:     a.sessionID,
-		Recorded:      a.recorded,
-		Ephemeral:     a.opts.session == sessionOff,
-		History:       a.history,
-		Profile:       a.profile,
-		PickSession:   a.sessionID == "",
-		ServerVersion: a.client.ServerVersion(),
-		Setup:         a.setupForTUI(),
+		Client:         a.client,
+		SessionID:      a.sessionID,
+		Recorded:       a.recorded,
+		Ephemeral:      a.opts.session == sessionOff,
+		History:        a.history,
+		Profile:        a.profile,
+		PermissionMode: a.permissionMode,
+		Autonomy:       a.autonomy,
+		PickSession:    a.sessionID == "",
+		ServerVersion:  a.client.ServerVersion(),
+		Setup:          a.setupForTUI(),
 	})
 	if out.SessionID != "" && out.Recorded {
 		fmt.Fprintf(a.io.err, "hint: session %s is recorded; hint -c continues it\n", out.SessionID)

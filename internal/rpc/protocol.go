@@ -125,6 +125,10 @@ type SessionView struct {
 	// Profile and Model are the provider the session answers with.
 	Profile string `json:"profile,omitempty"`
 	Model   string `json:"model,omitempty"`
+	// PermissionMode is the server-enforced mode, if the server reports it.
+	PermissionMode string `json:"permission_mode,omitempty"`
+	// Autonomy is the server task decision preference when available.
+	Autonomy string `json:"autonomy,omitempty"`
 	// Parent is set for a fork.
 	Parent *Parent `json:"parent,omitempty"`
 }

@@ -1439,3 +1439,11 @@ func TestSetupDoesNotCopyReplayToNewURL(t *testing.T) {
 		t.Fatalf("explicit opt-in not submitted, err=%v", err)
 	}
 }
+
+func TestHeaderShowsServerPermissionMode(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, &fakeEngine{}, Options{PermissionMode: "strict", Autonomy: "delegated"})
+	if got := h.view(); !strings.Contains(got, "permissions strict") || !strings.Contains(got, "decisions delegated") {
+		t.Fatalf("header does not show the server permission mode: %s", got)
+	}
+}

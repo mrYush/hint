@@ -76,6 +76,10 @@ default_provider: vllm
 # Optional; must differ from default_provider. Overridden by HINT_FALLBACK_PROVIDER.
 fallback_provider: local
 
+# Global file only. Choose interactive to clarify material decisions or
+# delegated to let the model choose within the task and existing permissions.
+autonomy: interactive
+
 # How much of the project is put in front of the model at the start.
 instructions:
   budget: 32768 # bytes all HINT.md / AGENTS.md / CLAUDE.md files may take together.

@@ -28,8 +28,8 @@ func New(mode Mode, p Prompter) *Gate {
 func (g *Gate) Mode() Mode { return g.mode }
 
 // Review decides whether call needs the user's confirmation and, when it
-// does, builds the request to show. Read-class calls and calls the mode
-// or an earlier "always" covers come back with ask == false and a
+// does, builds the request to show. Calls the mode or an earlier "always"
+// covers come back with ask == false and a
 // minimal request; the preview — a diff, a command — is only built when
 // the mode says the class asks. The allow-list is consulted after the
 // preview because it needs the command text the preview carries; only
@@ -41,7 +41,7 @@ func (g *Gate) Review(ctx context.Context, call agentapi.ToolCall, t agentapi.To
 		return agentapi.PermissionRequest{CallID: call.ID, Tool: call.Name, Class: t.Class(), Summary: call.Name}, false
 	}
 	req := tool.Describe(ctx, call, t)
-	if g.grants.allows(req) {
+	if g.mode != ModeStrict && g.grants.allows(req) {
 		return req, false
 	}
 	// The label is decided here, where the allow-list rules live, and
@@ -75,7 +75,9 @@ func (g *Gate) Authorize(ctx context.Context, req agentapi.PermissionRequest) (b
 	case Allow:
 		return true, nil
 	case AllowAlways:
-		g.grants.grant(req)
+		if g.mode != ModeStrict {
+			g.grants.grant(req)
+		}
 		return true, nil
 	case Deny:
 		return false, nil
@@ -88,7 +90,7 @@ func (g *Gate) Authorize(ctx context.Context, req agentapi.PermissionRequest) (b
 // the option is not offered — every write, and a command without a
 // scope (see [CommandScope]).
 func (g *Gate) alwaysLabel(req agentapi.PermissionRequest) string {
-	if req.Class != agentapi.ClassExecute {
+	if g.mode == ModeStrict || req.Class != agentapi.ClassExecute {
 		return ""
 	}
 	scope := CommandScope(req.Detail)

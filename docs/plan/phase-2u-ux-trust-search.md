@@ -26,6 +26,17 @@ Issue and archive reconciliation happens before implementation, without silently
 
 **Priority:** P0.
 
+In progress: the branch adds initial `strict`, `read` and `edit` startup profiles and reports the server mode to the TUI.
+The branch also supports a global or per-run task decision preference, independent of permissions.
+Sandbox-backed profiles, persistent permission profile selection, interactive switching, policy rules and separate YOLO variants remain open.
+
+Owner decision: task autonomy is an independent setting for every permission profile, including both proposed YOLO variants.
+It never expands the task scope, changes policy or supplies consent for a tool call.
+The model may make task decisions within the existing boundaries when delegated.
+Delegation of permission policy changes remains a separate, unconfirmed design question.
+
+- [x] Support `interactive` and `delegated` decision guidance with every currently implemented permission mode, expose the effective value through RPC and the TUI and test that tool approval is unchanged.
+
 This develops the permission policy in [#182](https://github.com/mrYush/hint/issues/182); its `docs/permission-policy-backlog` branch belongs to the existing planning issue, not this implementation package.
 Reconcile the archived [#189](https://github.com/mrYush/hint/pull/189) before implementation; do not treat it as merged.
 Trust profiles here are distinct from the user-editable model and connection presets retained in v0.6.0.
@@ -88,7 +99,10 @@ This package extends the existing [#180](https://github.com/mrYush/hint/issues/1
 Review the archived [#187](https://github.com/mrYush/hint/pull/187) before implementation; the separate parallel-session and subagent exploration remains backlog and does not become a v0.5.0 gate here.
 
 - [ ] Accept and visibly queue user messages during a running turn; support removing a queued message and preserve order and state across relevant client/core events.
-- [ ] Let the agent treat a message as a clarification, continue current work, or interrupt/change direction according to user intent; ask the user if the intent is unclear.
+- [ ] Let the agent treat a message as a clarification, continue current work, or interrupt according to user intent.
+  In interactive mode ask when intent is unclear.
+  In delegated mode prefer reversible choices within scope, retain ambiguous requests and leave uncertain irreversible steps pending.
+  Neither mode supplies missing permission approvals.
 - [ ] Specify delivery and safe interruption points, cancellation, no duplicate execution, permission prompts, client disconnects and session reload; avoid interrupting an operation halfway without reporting its state.
 - [ ] Test queued delivery, steering, ambiguous intent, interruption and reconnect without losing or duplicating user input.
 

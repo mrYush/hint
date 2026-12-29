@@ -18,7 +18,7 @@ import (
 )
 
 func newServeCommand(flags *config.Flags, indexMaxBytes *int64, env environment) *cobra.Command {
-	var listen string
+	var listen, trustProfile string
 	var ask, autoEdit, yolo, debug bool
 	cmd := &cobra.Command{
 		Use:   "serve",
@@ -44,11 +44,19 @@ this process's stdin. Another terminal joins with hint --connect.`,
 			if err != nil {
 				return err
 			}
+			mode := runMode(ask, autoEdit, yolo)
+			if trustProfile != "" {
+				var err error
+				mode, err = permission.ParseMode(trustProfile)
+				if err != nil {
+					return fmt.Errorf("%w: --trust-profile: %w", errFlagUsage, err)
+				}
+			}
 			opts := options{
 				env:           env,
 				indexMaxBytes: *indexMaxBytes,
 				flags:         *flags,
-				mode:          runMode(ask, autoEdit, yolo),
+				mode:          mode,
 				debug:         debug,
 				maxTurns:      turns,
 			}
@@ -62,7 +70,8 @@ this process's stdin. Another terminal joins with hint --connect.`,
 	cmd.Flags().BoolVar(&autoEdit, "auto-edit", false, "Apply file edits without asking; still confirm shell commands")
 	cmd.Flags().BoolVar(&yolo, "yolo", false, "Run every edit and command without asking (dangerous)")
 	cmd.Flags().BoolVar(&debug, "debug", false, "Write the run's requests, responses and tool calls (keys masked) to a log file")
-	cmd.MarkFlagsMutuallyExclusive("ask", "auto-edit", "yolo")
+	cmd.Flags().StringVar(&trustProfile, "trust-profile", "", "Permission profile: strict, read or edit")
+	cmd.MarkFlagsMutuallyExclusive("ask", "auto-edit", "yolo", "trust-profile")
 	return cmd
 }
 

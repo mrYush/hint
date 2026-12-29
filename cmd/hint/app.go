@@ -95,7 +95,9 @@ type app struct {
 	// history is the conversation so far, for a shell that redraws it.
 	history []agentapi.Message
 	// profile is what the session answers with, for the TUI's header.
-	profile rpc.ProfileRef
+	profile        rpc.ProfileRef
+	permissionMode string
+	autonomy       string
 	// prompter answers permission events on the terminal. It is the only
 	// permission UI: the core never asks on its own stdin.
 	prompter permission.Prompter
@@ -199,6 +201,8 @@ func newApp(ctx context.Context, cl *rpc.Client, opts options, sio stdio) (*app,
 		}
 		a.sessionID, a.recorded, a.history = view.ID, recorded, view.Messages
 		a.profile = rpc.ProfileRef{Profile: view.Profile, Model: view.Model}
+		a.permissionMode = view.PermissionMode
+		a.autonomy = view.Autonomy
 	}
 	warnMode(sio.err, opts.mode, sio.tty)
 	return a, nil
@@ -325,7 +329,10 @@ func warnMode(w io.Writer, mode permission.Mode, tty bool) {
 
 // needsAnswer names what mode would have to ask about.
 func needsAnswer(mode permission.Mode) string {
-	if mode == permission.ModeAutoEdit {
+	if mode == permission.ModeStrict {
+		return "all tool calls"
+	}
+	if mode == permission.ModeAutoEdit || mode == permission.ModeEdit {
 		return "shell commands"
 	}
 	return "file edits and shell commands"

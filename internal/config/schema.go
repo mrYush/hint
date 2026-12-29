@@ -85,6 +85,8 @@ var keys = []Key{
 		Help: "the profile a run uses; optional with a single profile"},
 	{Path: "fallback_provider", Type: TypeString, Env: "HINT_FALLBACK_PROVIDER",
 		Help: "the profile tried when the default one is unreachable"},
+	{Path: "autonomy", Type: TypeEnum, Enum: []string{AutonomyInteractive, AutonomyDelegated}, Default: AutonomyInteractive, Flag: "--autonomy",
+		Help: "task decisions, global config only. Delegation never grants tool permissions"},
 	{Path: "instructions.budget", Type: TypeInt, Min: 1, Default: strconv.Itoa(DefaultInstructionBudget), Env: "HINT_INSTRUCTION_BUDGET", Flag: "--instruction-budget",
 		Help: "bytes all HINT.md / AGENTS.md / CLAUDE.md files may take together"},
 	{Path: "instructions.summarize", Type: TypeBool, Default: "false", Env: "HINT_INSTRUCTIONS_SUMMARIZE", Flag: "--summarize-instructions",

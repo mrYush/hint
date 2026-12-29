@@ -208,6 +208,9 @@ What it may do without asking is a per-run choice:
 hint -p "add a --version flag"            # --ask (default): every edit shows a
                                           # diff, every command is shown, and
                                           # you answer y / n / a(lways)
+hint --trust-profile strict                 # confirm every tool call, including reads
+hint --trust-profile read                    # reads pass; edits and commands ask
+hint --trust-profile edit                    # reads and edits pass; commands ask
 hint --auto-edit -p "fix the failing test"   # edits apply silently, commands still ask
 hint --yolo -p "..."                         # nothing asks; prints a loud warning
 hint --yolo --max-turns 0 -p "..."           # the same, with no cap on tool-calling rounds
@@ -224,9 +227,42 @@ rest of the run: `go test` covers `go test ./...` but not `go build`, and
 it is offered only for programs with subcommands (`go`, `git`, `npm`,
 `cargo`, `docker`, …); anything else, and every edit, is confirmed each
 time. File tools never leave the working directory in any mode; `bash` is
-not confined, which is why `--auto-edit` keeps asking for it. Without a
+not confined, which is why `--auto-edit` and `--trust-profile edit` keep asking for it.
+The profiles are selected at process startup; when connecting to an existing `hint serve`, set the profile on the server rather than on the client.
+A server that reports its permission mode shows it in the TUI header.
+`strict` confirms each tool call and does not remember an “always” grant.
+`read` matches the existing `--ask` permission behavior and `edit` matches `--auto-edit`.
+These modes do not add sandboxing or protect secret files from an approved shell command.
+The read and edit profiles allow read-class tools under their existing access rules; they do not add new secret-file exclusions.
+The existing `--ask`, `--auto-edit` and `--yolo` flags remain unchanged.
+
+Without a
 terminal on stdin (a script, `< /dev/null`) anything that needs an answer
 is denied.
+
+### Task decisions
+
+Choose how hint handles ambiguous task decisions independently of any permission profile.
+The default `interactive` asks the model to clarify choices that depend on your intent.
+With `delegated`, the model is instructed to make reasonable choices within the task, prefer reversible steps and report important assumptions.
+When an irreversible step is unclear it should leave that step pending and continue independent work.
+
+```bash
+hint --trust-profile strict --autonomy delegated
+hint --trust-profile edit --autonomy interactive
+hint config set autonomy delegated
+hint config unset autonomy
+```
+
+The flag overrides the global setting for one run.
+Project configuration cannot set autonomy.
+When connecting to a running core, select autonomy on `hint serve`.
+The TUI shows the server's decision preference alongside its permission mode when available.
+
+This preference guides the model through its system prompt, so individual models may still ask a question.
+It does not grant tool access, answer permission prompts or enable unattended execution.
+Even in delegated mode, Strict requires approval for each tool call.
+An interactive decision preference does not restore permission prompts under `--yolo`.
 
 ### One core, several shells
 

@@ -51,6 +51,10 @@ Both return the session:
 
 `messages` is the conversation so far, as `pkg/agentapi` messages; `warnings` is what loading the file had to repair, usually absent.
 `profile` and `model` say what the session answers with (see below); `parent` is present on a fork: `{"id": "<source>", "turn": N}`.
+`permission_mode`, when present, is the server-enforced startup mode; older servers may omit it.
+It does not itself describe sandbox or protected-path enforcement.
+The optional `autonomy` field reports the server's task decision preference (`interactive` or `delegated`).
+It never authorizes tools and clients must not infer it from `permission_mode` or answer approval requests on its behalf.
 `session.list` returns `{id, cwd, messages, created, modified, first_prompt, parent}` rows, most recently modified first; `messages` there is a count and `parent` is set on forks, so a client can draw the tree.
 
 ### Workspace roots

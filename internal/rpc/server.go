@@ -357,6 +357,12 @@ func sessionView(sess Session) SessionView {
 	}
 	ref := sess.Profile()
 	view := SessionView{ID: sess.ID(), Created: sess.Created(), Messages: messages, Warnings: sess.Warnings(), Profile: ref.Profile, Model: ref.Model}
+	if source, ok := sess.(interface{ PermissionMode() string }); ok {
+		view.PermissionMode = source.PermissionMode()
+	}
+	if source, ok := sess.(interface{ Autonomy() string }); ok {
+		view.Autonomy = source.Autonomy()
+	}
 	if parent, ok := sess.Parent(); ok {
 		view.Parent = &parent
 	}

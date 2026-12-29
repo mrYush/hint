@@ -15,6 +15,15 @@ func TestMode_AsksMatrix(t *testing.T) {
 		class agentapi.ActionClass
 		want  bool
 	}{
+		{permission.ModeStrict, agentapi.ClassRead, true},
+		{permission.ModeStrict, agentapi.ClassWrite, true},
+		{permission.ModeStrict, agentapi.ClassExecute, true},
+		{permission.ModeRead, agentapi.ClassRead, false},
+		{permission.ModeRead, agentapi.ClassWrite, true},
+		{permission.ModeRead, agentapi.ClassExecute, true},
+		{permission.ModeEdit, agentapi.ClassRead, false},
+		{permission.ModeEdit, agentapi.ClassWrite, false},
+		{permission.ModeEdit, agentapi.ClassExecute, true},
 		{permission.ModeAsk, agentapi.ClassRead, false},
 		{permission.ModeAsk, agentapi.ClassWrite, true},
 		{permission.ModeAsk, agentapi.ClassExecute, true},
@@ -45,7 +54,7 @@ func TestMode_ZeroValueIsAsk(t *testing.T) {
 
 func TestParseMode(t *testing.T) {
 	t.Parallel()
-	for _, s := range []string{"ask", "auto-edit", "yolo"} {
+	for _, s := range []string{"ask", "auto-edit", "yolo", "strict", "read", "edit"} {
 		m, err := permission.ParseMode(s)
 		if err != nil || m.String() != s {
 			t.Errorf("ParseMode(%q) = %s, %v", s, m, err)

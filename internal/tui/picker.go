@@ -184,6 +184,8 @@ func (m model) attached(msg attachedMsg) model {
 	m.sessionID = msg.view.ID
 	m.recorded = !msg.ephemeral
 	m.profile = rpc.ProfileRef{Profile: msg.view.Profile, Model: msg.view.Model}
+	m.permissionMode = msg.view.PermissionMode
+	m.autonomy = msg.view.Autonomy
 	m.entries = fromHistory(msg.view.Messages)
 	m.turns, m.sel = turnsOf(m.entries), noSelection
 	if msg.fresh && msg.left != "" {

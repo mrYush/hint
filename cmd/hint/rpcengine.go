@@ -81,6 +81,7 @@ type rpcEngine struct {
 	registry *tool.Registry
 	pc       *project.Context
 	mode     permission.Mode
+	autonomy string
 	limits   agent.Limits
 	// maxTurns is the --max-turns override. Nil keeps the built-in cap
 	// inside limitsFor. A negative value removes the cap.
@@ -281,6 +282,7 @@ func newEngine(ctx context.Context, as assembly) (_ *rpcEngine, resultErr error)
 		chat:        as.chat,
 		pc:          pc,
 		mode:        as.opts.mode,
+		autonomy:    as.cfg.Autonomy,
 		maxTurns:    as.opts.maxTurns,
 		limits:      limits,
 		notices:     as.notices,
@@ -566,6 +568,7 @@ func (e *rpcEngine) newSession(sess *session.Session, id string) *rpcSession {
 	pre := newPreamble(e.pc, e.registry, e.notices, trace, func(warning string) string {
 		return config.Redact(warning, e.secrets())
 	})
+	pre.autonomy = e.autonomy
 	initial := pre.initial()
 	live := &rpcSession{
 		workspace: e.workspace.NewSession(),
@@ -651,6 +654,17 @@ type rpcSession struct {
 	closeOnce  sync.Once
 	closeErr   error
 }
+
+// Autonomy reports the decision preference independently of the gate.
+func (s *rpcSession) Autonomy() string {
+	if s.eng.autonomy == config.AutonomyDelegated {
+		return config.AutonomyDelegated
+	}
+	return config.AutonomyInteractive
+}
+
+// PermissionMode reports the gate policy to an RPC client.
+func (s *rpcSession) PermissionMode() string { return s.gate.Mode().String() }
 
 func (s *rpcSession) ID() string                   { return s.id }
 func (s *rpcSession) Created() time.Time           { return s.created }
@@ -918,8 +932,8 @@ func systemPrompt(pc *project.Context, instructions []project.Instruction, pendi
 		"The instructions tool reads the project's instruction files in full, one section at a time, " +
 		"and tells which file and line an instruction comes from. " +
 		"You can change the project with edit_file (preferred for targeted changes) and write_file, " +
-		"and run commands with bash; the user is shown each edit as a diff and each command " +
-		"before it runs and may decline it. A declined action must not be retried unchanged.\n\n")
+		"and run commands with bash. The active permission policy controls which calls require user approval. " +
+		"A declined action must not be retried unchanged.\n\n")
 
 	fmt.Fprintf(&b, "Working directory: %s\n", pc.Dir)
 	switch pc.GitRoot {

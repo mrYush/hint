@@ -138,6 +138,7 @@ func newRootCommand() *cobra.Command {
 func newRootCommandWithEnvironment(env environment) *cobra.Command {
 	var flags config.Flags
 	var ask, autoEdit, yolo bool
+	var trustProfile string
 	var continueLast, resume, noSession bool
 	var sessionID, prompt, output, rpcMode, connect string
 	var debug, tuiMode, plain bool
@@ -185,11 +186,22 @@ keeps the line REPL.`,
 			if err != nil {
 				return err
 			}
+			mode := runMode(ask, autoEdit, yolo)
+			if trustProfile != "" {
+				var err error
+				mode, err = permission.ParseMode(trustProfile)
+				if err != nil {
+					return fmt.Errorf("%w: --trust-profile: %w", errFlagUsage, err)
+				}
+			}
+			if connect != "" && trustProfile != "" {
+				return fmt.Errorf("%w: --trust-profile cannot change a running server; choose it when starting hint serve", errFlagUsage)
+			}
 			opts := options{
 				indexMaxBytes: indexMaxBytes,
 				env:           env,
 				flags:         flags,
-				mode:          runMode(ask, autoEdit, yolo),
+				mode:          mode,
 				session:       sessionModeOf(continueLast, resume, noSession, sessionID),
 				sessionID:     sessionID,
 				debug:         debug,
@@ -263,7 +275,8 @@ keeps the line REPL.`,
 	rootCmd.Flags().BoolVar(&ask, "ask", false, "Confirm every file edit and shell command (the default)")
 	rootCmd.Flags().BoolVar(&autoEdit, "auto-edit", false, "Apply file edits without asking; still confirm shell commands")
 	rootCmd.Flags().BoolVar(&yolo, "yolo", false, "Run every edit and command without asking (dangerous)")
-	rootCmd.MarkFlagsMutuallyExclusive("ask", "auto-edit", "yolo")
+	rootCmd.Flags().StringVar(&trustProfile, "trust-profile", "", "Permission profile: strict, read or edit (develop and trusted require sandbox support)")
+	rootCmd.MarkFlagsMutuallyExclusive("ask", "auto-edit", "yolo", "trust-profile")
 
 	// Session selection. A run records its conversation by default; -c,
 	// -r and --session pick an earlier one of this directory instead.
@@ -278,6 +291,7 @@ keeps the line REPL.`,
 	// internal/config, so an omitted flag cannot override the files.
 	pf := rootCmd.PersistentFlags()
 	pf.Int64Var(&indexMaxBytes, "index-max-bytes", 128<<20, "Maximum local code-index storage allowance in bytes, including rollback-journal headroom")
+	pf.StringVar(&flags.Autonomy, "autonomy", "", "Task decisions: interactive or delegated (does not change permissions)")
 	pf.StringVar(&flags.Provider, "provider", "", "Provider profile to use for this run")
 	pf.StringVar(&flags.APIURL, "api-url", "", "Base URL of the provider API (overrides the selected profile)")
 	pf.StringVar(&flags.APIKey, "api-key", "", "API key (overrides the selected profile)")
@@ -299,6 +313,19 @@ keeps the line REPL.`,
 	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
 		if err := cmd.ValidateFlagGroups(); err != nil {
 			return fmt.Errorf("%w: %w", errFlagUsage, err)
+		}
+		if pf.Changed("autonomy") {
+			if connect != "" {
+				return fmt.Errorf("%w: --autonomy is set on hint serve, not on a connected client", errFlagUsage)
+			}
+			key, _, err := config.LookupKey("autonomy")
+			if err != nil {
+				return err
+			}
+			flags.Autonomy, err = key.Normalize(flags.Autonomy)
+			if err != nil {
+				return fmt.Errorf("%w: --%w", errFlagUsage, err)
+			}
 		}
 		if pf.Changed("context-window") {
 			flags.ContextWindow = &contextWindow

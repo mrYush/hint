@@ -243,11 +243,18 @@ type CompletionSettings struct {
 	WarnAfter time.Duration
 }
 
+// Autonomy choices affect task decisions independently of tool permissions.
+const (
+	AutonomyInteractive = "interactive"
+	AutonomyDelegated   = "delegated"
+)
+
 // Config is the fully resolved configuration.
 type Config struct {
 	Providers        []Profile
 	DefaultProvider  string
 	FallbackProvider string
+	Autonomy         string
 	// Debug is the --debug flag or HINT_DEBUG: write the run's redacted
 	// request/response trace to a log file.
 	Debug bool

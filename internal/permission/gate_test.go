@@ -79,7 +79,7 @@ func TestGate_ReviewBuildsPreviewWhenAsking(t *testing.T) {
 	}
 }
 
-func TestGate_ReadNeverAsksInAnyMode(t *testing.T) {
+func TestGate_LegacyModesDoNotAskForReads(t *testing.T) {
 	t.Parallel()
 	for _, m := range []permission.Mode{permission.ModeAsk, permission.ModeAutoEdit, permission.ModeYolo} {
 		tl := fakeTool{class: agentapi.ClassRead, desc: agentapi.PermissionRequest{Tool: "read_file", Summary: "read"}}
@@ -191,5 +191,27 @@ func TestGate_DenyDoesNotRemember(t *testing.T) {
 	}
 	if allowed, _ := g.Authorize(context.Background(), execReq("go test")); !allowed {
 		t.Fatal("a denial must not block a later, separately approved call")
+	}
+}
+
+// Strict must ask on every call, even if a prompter sends an always decision.
+func TestGate_StrictNeverRemembersGrants(t *testing.T) {
+	t.Parallel()
+	p := &recordingPrompter{t: t, answers: []permission.Decision{permission.AllowAlways}}
+	g := permission.New(permission.ModeStrict, p)
+	read := fakeTool{class: agentapi.ClassRead, desc: agentapi.PermissionRequest{Tool: "read_file", Summary: "read"}}
+	if _, ask := g.Review(context.Background(), reqCall(read.desc), read); !ask {
+		t.Fatal("strict mode did not ask for a read")
+	}
+	command := fakeTool{class: agentapi.ClassExecute, desc: execReq("go test ./...")}
+	req, ask := g.Review(context.Background(), reqCall(command.desc), command)
+	if !ask || req.Always != "" {
+		t.Fatalf("strict review = ask %v, always %q", ask, req.Always)
+	}
+	if allowed, err := g.Authorize(context.Background(), req); err != nil || !allowed {
+		t.Fatalf("first authorization = %v, %v", allowed, err)
+	}
+	if _, ask := g.Review(context.Background(), reqCall(command.desc), command); !ask {
+		t.Fatal("strict mode remembered an always grant")
 	}
 }

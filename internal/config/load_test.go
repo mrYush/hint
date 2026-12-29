@@ -1363,3 +1363,39 @@ instructions:
 		t.Error("explicit false did not override file true")
 	}
 }
+
+func TestAutonomyIsAUserDecision(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct{ global, project, flag, want string }{
+		{"", "", "", "interactive"},
+		{"", "delegated", "", "interactive"},
+		{"delegated", "interactive", "", "delegated"},
+		{"delegated", "", "interactive", "interactive"},
+		{"interactive", "", " delegated ", "delegated"},
+		{"Delegated", "", "", ""},
+		{"", "", "bad", ""},
+	} {
+		opts := dirs(t)
+		writeFile(t, filepath.Join(opts.HomeDir, ".config", "hint", "config.yaml"), twoProfilesYAML+"autonomy: "+tt.global+"\n")
+		if tt.project != "" {
+			writeFile(t, filepath.Join(opts.WorkingDir, ".hint", "config.yaml"), "autonomy: "+tt.project+"\n")
+		}
+		opts.Flags.Autonomy = tt.flag
+		cfg, err := LoadFrom(opts)
+		if tt.want == "" {
+			if err == nil || !strings.Contains(err.Error(), "autonomy") {
+				t.Errorf("%+v: got %v, want autonomy error", tt, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Autonomy != tt.want {
+			t.Errorf("%+v: got %q", tt, cfg.Autonomy)
+		}
+		if tt.project != "" {
+			hasWarning(t, cfg, "ignoring project autonomy")
+		}
+	}
+}

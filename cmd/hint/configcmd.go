@@ -62,6 +62,9 @@ func (s *setupInfo) set(key, value string, project bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if project && k.Path == "autonomy" {
+		return "", errors.New("autonomy is a user setting. Set it without --project")
+	}
 	if _, isRef := envReference(strings.TrimSpace(value)); k.Type == config.TypeSecret && project && !isRef {
 		return "", errors.New("a literal API key does not go in the project file, it would end up in git: use ${VAR} there, or set it without --project")
 	}
@@ -120,6 +123,7 @@ func (s *setupInfo) showWithWarnings() (string, []string, error) {
 	top := map[string]string{
 		"default_provider":       cfg.DefaultProvider,
 		"fallback_provider":      cfg.FallbackProvider,
+		"autonomy":               cfg.Autonomy,
 		"instructions.budget":    strconv.Itoa(cfg.Instructions.Budget),
 		"instructions.summarize": strconv.FormatBool(cfg.Instructions.Summarize),
 		"overview.depth":         strconv.Itoa(cfg.Overview.Depth),

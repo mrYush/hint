@@ -35,6 +35,10 @@ type Options struct {
 	History []agentapi.Message
 	// Profile is what the session answers with, for the header.
 	Profile rpc.ProfileRef
+	// PermissionMode is reported by the core, not guessed by the client.
+	PermissionMode string
+	// Autonomy reports the server preference for task decisions.
+	Autonomy string
 	// PickSession starts in the session list (hint -r).
 	PickSession bool
 	// Setup, when set, lets the user fill in the provider configuration

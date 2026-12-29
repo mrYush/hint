@@ -41,11 +41,13 @@ type model struct {
 	sessionID string
 	recorded  bool
 	// ephemeral is the run's --no-session. /new repeats it.
-	ephemeral     bool
-	profile       rpc.ProfileRef
-	serverVersion string
-	dark          bool
-	sty           styles
+	ephemeral      bool
+	profile        rpc.ProfileRef
+	permissionMode string
+	autonomy       string
+	serverVersion  string
+	dark           bool
+	sty            styles
 
 	width, height int
 	vp            viewport.Model
@@ -132,23 +134,25 @@ func newModel(ctx context.Context, opts Options, dark bool, send sender) model {
 	}
 
 	m := model{
-		ctx:           ctx,
-		cl:            opts.Client,
-		send:          send,
-		sessionID:     opts.SessionID,
-		recorded:      opts.Recorded,
-		ephemeral:     opts.Ephemeral,
-		profile:       opts.Profile,
-		serverVersion: opts.ServerVersion,
-		setup:         opts.Setup,
-		dark:          dark,
-		sty:           sty,
-		vp:            vp,
-		ta:            ta,
-		spin:          spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(sty.status)),
-		entries:       fromHistory(opts.History),
-		sel:           noSelection,
-		cmpl:          newCompleter(),
+		ctx:            ctx,
+		cl:             opts.Client,
+		send:           send,
+		sessionID:      opts.SessionID,
+		recorded:       opts.Recorded,
+		ephemeral:      opts.Ephemeral,
+		profile:        opts.Profile,
+		permissionMode: opts.PermissionMode,
+		autonomy:       opts.Autonomy,
+		serverVersion:  opts.ServerVersion,
+		setup:          opts.Setup,
+		dark:           dark,
+		sty:            sty,
+		vp:             vp,
+		ta:             ta,
+		spin:           spinner.New(spinner.WithSpinner(spinner.MiniDot), spinner.WithStyle(sty.status)),
+		entries:        fromHistory(opts.History),
+		sel:            noSelection,
+		cmpl:           newCompleter(),
 	}
 	m.turns = turnsOf(m.entries)
 	if opts.PickSession {
@@ -559,6 +563,12 @@ func (m model) header() string {
 	meta := " · " + session
 	if m.profile.Profile != "" {
 		meta += " · " + describeProfile(m.profile)
+	}
+	if m.permissionMode != "" {
+		meta += " · permissions " + m.permissionMode
+	}
+	if m.autonomy != "" {
+		meta += " · decisions " + m.autonomy
 	}
 	if m.serverVersion != "" {
 		meta += " · core " + m.serverVersion

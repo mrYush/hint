@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/mrYush/hint/internal/config"
 	"github.com/mrYush/hint/internal/project"
 	"github.com/mrYush/hint/internal/tool"
 	"github.com/mrYush/hint/pkg/agentapi"
@@ -23,6 +24,7 @@ import (
 // A rule once loaded stays loaded for the run, which is what keeps it in
 // the prompt after compaction has summarized the calls that loaded it.
 type preamble struct {
+	autonomy   string
 	pc         *project.Context
 	registry   *tool.Registry
 	lookup     func(string) (agentapi.Tool, bool)
@@ -125,7 +127,7 @@ func (p *preamble) Prefix(ctx context.Context, messages []agentapi.Message) ([]a
 			p.trace("system prompt rebuilt with %d rules:\n%s", len(active), p.prompt)
 		}
 	}
-	return []agentapi.Message{agentapi.SystemMessage(p.prompt)}, nil
+	return p.messages(), nil
 }
 
 // initial is the prefix a turn starts with; Prefix replaces it before the
@@ -133,7 +135,18 @@ func (p *preamble) Prefix(ctx context.Context, messages []agentapi.Message) ([]a
 func (p *preamble) initial() []agentapi.Message {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return []agentapi.Message{agentapi.SystemMessage(p.prompt)}
+	return p.messages()
+}
+
+// messages applies the same decision guidance after every project rule reload.
+// The caller holds p.mu. The permission gate never consults this preference.
+func (p *preamble) messages() []agentapi.Message {
+	guidance := "Ask the user when a material choice depends on their intent. Handle routine implementation details yourself."
+	if p.autonomy == config.AutonomyDelegated {
+		guidance = "Make reasonable decisions within the user's task without waiting for clarification. Prefer reversible choices and report material assumptions. If blocked or uncertain about an irreversible step, leave it pending and continue independent work."
+	}
+	return []agentapi.Message{agentapi.SystemMessage(p.prompt + "\nTask decisions: " + guidance +
+		" This never grants permission, changes policy or substitutes for required approval.\n")}
 }
 
 func activeKey(rules []project.Rule) string {

@@ -722,3 +722,27 @@ func (s *fakeSession) RunTurn(ctx context.Context, text string, ask permission.P
 	}()
 	return ch, nil
 }
+
+type modeReportingSession struct{ *fakeSession }
+
+func (modeReportingSession) PermissionMode() string { return "strict" }
+
+func TestSessionViewPermissionMode(t *testing.T) {
+	t.Parallel()
+	with := sessionView(modeReportingSession{&fakeSession{id: "example"}})
+	if with.PermissionMode != "strict" {
+		t.Fatalf("reported mode = %q", with.PermissionMode)
+	}
+	without := sessionView(&fakeSession{id: "legacy"})
+	if without.PermissionMode != "" {
+		t.Fatalf("legacy session mode = %q", without.PermissionMode)
+	}
+	wire, err := json.Marshal(with)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded SessionView
+	if err := json.Unmarshal(wire, &decoded); err != nil || decoded.PermissionMode != "strict" {
+		t.Fatalf("round trip = %+v, %v", decoded, err)
+	}
+}

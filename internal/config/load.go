@@ -17,6 +17,7 @@ import (
 // Flags carries CLI overrides. Nil numeric/bool pointers mean the flag was
 // not provided; explicit zero and false remain distinguishable from absence.
 type Flags struct {
+	Autonomy              string
 	Provider              string
 	APIURL                string
 	APIKey                string
@@ -111,6 +112,30 @@ func LoadFrom(opts Options) (*Config, error) {
 		return nil, err
 	}
 
+	// A checkout cannot decide whether the user delegated task decisions.
+	if project.Autonomy != "" {
+		l.warnf("ignoring project autonomy setting. Use the global config or --autonomy")
+	}
+	autonomy := global.Autonomy
+	if opts.Flags.Autonomy != "" {
+		autonomy = opts.Flags.Autonomy
+	}
+	if autonomy == "" {
+		autonomy = AutonomyInteractive
+	}
+	key, _, err := LookupKey("autonomy")
+	if err != nil {
+		return nil, err
+	}
+	autonomy, err = key.Normalize(autonomy)
+	if err != nil {
+		if !opts.Draft {
+			return nil, err
+		}
+		l.warnf("%v", err)
+		autonomy = AutonomyInteractive
+	}
+
 	merged := l.mergeFiles(global, project)
 	l.expand(&merged)
 
@@ -118,6 +143,7 @@ func LoadFrom(opts Options) (*Config, error) {
 		Providers:        make([]Profile, 0, len(merged.Providers)),
 		DefaultProvider:  merged.DefaultProvider,
 		FallbackProvider: merged.FallbackProvider,
+		Autonomy:         autonomy,
 	}
 	for _, p := range merged.Providers {
 		prof := Profile{
@@ -240,6 +266,7 @@ func (l *loader) env(name string) (string, bool) {
 // fileConfig mirrors the YAML schema of one config file, including the
 // legacy flat keys that migrate() folds into a profile.
 type fileConfig struct {
+	Autonomy         string        `yaml:"autonomy"`
 	Providers        []fileProfile `yaml:"providers"`
 	DefaultProvider  string        `yaml:"default_provider"`
 	FallbackProvider string        `yaml:"fallback_provider"`

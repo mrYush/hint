@@ -1232,3 +1232,78 @@ func TestTraceEventOmitsThinking(t *testing.T) {
 		t.Fatal("trace leaked reasoning, dropped visible text or modified history")
 	}
 }
+
+func TestTrustProfileRejectsInvalidOrRemoteOverrides(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{
+		{"--trust-profile", "develop"},
+		{"--trust-profile", "typo"},
+		{"--autonomy", "typo"},
+		{"--autonomy="},
+		{"serve", "--autonomy", "typo"},
+		{"--autonomy", "delegated", "--connect", "auto"},
+		{"--trust-profile", "strict", "--connect", "auto"},
+	} {
+		t.Run(strings.Join(args, "_"), func(t *testing.T) {
+			cmd := newRootCommand()
+			cmd.SetArgs(args)
+			if err := cmd.Execute(); !errors.Is(err, errFlagUsage) {
+				t.Fatalf("args %v: got %v, want flag usage error", args, err)
+			}
+		})
+	}
+}
+
+func TestAutonomyDoesNotGrantPermissions(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []permission.Mode{permission.ModeAsk, permission.ModeAutoEdit, permission.ModeStrict, permission.ModeRead, permission.ModeEdit, permission.ModeYolo} {
+		for _, preference := range []string{config.AutonomyInteractive, config.AutonomyDelegated} {
+			t.Run(mode.String()+"/"+preference, func(t *testing.T) {
+				chat := &fakeChat{
+					reply: func(int) string { return "done" },
+					call: func(n int) *agentapi.ToolCall {
+						if n != 1 {
+							return nil
+						}
+						return &agentapi.ToolCall{ID: "first", Name: "bash", Arguments: json.RawMessage(`{"command":"echo ok"}`)}
+					},
+				}
+				as, sio, _, stderr := testAssembly(t, chat, "n\n")
+				as.cfg.Autonomy = preference
+				as.opts.mode = mode
+				a, err := assemble(context.Background(), as, sio)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer a.close()
+				if a.autonomy != preference || a.permissionMode != mode.String() {
+					t.Fatalf("RPC reported %q, %q", a.autonomy, a.permissionMode)
+				}
+				if err := a.oneShot(context.Background(), "run the command"); err != nil {
+					t.Fatal(err)
+				}
+				if ran := strings.Contains(stderr.String(), "hint: bash {"); ran != (mode == permission.ModeYolo) {
+					t.Fatalf("unexpected execution: %s", stderr)
+				}
+				reqs := chat.seen()
+				if len(reqs) != 2 {
+					t.Fatalf("got %d requests", len(reqs))
+				}
+				for _, req := range reqs {
+					msg := req.Messages[0].Text()
+					if strings.Contains(msg, "Make reasonable decisions") != (preference == config.AutonomyDelegated) || strings.Contains(msg, "Ask the user when") != (preference == config.AutonomyInteractive) {
+						t.Fatalf("unexpected decision guidance: %s", msg)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestProjectCannotSetAutonomy(t *testing.T) {
+	t.Parallel()
+	s := &setupInfo{cwd: t.TempDir()}
+	if _, err := s.set("autonomy", "delegated", true); err == nil || !strings.Contains(err.Error(), "without --project") {
+		t.Fatalf("project setting: %v", err)
+	}
+}
