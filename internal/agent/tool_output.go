@@ -13,7 +13,7 @@ import (
 // shortenOutputs edits only text in old results. Keep the entire outstanding
 // batch verbatim, including parallel results, and never modify a message
 // already handed to the journal or a provider.
-func (a *Agent) shortenOutputs(messages []agentapi.Message, shorten func(string) string, needMore func(int64) bool) []agentapi.Message {
+func (a *Agent) shortenOutputs(estimate func([]agentapi.Message) int64, messages []agentapi.Message, shorten func(string) string, needMore func(int64) bool) []agentapi.Message {
 	end := len(messages)
 	for end > 0 && messages[end-1].Role == agentapi.RoleTool {
 		end--
@@ -47,7 +47,7 @@ func (a *Agent) shortenOutputs(messages []agentapi.Message, shorten func(string)
 		}
 		reduced := m
 		reduced.Content = parts
-		savings := a.estimator.Estimate(messages[i:i+1]) - a.estimator.Estimate([]agentapi.Message{reduced})
+		savings := estimate(messages[i:i+1]) - estimate([]agentapi.Message{reduced})
 		cuts = append(cuts, reduction{i, parts, savings})
 	}
 	if len(cuts) == 0 {
@@ -57,7 +57,7 @@ func (a *Agent) shortenOutputs(messages []agentapi.Message, shorten func(string)
 	// original order for ties and never reorder the actual messages.
 	slices.SortStableFunc(cuts, func(x, y reduction) int { return cmp.Compare(y.savings, x.savings) })
 	result := append([]agentapi.Message(nil), messages...)
-	tokens := a.estimator.Estimate(messages)
+	tokens := estimate(messages)
 	for _, cut := range cuts {
 		result[cut.index].Content = cut.parts
 		tokens -= cut.savings

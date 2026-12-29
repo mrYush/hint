@@ -166,13 +166,16 @@ func TestSummaryOutputLimitFallsBackToLocalTruncation(t *testing.T) {
 
 func TestCompactionCountsReasoningOnRespondingRoute(t *testing.T) {
 	for _, tc := range []struct {
-		name   string
-		replay bool
-		trace  string
+		name      string
+		replay    bool
+		plainOnly bool
+		input     int
+		trace     string
 	}{
-		{"plain primary with hidden reasoning", false, ""},
-		{"plain primary with optional trace", false, strings.Repeat("trace ", 300)},
-		{"replay primary with measured output", true, "trace"},
+		{"plain primary with hidden reasoning", false, false, 3000, ""},
+		{"plain primary with optional trace", false, false, 3000, strings.Repeat("trace ", 300)},
+		{"replay primary with measured output", true, false, 3000, "trace"},
+		{"plain route already above reserve", false, true, 3250, strings.Repeat("trace ", 300)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
@@ -182,7 +185,7 @@ func TestCompactionCountsReasoningOnRespondingRoute(t *testing.T) {
 						fmt.Fprintf(w, `data: {"choices":[{"delta":{"reasoning_content":%q}}]}`+"\n\n", tc.trace)
 					}
 					fmt.Fprintf(w, probeFrame+"\n\n", 1)
-					fmt.Fprint(w, `data: {"choices":[],"usage":{"prompt_tokens":3000,"completion_tokens":600,"completion_tokens_details":{"reasoning_tokens":575}}}`+"\n\ndata: [DONE]\n\n")
+					fmt.Fprintf(w, `data: {"choices":[],"usage":{"prompt_tokens":%d,"completion_tokens":600,"completion_tokens_details":{"reasoning_tokens":575}}}`+"\n\ndata: [DONE]\n\n", tc.input)
 					return
 				}
 				var req wireRequest
@@ -202,8 +205,12 @@ func TestCompactionCountsReasoningOnRespondingRoute(t *testing.T) {
 			p, f := New(primary), New(fallback)
 			p.url, f.url = srv.URL, srv.URL
 			l := agent.DefaultLimits()
-			l.PreserveToolReasoning, l.MaxContextTokens = true, 4000
-			a := agent.New(router.New(p, router.WithFallback(f)), agent.WithLimits(l), agent.WithTools(probeTool{}))
+			l.PreserveToolReasoning, l.MaxContextTokens = !tc.plainOnly, 4000
+			r := router.New(p)
+			if !tc.plainOnly {
+				r = router.New(p, router.WithFallback(f))
+			}
+			a := agent.New(r, agent.WithLimits(l), agent.WithTools(probeTool{}))
 			var finish agentapi.FinishReason
 			var usage agentapi.Usage
 			var failure *agentapi.Error
@@ -218,15 +225,70 @@ func TestCompactionCountsReasoningOnRespondingRoute(t *testing.T) {
 					finish = ev.FinishReason
 				}
 			}
-			if usage.Total() != 3600 || usage.ReasoningTokens != 575 {
+			if usage.Total() != int64(tc.input+600) || usage.ReasoningTokens != 575 {
 				t.Fatalf("lost billed tokens: %+v", usage)
 			}
-			if tc.replay {
+			if tc.replay || tc.input > 3200 {
 				if calls.Load() != 1 || finish != agentapi.FinishError || failure == nil || failure.Kind != agentapi.ErrContextOverflow {
 					t.Fatalf("missed replay cost: calls=%d finish=%s error=%v", calls.Load(), finish, failure)
 				}
 			} else if calls.Load() != 2 || finish != agentapi.FinishStop || failure != nil {
 				t.Fatalf("charged optional reasoning: calls=%d finish=%s error=%v", calls.Load(), finish, failure)
+			}
+		})
+	}
+}
+
+func TestResumedToolRouteSizesOptionalReasoning(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var req wireRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+			return
+		}
+		if len(req.Messages) != 3 || req.Messages[1].ReasoningContent != nil {
+			t.Error("expected a plain continuation")
+		}
+		fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	primary := New(testProfile(srv.URL))
+	fp := testProfile(srv.URL)
+	fp.Name, fp.DeepSeekReplay = "alternate", true
+	fallback := New(fp)
+	l := agent.DefaultLimits()
+	l.MaxContextTokens, l.PreserveToolReasoning = 4000, true
+	a := agent.New(router.New(primary, router.WithFallback(fallback)), agent.WithLimits(l), agent.WithTools(probeTool{}))
+	for _, tc := range []struct {
+		name, origin string
+		want         agentapi.FinishReason
+		requests     int32
+	}{
+		{"primary", reasoningOrigin(primary.profile), agentapi.FinishStop, 1},
+		{"fallback", fallback.ReplayOrigin(), agentapi.FinishError, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := calls.Load()
+			msg := agentapi.AssistantMessage("ok")
+			msg.ReplayProfile, msg.ReasoningOrigin = primary.Name(), tc.origin
+			msg.Content = append(msg.Content, agentapi.Thinking(strings.Repeat("trace ", 2300)))
+			history := []agentapi.Message{agentapi.UserMessage("first"), msg, agentapi.UserMessage("continue")}
+			var finish agentapi.FinishReason
+			for ev := range a.RunTurn(t.Context(), history) {
+				if ev.Kind == agentapi.EventCompaction {
+					t.Error("unexpected checkpoint")
+				}
+				if ev.Kind == agentapi.EventError && ev.Err.Kind != agentapi.ErrContextOverflow {
+					t.Error(ev.Err)
+				}
+				if ev.Kind == agentapi.EventTurnEnd {
+					finish = ev.FinishReason
+				}
+			}
+			if finish != tc.want || calls.Load()-before != tc.requests {
+				t.Fatalf("finish=%s total requests=%d", finish, calls.Load())
 			}
 		})
 	}

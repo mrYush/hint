@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/mrYush/hint/pkg/agentapi"
@@ -81,10 +82,18 @@ func contextLimit(reason string) *agentapi.Error {
 // compactionBudget describes the request being reduced. Only a proactive
 // pass can use a previous request's measured usage as its baseline.
 type compactionBudget struct {
-	toolTokens int64
-	baseline   usageBaseline
-	replay     bool
-	reactive   bool
+	toolTokens    int64
+	baseline      usageBaseline
+	replay        bool
+	reactive      bool
+	omitReasoning bool
+}
+
+func (b compactionBudget) estimate(e Estimator, messages []agentapi.Message) int64 {
+	if b.omitReasoning {
+		messages = dropThinking(messages)
+	}
+	return e.Estimate(messages)
 }
 
 // correctedSize applies the observed underestimate only to the fraction of
@@ -94,12 +103,16 @@ func (a *Agent) correctedSize(messages []agentapi.Message, budget compactionBudg
 	base := budget.baseline
 	var measured, extra, appended int64
 	if base.inputTokens > 0 && base.messages > 0 && base.messages <= len(messages) {
-		appended = a.estimator.Estimate(messages[base.messages:])
-		measured = a.estimator.Estimate(messages) - appended
+		appended = budget.estimate(a.estimator, messages[base.messages:])
+		measured = budget.estimate(a.estimator, messages) - appended
 		extra = max(0, base.inputTokens-base.toolTokens-measured)
 	}
 	return func(estimate, summary int64) int64 {
 		total := estimate + budget.toolTokens
+		if measured == 0 {
+			// With no estimated prefix weight, its measured cost cannot be prorated.
+			return total + extra
+		}
 		if measured > 0 && extra > 0 {
 			retained := min(measured, max(0, estimate-appended-summary))
 			total += int64(float64(extra) * (float64(retained) / float64(measured)))
@@ -116,7 +129,8 @@ func (a *Agent) compact(ctx context.Context, messages []agentapi.Message, budget
 		messages = dropThinking(messages)
 	}
 	size := a.correctedSize(messages, budget)
-	original := a.estimator.Estimate(messages)
+	estimate := func(history []agentapi.Message) int64 { return budget.estimate(a.estimator, history) }
+	original := estimate(messages)
 	before := size(original, 0)
 	checkpoint := &agentapi.Compaction{TokensBefore: int(before)}
 	var summaryTokens int64
@@ -130,28 +144,41 @@ func (a *Agent) compact(ctx context.Context, messages []agentapi.Message, budget
 		after := size(estimate, summaryTokens)
 		return after >= before || (a.limits.MaxContextTokens > 0 && a.overflowing(after))
 	}
-	result := a.shortenOutputs(messages, foldRepeatedLines, needMore)
-	if !budget.replay && needMore(a.estimator.Estimate(result)) {
+	var beforeSummary []agentapi.Message
+	result := a.shortenOutputs(estimate, messages, foldRepeatedLines, needMore)
+	if !budget.replay && needMore(estimate(result)) {
 		if !budget.reactive {
 			result = dropThinking(result)
 		}
-		if needMore(a.estimator.Estimate(result)) {
+		if needMore(estimate(result)) {
 			candidate, err := a.summarize(ctx, result, budget.toolTokens)
 			if err != nil {
 				return nil, err
 			}
 			if candidate != nil {
+				beforeSummary = result
 				result = candidate.History
 				checkpoint.Summary = candidate.Summary
 				checkpoint.MessagesReplaced = candidate.MessagesReplaced
-				summaryTokens = a.estimator.Estimate([]agentapi.Message{agentapi.SummaryMessage(candidate.Summary)})
+				summaryTokens = estimate([]agentapi.Message{agentapi.SummaryMessage(candidate.Summary)})
 			}
 		}
 	}
-	if needMore(a.estimator.Estimate(result)) {
-		result = a.shortenOutputs(result, clipOutput, needMore)
+	if needMore(estimate(result)) {
+		result = a.shortenOutputs(estimate, result, clipOutput, needMore)
 	}
-	after := size(a.estimator.Estimate(result), summaryTokens)
+	after := size(estimate(result), summaryTokens)
+	if beforeSummary != nil && (a.exceedsBudget(after) || after >= before || (budget.reactive && needMore(estimate(result)))) {
+		// A verbose summary may have consumed the only tool results eligible for clipping.
+		// Compare both candidates before publishing either checkpoint.
+		summaryTokens = 0
+		clipped := a.shortenOutputs(estimate, beforeSummary, clipOutput, needMore)
+		clippedSize := size(estimate(clipped), 0)
+		if clippedSize < after {
+			result, after = clipped, clippedSize
+			checkpoint.Summary, checkpoint.MessagesReplaced = "", 0
+		}
+	}
 	if after >= before || a.exceedsBudget(after) {
 		if budget.replay {
 			return nil, contextLimit("tool requests require reasoning from every prior turn and older tool results cannot be reduced enough")
@@ -214,21 +241,21 @@ func onlySummaries(messages []agentapi.Message) bool {
 	return true
 }
 
-// dropThinking returns a copy of messages with every PartThinking content
-// part removed. The caller still owns the original history.
+// dropThinking shares unmodified history and copies messages whose reasoning is removed.
 func dropThinking(messages []agentapi.Message) []agentapi.Message {
-	out := make([]agentapi.Message, len(messages))
+	out := messages
+	copied := false
+	isThinking := func(p agentapi.ContentPart) bool { return p.Kind == agentapi.PartThinking }
 	for i, m := range messages {
-		var content []agentapi.ContentPart
-		for _, p := range m.Content {
-			if p.Kind == agentapi.PartThinking {
-				continue
-			}
-			content = append(content, p)
+		if !slices.ContainsFunc(m.Content, isThinking) {
+			continue
 		}
-		if m.Role == agentapi.RoleAssistant && len(m.Content) > 0 && len(content) == 0 && len(m.ToolCalls) == 0 {
-			// A reasoning-only turn already sends empty text without replay.
-			// Keep that turn valid without claiming confirmed zero reasoning.
+		if !copied {
+			out = slices.Clone(messages)
+			copied = true
+		}
+		content := slices.DeleteFunc(slices.Clone(m.Content), isThinking)
+		if m.Role == agentapi.RoleAssistant && len(content) == 0 && len(m.ToolCalls) == 0 {
 			content = []agentapi.ContentPart{agentapi.Text("")}
 		}
 		m.Content = content

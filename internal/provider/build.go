@@ -57,15 +57,15 @@ func forProfile(p config.Profile, debugLog *slog.Logger) agentapi.ChatProvider {
 	chat := openai.New(p, openai.WithSlogLogger(debugLog))
 	if p.Kind == config.KindOllama {
 		return ollamaProvider{
-			ChatProvider: chat,
-			native:       ollama.New(p.BaseURL),
+			Client: chat,
+			native: ollama.New(p.BaseURL),
 		}
 	}
 	return chat
 }
 
 type ollamaProvider struct {
-	agentapi.ChatProvider
+	*openai.Client
 	native *ollama.Client
 }
 

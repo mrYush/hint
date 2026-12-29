@@ -28,6 +28,13 @@ type ChatProvider interface {
 	Stream(ctx context.Context, req ChatRequest) (<-chan ChatEvent, error)
 }
 
+// OmitsReasoning reports whether the provider confirms that the initial route
+// for req excludes assistant reasoning from the prompt.
+func OmitsReasoning(p ChatProvider, req ChatRequest) bool {
+	route, ok := p.(interface{ OmitsReasoning(ChatRequest) bool })
+	return ok && route.OmitsReasoning(req)
+}
+
 // ChatRequest is one call to a [ChatProvider].
 type ChatRequest struct {
 	// Model is the provider-specific model identifier. Empty means the

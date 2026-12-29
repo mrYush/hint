@@ -63,11 +63,16 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 		tools := a.schemas()
 		toolTokens := a.estimateTools(tools)
 		replay := len(tools) > 0 && a.limits.PreserveToolReasoning
+		omit := agentapi.OmitsReasoning(a.provider, agentapi.ChatRequest{Messages: messages, Tools: tools})
 		if a.limits.MaxContextTokens > 0 {
-			input := a.occupancy(messages, toolTokens, lastUsage)
+			visible := messages
+			if omit {
+				visible = dropThinking(messages)
+			}
+			input := a.occupancy(visible, toolTokens, lastUsage)
 			if a.overflowing(input) {
 				compacted, err := a.compact(ctx, messages, compactionBudget{
-					toolTokens: toolTokens, baseline: lastUsage, replay: replay,
+					toolTokens: toolTokens, baseline: lastUsage, replay: replay, omitReasoning: omit,
 				}, out)
 				switch {
 				case err == nil:
@@ -128,7 +133,7 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 				return
 			}
 			compacted, cerr := a.compact(ctx, messages, compactionBudget{
-				toolTokens: toolTokens, reactive: true, replay: replay,
+				toolTokens: toolTokens, reactive: true, replay: replay, omitReasoning: omit,
 			}, out)
 			if cerr != nil {
 				if agentapi.KindOf(cerr) == agentapi.ErrCanceled {

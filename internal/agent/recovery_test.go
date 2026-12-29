@@ -260,3 +260,41 @@ func TestReplayOverflowPrioritizesLargeOldResults(t *testing.T) {
 		}
 	}
 }
+
+func TestVerboseSummaryLeavesToolResultsAvailableForTruncation(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		length      int
+		wantSummary bool
+		reactive    bool
+	}{
+		{"fits", 4000, true, false},
+		{"exceeds reserve", 7200, false, false},
+		{"small saving after refusal", 7200, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := oldResult(strings.Repeat("x", 8000))
+			h[len(h)-1] = agentapi.UserMessage(strings.Repeat("data ", 1280))
+			p := &fakeProvider{scripts: []script{{events: []agentapi.ChatEvent{delta("ok"), done(agentapi.FinishStop)}}}}
+			c := &stubCompactor{summary: strings.Repeat("s", tc.length)}
+			l := agent.DefaultLimits()
+			l.MaxContextTokens = 4000
+			if tc.reactive {
+				l.MaxContextTokens = 0
+				p.scripts = append([]script{{events: []agentapi.ChatEvent{failure(agentapi.ErrContextOverflow)}}}, p.scripts...)
+			}
+			a := agent.New(p, agent.WithLimits(l), agent.WithCompactor(c))
+			events := collect(t, a.RunTurn(t.Context(), h))
+			if c.calls != 1 || len(p.calls) != len(p.scripts) || countEvents(events, agentapi.EventCompaction) != 1 {
+				t.Fatal("expected one summary, checkpoint and continuation")
+			}
+			cp := lastEvent(events, agentapi.EventCompaction).Compaction
+			if cp.TokensAfter > 3200 || (cp.Summary != "") != tc.wantSummary || !reflect.DeepEqual(cp.History, p.calls[len(p.calls)-1].Messages) {
+				t.Fatal("incorrect checkpoint")
+			}
+			if !tc.wantSummary && (cp.MessagesReplaced != 0 || len(cp.History) != len(h) || !strings.Contains(cp.History[3].Text(), "output truncated") || cp.History[3].ToolCallID != h[3].ToolCallID) {
+				t.Fatal("original tool pair was lost")
+			}
+		})
+	}
+}

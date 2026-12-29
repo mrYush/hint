@@ -118,6 +118,11 @@ func defaultHTTPClient(headerTimeout time.Duration) *http.Client {
 // Name implements agentapi.ChatProvider.
 func (c *Client) Name() string { return c.profile.Name }
 
+// OmitsReasoning reports whether this request excludes reasoning from the wire.
+func (c *Client) OmitsReasoning(req agentapi.ChatRequest) bool {
+	return !replaysToolReasoning(c.profile.DeepSeekThinking(), req)
+}
+
 // ReplayOrigin identifies the history this profile can continue with tools.
 func (c *Client) ReplayOrigin() string {
 	if c.profile.DeepSeekThinking() != config.ThinkingEnabled {

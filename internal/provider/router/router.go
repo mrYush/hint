@@ -119,6 +119,14 @@ func (r *Router) StreamWithFallback(ctx context.Context, req agentapi.ChatReques
 	return out, nil
 }
 
+// OmitsReasoning follows the same initial route as Stream, including a resumed fallback.
+func (r *Router) OmitsReasoning(req agentapi.ChatRequest) bool {
+	if r.resumeFallback(req) {
+		return agentapi.OmitsReasoning(r.fallback, req)
+	}
+	return agentapi.OmitsReasoning(r.primary, req)
+}
+
 // resumeFallback follows the latest assistant's route only while both the
 // selected profile and the configured fallback still match the conversation.
 func (r *Router) resumeFallback(req agentapi.ChatRequest) bool {

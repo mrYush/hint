@@ -24,6 +24,11 @@ func (e *rpcEngine) observeInference(chat agentapi.ChatProvider) agentapi.ChatPr
 	return &inferenceProvider{chat: chat, begin: e.mapIndex.Inference}
 }
 
+// OmitsReasoning forwards the selected provider's request sizing policy.
+func (p *inferenceProvider) OmitsReasoning(req agentapi.ChatRequest) bool {
+	return agentapi.OmitsReasoning(p.chat, req)
+}
+
 func (p *inferenceProvider) Name() string { return p.chat.Name() }
 
 func (p *inferenceProvider) Stream(ctx context.Context, req agentapi.ChatRequest) (<-chan agentapi.ChatEvent, error) {

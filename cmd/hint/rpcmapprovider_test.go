@@ -134,3 +134,20 @@ func TestInferenceProviderCancellationWhileConsumerBlocked(t *testing.T) {
 		t.Fatalf("cancel release: active=%d releases=%d", active.Load(), releases.Load())
 	}
 }
+
+type inferenceReplayProvider struct{ inferenceTestProvider }
+
+func (inferenceReplayProvider) OmitsReasoning(req agentapi.ChatRequest) bool {
+	return len(req.Tools) == 0
+}
+
+func TestInferenceProviderForwardsReasoningPolicy(t *testing.T) {
+	p := &inferenceProvider{chat: inferenceReplayProvider{}}
+	if !p.OmitsReasoning(agentapi.ChatRequest{}) || p.OmitsReasoning(agentapi.ChatRequest{Tools: []agentapi.ToolSchema{{Name: "read"}}}) {
+		t.Fatal("wrapper lost request-specific reasoning policy")
+	}
+	p.chat = inferenceTestProvider{}
+	if p.OmitsReasoning(agentapi.ChatRequest{}) {
+		t.Fatal("assumed reasoning was optional for unknown provider")
+	}
+}

@@ -69,6 +69,10 @@ type wireToolCallFunction struct {
 	Arguments string `json:"arguments"`
 }
 
+func replaysToolReasoning(mode string, req agentapi.ChatRequest) bool {
+	return mode == config.ThinkingEnabled && len(req.Tools) > 0
+}
+
 // convertRequest maps an agentapi.ChatRequest onto the wire form. model is
 // the already-resolved model identifier (request override or profile
 // default). It returns *agentapi.Error with ErrInvalidRequest for content the
@@ -81,7 +85,7 @@ func convertRequest(model string, profile config.Profile, req agentapi.ChatReque
 	if mode != "" {
 		thinking = &wireThinking{Type: mode}
 	}
-	replay := mode == config.ThinkingEnabled && len(req.Tools) > 0
+	replay := replaysToolReasoning(mode, req)
 	if replay {
 		origin = reasoningOrigin(profile)
 	}

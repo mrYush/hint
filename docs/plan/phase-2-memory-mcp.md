@@ -530,6 +530,15 @@ Repeat in a workspace without access to either source and verify that no graph p
   The Hub catalog advertises 262,144 tokens and omits a separate output cap.
   A live rerun would be needed to measure the effect on this task, since the original receipt lacks component counts.
 
+Regression checks for changes to recovery follow the request through three stages.
+
+1. Estimate visible input for the selected route on a fresh turn and after resuming a replay fallback.
+   Preserve stored reasoning and check the same routing decision with workspace inference tracking enabled.
+2. Compare measured usage with the projected history before accepting a reduction.
+   An optional trace must never lower a previously measured prompt cost when the provider already excluded it.
+3. Exercise both a fitting summary and a verbose summary that exceeds the reserve.
+   Retain the eligible tool results until the final candidate fits and verify that the single published checkpoint matches the continuation.
+
 ### WP2.6 — A2A: `hint` among other agents
 
 **Branch:** `dev/wp2.6-a2a`

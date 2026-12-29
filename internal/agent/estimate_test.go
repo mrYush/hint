@@ -216,3 +216,12 @@ func TestCorrectionTracksOnlyRetainedMeasuredHistory(t *testing.T) {
 		}
 	}
 }
+
+func TestMeasuredPrefixWithZeroEstimatedWeight(t *testing.T) {
+	a := &Agent{estimator: charEstimator{}}
+	history := []agentapi.Message{agentapi.UserMessage("x"), agentapi.TextResult("id", "echo", "result").Message()}
+	size := a.correctedSize(history, compactionBudget{omitReasoning: true, baseline: usageBaseline{messages: 1, inputTokens: 110, toolTokens: 10}, toolTokens: 10})
+	if got := size(1, 0); got != 111 {
+		t.Fatalf("measured prefix plus result and catalog = %d, want 111", got)
+	}
+}
