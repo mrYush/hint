@@ -1,6 +1,6 @@
 # hint — Development Plan
 
-> Status: living document · Last updated: 2026-12-25
+> Status: living document · Last updated: 2026-12-29
 > Source of truth for the roadmap.
 > Detailed per-phase breakdowns live in [`docs/plan/`](docs/plan/).
 
@@ -62,6 +62,7 @@ Estimates assume one developer part-time; roughly halve them for full-time.
 | 2 | Local delegation: one Hint worker and a two-worker experiment | After v0.5.0 | — | [WP2.15](docs/plan/phase-2-memory-mcp.md#wp215--delegate-independent-checks-to-local-hint-workers) |
 | 2R | Post-v0.4 global review, product research and roadmap reset | Review in progress | Original timebox 2–3 wk | [phase-2r-review.md](docs/plan/phase-2r-review.md) |
 | — | First-attempt full solves scored by an external verifier | v0.5.0 | To estimate | [Release criteria](docs/plan/phase-2r-review.md#release-decisions) |
+| 2U | TUI UX, trust profiles and internet search | v0.5.0 | To estimate after search and isolation decisions | [Phase 2U](docs/plan/phase-2u-ux-trust-search.md) |
 | 3 | Multimodality, attachments, terminal images and voice | v0.6.0 | Re-estimate with Phase 4 | [Phase 3](docs/plan/phase-3-multimodality.md) |
 | 4 | Desktop GUI, editor and application integrations | v0.6.0 | Joint scope with Phase 3 | [Phase 4](docs/plan/phase-4-desktop-widgets.md) |
 | 5 | iPhone, iPad and Android clients | v0.7.0 | 10–16 wk | [Phase 5](docs/plan/phase-5-mobile.md) |
@@ -81,6 +82,7 @@ File undo, native shell isolation, sandbox timestamp preservation, `/goon` and t
 
 **The primary measure for v0.5.0 is the number of tasks fully solved on the first attempt at equal allowances.**
 An independent verifier grades the submitted work.
+The owner also assigned [TUI UX, trust profiles and internet search](docs/plan/phase-2u-ux-trust-search.md) to v0.5.0 on 2026-12-29; these are additional release scope, not a replacement for the existing measurement gates.
 Run optimization alongside product development from v0.5.0 onward.
 Ship measured improvements in any release that preserves verified quality.
 Apply the full efficiency and SDK readiness checks in v0.8.0 before distributing extensions.

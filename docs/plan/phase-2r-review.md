@@ -22,8 +22,8 @@ An archived implementation does not count as a completed package on develop.
 |---|---|---|
 | 1 | [#196](https://github.com/mrYush/hint/pull/196) for #192 and [#197](https://github.com/mrYush/hint/pull/197) for #193 | The [#192 port](phase-2-memory-mcp.md#provider-tool-names) merged in [#209](https://github.com/mrYush/hint/pull/209) at `aff14a8` and #196 closed. Evaluate #197 separately. |
 | 2 | [#169](https://github.com/mrYush/hint/pull/169) for #140, #170 and #171 | Reconcile the CTR evidence and efficiency definitions with this plan before scoring. |
-| 3 | [#186](https://github.com/mrYush/hint/pull/186) for #179 and [#187](https://github.com/mrYush/hint/pull/187) for #180 | Review command discovery and follow-up queues individually as backlog proposals. |
-| 4 | [#188](https://github.com/mrYush/hint/pull/188) for #181 and [#189](https://github.com/mrYush/hint/pull/189) for #182 | Reconcile connection selection and permission policy with the new core. |
+| 3 | [#186](https://github.com/mrYush/hint/pull/186) for #179 and [#187](https://github.com/mrYush/hint/pull/187) for #180 | Review command discovery as backlog; the follow-up queue in #180 now targets [WP2U.5](phase-2u-ux-trust-search.md#wp2u5--queued-messages-and-steering) for v0.5.0, while parallel-session exploration remains backlog. |
+| 4 | [#188](https://github.com/mrYush/hint/pull/188) for #181 and [#189](https://github.com/mrYush/hint/pull/189) for #182 | Keep connection selection in v0.6.0; reconcile permission policy #182 with the new core and [WP2U.1](phase-2u-ux-trust-search.md#wp2u1--permission-profiles-and-selection) for v0.5.0. |
 | 5 | [#190](https://github.com/mrYush/hint/pull/190) for #183 and [#191](https://github.com/mrYush/hint/pull/191) for #184 | Separate tool budgets from TUI warning and layout work. |
 | 6 | [#195](https://github.com/mrYush/hint/pull/195) for #185 | Publish sandbox instructions only after the described behavior is available. |
 
@@ -126,6 +126,12 @@ On the CTR task Hint reported success at 3.30% against a 2.20% target, while the
 These failures motivated [WP2R.4](#wp2r4--independent-verification-of-task-outcomes).
 
 **v0.5 — solve more tasks on the first attempt within the same budget.**
+
+On 2026-12-29 the owner added [Phase 2U](phase-2u-ux-trust-search.md) to v0.5.0: TUI UX, trust profiles and internet search.
+Its P0 and P1 release scope is additional to the quality, measurement and prerequisite gates below.
+Existing model and connection presets remain in the v0.6.0 scope; they are distinct from the v0.5.0 trust profiles.
+
+- [ ] Complete the Phase 2U release gate, or record the owner's explicit decision for any change of its P1 scope.
 
 - [ ] Record passing controls for #198, #199 and the measurement repairs, including effective request settings.
 - [ ] Record implementation and paired results for [#173](https://github.com/mrYush/hint/issues/173), [#174](https://github.com/mrYush/hint/issues/174), [#175](https://github.com/mrYush/hint/issues/175) and [#176](https://github.com/mrYush/hint/issues/176).

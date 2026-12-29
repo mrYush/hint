@@ -657,6 +657,9 @@ Decisions (2026-11-04):
 
 **Branch:** `dev/wp2.14-native-sandbox`
 
+[Phase 2U](phase-2u-ux-trust-search.md#wp2u2--recursive-read-grants-and-protected-data) targets enforceable subprocess boundaries for v0.5.0 and consumes this package rather than introducing a second sandbox.
+Unsupported platforms must follow its documented fail-closed or explicit-approval behavior.
+
 - [ ] Reassess [PR #151](https://github.com/mrYush/hint/pull/151) before relying on native isolation.
   The v0.4.3 shell runs on the host.
 - [ ] Test filesystem and network boundaries, permission denial, descendant cleanup and unsupported backends under [#152](https://github.com/mrYush/hint/issues/152) and [#153](https://github.com/mrYush/hint/issues/153).
