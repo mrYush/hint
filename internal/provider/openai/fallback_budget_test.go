@@ -128,3 +128,74 @@ func TestPrimaryDiscardsPlainFallbackUsageAfterToolCall(t *testing.T) {
 		})
 	}
 }
+
+func TestRepeatFailoverUsesFallbackPromptReceipt(t *testing.T) {
+	const repeatedOutput = "repeat line\n"
+	for _, tc := range []struct {
+		name                                string
+		primaryWindow, promptBytes, receipt int
+		oldOutput                           string
+		primaryCalls, fallbackCalls         int32
+		wantFinish                          agentapi.FinishReason
+	}{
+		{"measured prefix exceeds reserve with new result", 16000, 7200, 3100, "", 2, 1, agentapi.FinishError},
+		{"measured prefix fits with new result", 16000, 11600, 1800, "", 2, 2, agentapi.FinishStop},
+		{"retry after reducing measured prefix", 16000, 2800, 3100, strings.Repeat(repeatedOutput, 500), 3, 2, agentapi.FinishStop},
+		{"primary reduces prefix before failover", 3300, 2800, 3100, strings.Repeat(repeatedOutput, 500), 2, 2, agentapi.FinishStop},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var primaryCalls atomic.Int32
+			primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				primaryCalls.Add(1)
+				http.Error(w, "unavailable", http.StatusNotFound)
+			}))
+			defer primary.Close()
+			var calls atomic.Int32
+			fallback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) == 1 {
+					fmt.Fprintf(w, probeFrame+"\n\n", 1)
+					fmt.Fprintf(w, `data: {"choices":[],"usage":{"prompt_tokens":%d,"completion_tokens":10}}`+"\n\ndata: [DONE]\n\n", tc.receipt)
+					return
+				}
+				if tc.oldOutput != "" {
+					var req wireRequest
+					if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+						t.Error(err)
+					} else if len(req.Messages) < 3 || req.Messages[2].Content == nil || !strings.Contains(*req.Messages[2].Content, "previous line repeated") {
+						t.Error("fallback retry did not fold old tool output")
+					}
+				}
+				fmt.Fprint(w, completedReply)
+			}))
+			defer fallback.Close()
+			fp := testProfile(fallback.URL)
+			fp.Name, fp.ContextWindow = "secondary", 4000
+			l := agent.DefaultLimits()
+			l.MaxContextTokens = tc.primaryWindow
+			a := agent.New(router.New(New(testProfile(primary.URL)), router.WithFallback(New(fp))), agent.WithLimits(l), agent.WithTools(sizedProbe{bytes: 2000}))
+			var history []agentapi.Message
+			if tc.oldOutput != "" {
+				call := agentapi.Message{Role: agentapi.RoleAssistant, ToolCalls: []agentapi.ToolCall{{ID: "old", Name: "probe", Arguments: json.RawMessage("{}")}}}
+				history = append(history, agentapi.UserMessage("first"), call, agentapi.TextResult("old", "probe", tc.oldOutput).Message())
+			}
+			history = append(history, agentapi.UserMessage(strings.Repeat("x", tc.promptBytes)))
+			var finish agentapi.FinishReason
+			var checkpoints int
+			for ev := range a.RunTurn(t.Context(), history) {
+				switch ev.Kind {
+				case agentapi.EventCompaction:
+					checkpoints++
+				case agentapi.EventTurnEnd:
+					finish = ev.FinishReason
+				case agentapi.EventError:
+					if tc.wantFinish != agentapi.FinishError || ev.Err.Kind != agentapi.ErrContextOverflow {
+						t.Error(ev.Err)
+					}
+				}
+			}
+			if primaryCalls.Load() != tc.primaryCalls || calls.Load() != tc.fallbackCalls || finish != tc.wantFinish || (checkpoints > 0) != (tc.oldOutput != "") {
+				t.Fatalf("primary calls=%d fallback calls=%d finish=%s checkpoints=%d", primaryCalls.Load(), calls.Load(), finish, checkpoints)
+			}
+		})
+	}
+}

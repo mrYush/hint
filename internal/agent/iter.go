@@ -66,6 +66,9 @@ func (a *Agent) streamOnce(ctx context.Context, req agentapi.ChatRequest, out ch
 		case agentapi.ChatDone:
 			result := buildStreamResult(text.String(), thinking, calls, usage, ev.FinishReason)
 			result.profile = ev.Provider
+			if result.profile == "" {
+				result.profile = a.provider.Name()
+			}
 			result.replayReasoning = ev.ReplayReasoning
 			if thinking != nil && ev.ReasoningOrigin != "" {
 				// The router names the selected profile even when the fallback answered.

@@ -78,17 +78,7 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 			active = destination
 		}
 		if active.limits.MaxContextTokens > 0 {
-			visible := messages
-			if omit {
-				visible = dropThinking(messages)
-			}
-			base := lastUsage
-			if base.profile != "" && base.profile != profile {
-				base = usageBaseline{replayed: base.replayed}
-			}
-			if omit {
-				base.replayed = nil
-			}
+			visible, base := lastUsage.forRequest(messages, profile, omit)
 			input := active.occupancy(visible, toolTokens, base)
 			if active.overflowing(input) {
 				compacted, err := active.compact(ctx, messages, compactionBudget{
@@ -97,6 +87,7 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 				switch {
 				case err == nil:
 					messages = compacted
+					lastUsage = usageBaseline{replayed: lastUsage.replayed}
 				case ctx.Err() != nil || agentapi.KindOf(err) == agentapi.ErrCanceled:
 					endTurn(out, total, agentapi.FinishCanceled)
 					return
@@ -120,15 +111,11 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 			baseline := len(messages)
 			var err error
 			req := agentapi.ChatRequest{Messages: messages, Tools: tools}
+			var fallbackUsage usageBaseline
 			if fallback.Name != "" && !fallback.Resumed {
-				// Check the destination independently on every retry. A resumed
-				// fallback has already passed the active route's admission check.
-				budget := compactionBudget{omitReasoning: fallback.OmitsReasoning}
-				if !fallback.OmitsReasoning {
-					budget.baseline.replayed = lastUsage.replayed
-				}
-				input := budget.estimate(a.estimator, messages) + toolTokens
-				req.BlockFallback = destination.exceedsBudget(input)
+				visible, base := lastUsage.forRequest(messages, fallback.Name, fallback.OmitsReasoning)
+				fallbackUsage = base
+				req.BlockFallback = destination.exceedsBudget(destination.occupancy(visible, toolTokens, base))
 			}
 			res, err = a.streamOnce(ctx, req, out)
 			if err != nil {
@@ -172,6 +159,11 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 			if !omit {
 				budget.baseline.replayed = lastUsage.replayed
 			}
+			if req.BlockFallback && res.overflowProvider == fallback.Name {
+				// The router refused dispatch locally. Its measured prefix is
+				// still valid when projecting the savings from compaction.
+				budget.baseline = fallbackUsage
+			}
 			compacted, cerr := active.compact(ctx, messages, budget, out)
 			if cerr != nil {
 				if agentapi.KindOf(cerr) == agentapi.ErrCanceled {
@@ -183,6 +175,7 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 				return
 			}
 			messages = compacted
+			lastUsage = usageBaseline{replayed: lastUsage.replayed}
 		}
 
 		assistant := res.message
@@ -270,6 +263,18 @@ type usageBaseline struct {
 	messages    int
 	toolTokens  int64
 	replayed    []replayCharge
+}
+
+// forRequest selects the visible history and measurements for one destination.
+func (b usageBaseline) forRequest(messages []agentapi.Message, profile string, omitReasoning bool) ([]agentapi.Message, usageBaseline) {
+	if b.profile != profile {
+		b = usageBaseline{replayed: b.replayed}
+	}
+	if omitReasoning {
+		b.replayed = nil
+		messages = dropThinking(messages)
+	}
+	return messages, b
 }
 
 // A replayCharge belongs to one assistant message in the current RunTurn.

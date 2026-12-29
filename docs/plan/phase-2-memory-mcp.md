@@ -539,6 +539,8 @@ Regression checks for changes to recovery follow the request through three stage
    Check the projected request before dispatch and retry with a reduced history when eligible tool results can be shortened.
 2. Compare measured usage with the projected history before accepting a reduction.
    Reuse a measured prompt count only on the profile that produced it, including after a fallback tool call.
+   On consecutive failovers, check the unchanged prefix against the latest receipt from that fallback and add the new tool round.
+   After compaction, estimate the rewritten history before dispatching a retry.
    An optional trace must never lower a previously measured prompt cost when the provider already excluded it.
    Keep the measured cost of every replayed assistant output from the current turn when reducing earlier tool results or refreshing system instructions.
 3. Exercise both a fitting summary and a verbose summary that exceeds the reserve.

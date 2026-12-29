@@ -96,8 +96,8 @@ func contextLimit(reason string) *agentapi.Error {
 		"context overflow: %s. Start a new session or use a model with a larger context window", reason)
 }
 
-// compactionBudget describes the request being reduced. Only a proactive
-// pass uses measured input. Replay also retains measured output on a retry.
+// compactionBudget describes the request being reduced. Local admission checks
+// can use measured input. Replay also retains measured output on a retry.
 type compactionBudget struct {
 	toolTokens    int64
 	baseline      usageBaseline
