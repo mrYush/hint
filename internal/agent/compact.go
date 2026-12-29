@@ -158,6 +158,10 @@ func (a *Agent) compact(ctx context.Context, messages []agentapi.Message, budget
 		}
 		return nil, contextLimit("cannot reduce the history safely while keeping the current exchange")
 	}
+	// Recorders replace live history as soon as they see the checkpoint.
+	if err := (agentapi.ChatRequest{Messages: result}).Validate(); err != nil {
+		return nil, agentapi.WrapError(agentapi.ErrContextOverflow, err, "cannot save invalid reduced history, start a new session")
+	}
 	checkpoint.History = result
 	checkpoint.TokensAfter = int(after)
 	out <- agentapi.Event{Kind: agentapi.EventCompaction, Compaction: checkpoint}
@@ -221,6 +225,11 @@ func dropThinking(messages []agentapi.Message) []agentapi.Message {
 				continue
 			}
 			content = append(content, p)
+		}
+		if m.Role == agentapi.RoleAssistant && len(m.Content) > 0 && len(content) == 0 && len(m.ToolCalls) == 0 {
+			// A reasoning-only turn already sends empty text without replay.
+			// Keep that turn valid without claiming confirmed zero reasoning.
+			content = []agentapi.ContentPart{agentapi.Text("")}
 		}
 		m.Content = content
 		out[i] = m

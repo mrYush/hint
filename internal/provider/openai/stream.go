@@ -160,6 +160,7 @@ func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<-
 		if ev.Terminal() {
 			if ev.Kind == agentapi.ChatDone && (dec.emittedReasoning || dec.preserveReasoning) {
 				ev.ReasoningOrigin = reasoningOrigin(c.profile)
+				ev.ReplayReasoning = dec.preserveReasoning
 			}
 			terminal(ev)
 			return
@@ -383,7 +384,9 @@ func (d *decoder) finalizeAfter(delivered bool) ([]agentapi.ChatEvent, *agentapi
 		return nil, agentapi.WrapError(agentapi.ErrUnknown, err, "malformed tool call in stream")
 	}
 
-	if d.requireComplete && (!d.done || !d.textStop || d.malformed || d.failure != nil || len(calls) != 0) {
+	// An explicit output limit lets the compactor discard the partial
+	// summary and try local truncation. All framing checks still apply.
+	if d.requireComplete && (!d.done || (!d.textStop && d.finish != agentapi.FinishLength) || d.malformed || d.failure != nil || len(calls) != 0) {
 		return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "incomplete text stream, cannot confirm a complete response")
 	}
 

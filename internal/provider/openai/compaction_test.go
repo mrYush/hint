@@ -95,3 +95,139 @@ func TestOverflowRequiresConfirmedSummaryAndSmallerRetry(t *testing.T) {
 		})
 	}
 }
+
+func TestSummaryOutputLimitFallsBackToLocalTruncation(t *testing.T) {
+	const done = "data: [DONE]\n\n"
+	for _, tc := range []struct {
+		name, reason, ending string
+		recoverable          bool
+	}{
+		{"length", "length", done, true},
+		{"max tokens", "max_tokens", done, true},
+		{"missing terminator", "length", "", false},
+		{"malformed", "length", "data: {\n\n" + done, false},
+		{"filtered", "content_filter", done, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req wireRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+				switch calls.Add(1) {
+				case 1:
+					http.Error(w, `{"error":{"message":"maximum context length exceeded"}}`, http.StatusBadRequest)
+				case 2:
+					if len(req.Tools) != 0 || len(req.Messages) == 0 || req.Messages[0].Role != "system" {
+						t.Error("expected a summary request")
+					}
+					fmt.Fprintf(w, `data: {"choices":[{"delta":{"content":"partial"},"finish_reason":%q}]}`+"\n\n%s", tc.reason, tc.ending)
+				case 3:
+					if len(req.Messages) != 5 || req.Messages[2].Content == nil ||
+						!strings.Contains(*req.Messages[2].Content, "output truncated") {
+						t.Error("retry lost the original exchange or failed to clip the old result")
+					}
+					fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`+"\n\n"+done)
+				default:
+					t.Error("unexpected extra request")
+				}
+			}))
+			defer srv.Close()
+			a := agent.New(router.New(New(testProfile(srv.URL))), agent.WithTools(probeTool{}))
+			history := []agentapi.Message{agentapi.UserMessage("help"),
+				{Role: agentapi.RoleAssistant, ToolCalls: []agentapi.ToolCall{{ID: "a", Name: "probe", Arguments: json.RawMessage("{}")}}},
+				agentapi.TextResult("a", "probe", strings.Repeat("x", 8192)).Message(),
+				agentapi.AssistantMessage("saved"), agentapi.UserMessage("follow up")}
+			var finish agentapi.FinishReason
+			var checkpoints int
+			for ev := range a.RunTurn(t.Context(), history) {
+				if ev.Kind == agentapi.EventCompaction {
+					checkpoints++
+					if ev.Compaction.Summary != "" || ev.Compaction.MessagesReplaced != 0 {
+						t.Error("accepted a partial summary")
+					}
+				}
+				if ev.Kind == agentapi.EventTurnEnd {
+					finish = ev.FinishReason
+				}
+			}
+			if tc.recoverable {
+				if calls.Load() != 3 || checkpoints != 1 || finish != agentapi.FinishStop {
+					t.Fatalf("local recovery: calls=%d checkpoints=%d finish=%s", calls.Load(), checkpoints, finish)
+				}
+			} else if calls.Load() != 2 || checkpoints != 0 || finish != agentapi.FinishError {
+				t.Fatalf("unsafe recovery: calls=%d checkpoints=%d finish=%s", calls.Load(), checkpoints, finish)
+			}
+		})
+	}
+}
+
+func TestCompactionCountsReasoningOnRespondingRoute(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		replay bool
+		trace  string
+	}{
+		{"plain primary with hidden reasoning", false, ""},
+		{"plain primary with optional trace", false, strings.Repeat("trace ", 300)},
+		{"replay primary with measured output", true, "trace"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) == 1 {
+					if tc.trace != "" {
+						fmt.Fprintf(w, `data: {"choices":[{"delta":{"reasoning_content":%q}}]}`+"\n\n", tc.trace)
+					}
+					fmt.Fprintf(w, probeFrame+"\n\n", 1)
+					fmt.Fprint(w, `data: {"choices":[],"usage":{"prompt_tokens":3000,"completion_tokens":600,"completion_tokens_details":{"reasoning_tokens":575}}}`+"\n\ndata: [DONE]\n\n")
+					return
+				}
+				var req wireRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+				if len(req.Messages) != 3 || req.Messages[1].ReasoningContent != nil || req.Messages[2].ToolCallID != "call_1" {
+					t.Error("expected a plain continuation with only the visible call and result")
+				}
+				fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+			}))
+			defer srv.Close()
+			primary, fallback := testProfile("https://gateway.example"), testProfile("https://alternate.example")
+			primary.DeepSeekReplay = tc.replay
+			fallback.Name, fallback.DeepSeekReplay = "alternate", !tc.replay
+			p, f := New(primary), New(fallback)
+			p.url, f.url = srv.URL, srv.URL
+			l := agent.DefaultLimits()
+			l.PreserveToolReasoning, l.MaxContextTokens = true, 4000
+			a := agent.New(router.New(p, router.WithFallback(f)), agent.WithLimits(l), agent.WithTools(probeTool{}))
+			var finish agentapi.FinishReason
+			var usage agentapi.Usage
+			var failure *agentapi.Error
+			for ev := range a.RunTurn(t.Context(), []agentapi.Message{agentapi.UserMessage(strings.Repeat("data ", 2100))}) {
+				if ev.Kind == agentapi.EventUsage {
+					usage = *ev.Usage
+				}
+				if ev.Kind == agentapi.EventError {
+					failure = ev.Err
+				}
+				if ev.Kind == agentapi.EventTurnEnd {
+					finish = ev.FinishReason
+				}
+			}
+			if usage.Total() != 3600 || usage.ReasoningTokens != 575 {
+				t.Fatalf("lost billed tokens: %+v", usage)
+			}
+			if tc.replay {
+				if calls.Load() != 1 || finish != agentapi.FinishError || failure == nil || failure.Kind != agentapi.ErrContextOverflow {
+					t.Fatalf("missed replay cost: calls=%d finish=%s error=%v", calls.Load(), finish, failure)
+				}
+			} else if calls.Load() != 2 || finish != agentapi.FinishStop || failure != nil {
+				t.Fatalf("charged optional reasoning: calls=%d finish=%s error=%v", calls.Load(), finish, failure)
+			}
+		})
+	}
+}

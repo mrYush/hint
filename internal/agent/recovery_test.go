@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/mrYush/hint/internal/agent"
+	"github.com/mrYush/hint/internal/session"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
 
@@ -41,13 +42,67 @@ func TestCompactionFoldsLogsBeforeSummarizing(t *testing.T) {
 	}
 }
 
+func TestCompactionJournalsReasoningOnlyTurn(t *testing.T) {
+	for _, mode := range []string{"proactive", "reactive"} {
+		t.Run(mode, func(t *testing.T) {
+			history := oldResult("ok")
+			l := agent.DefaultLimits()
+			l.MaxContextTokens = 1000
+			p := &fakeProvider{}
+			if mode == "reactive" {
+				l.MaxContextTokens = 0
+				history[3] = agentapi.TextResult("old", "count", strings.Repeat("processing\n", 500)).Message()
+				p.scripts = append(p.scripts, script{events: []agentapi.ChatEvent{failure(agentapi.ErrContextOverflow)}})
+			}
+			history[4].Content = []agentapi.ContentPart{agentapi.Thinking(strings.Repeat("trace ", 700))}
+			p.scripts = append(p.scripts, script{events: []agentapi.ChatEvent{delta("verified"), done(agentapi.FinishStop)}})
+			store := session.NewStore(t.TempDir())
+			journal, err := store.Create(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := session.NewRecorder(journal, 1)
+			for _, m := range history[1:] {
+				if err := rec.Append(m); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a := agent.New(p, agent.WithLimits(l))
+			events := collect(t, a.RunTurn(t.Context(), history))
+			for _, ev := range events {
+				rec.Observe(ev)
+			}
+			if err := journal.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if rec.Err() != nil || countEvents(events, agentapi.EventCompaction) != 1 || len(p.calls) != len(p.scripts) {
+				t.Fatalf("journal error=%v calls=%d events=%v", rec.Err(), len(p.calls), events)
+			}
+			restored, err := store.Open(journal.Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := restored.Messages()
+			if err := restored.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 6 || len(got[1].ToolCalls) != 1 || got[1].ToolCalls[0].ID != got[2].ToolCallID ||
+				!reflect.DeepEqual(got[3], agentapi.AssistantMessage("")) || got[5].Text() != "verified" ||
+				history[4].Thinking() == "" {
+				t.Fatal("resumed history lost the tool pair, interrupted turn or subsequent answer")
+			}
+		})
+	}
+}
+
 func TestReplayCompactionUsesMeasuredOutput(t *testing.T) {
 	// The cold estimate fits easily. Counting the measured replayed output
 	// crosses the reserve even though prompt usage alone stays below it.
 	history := oldResult(strings.Repeat("x", 6000))
 	usage := &agentapi.Usage{InputTokens: 3000, OutputTokens: 600, ReasoningTokens: 500, CachedInputTokens: 1200}
 	p := &fakeProvider{scripts: []script{
-		{events: []agentapi.ChatEvent{toolCallEvent("new", "count", "{}"), {Kind: agentapi.ChatUsage, Usage: usage}, done(agentapi.FinishToolCalls)}},
+		{events: []agentapi.ChatEvent{toolCallEvent("new", "count", "{}"), {Kind: agentapi.ChatUsage, Usage: usage},
+			{Kind: agentapi.ChatDone, FinishReason: agentapi.FinishToolCalls, ReplayReasoning: true}}},
 		{events: []agentapi.ChatEvent{done(agentapi.FinishStop)}},
 	}}
 	calls := 0

@@ -11,9 +11,10 @@ import (
 // shape the loop needs: the assistant [agentapi.Message] to append, why the
 // stream ended, and this call's [agentapi.Usage].
 type streamResult struct {
-	message agentapi.Message
-	finish  agentapi.FinishReason
-	usage   agentapi.Usage
+	message         agentapi.Message
+	finish          agentapi.FinishReason
+	usage           agentapi.Usage
+	replayReasoning bool
 	// overflow is set instead of returning an error: a context-overflow
 	// ChatError is a normal, expected branch of the loop's state machine
 	// (compact and retry), not a failure the caller should report as one.
@@ -62,6 +63,7 @@ func (a *Agent) streamOnce(ctx context.Context, req agentapi.ChatRequest, out ch
 			usage = *ev.Usage
 		case agentapi.ChatDone:
 			result := buildStreamResult(text.String(), thinking, calls, usage, ev.FinishReason)
+			result.replayReasoning = ev.ReplayReasoning
 			if thinking != nil && ev.ReasoningOrigin != "" {
 				// The router names the selected profile even when the fallback answered.
 				result.message.ReplayProfile = a.provider.Name()

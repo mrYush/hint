@@ -78,6 +78,9 @@ const (
 type ChatEvent struct {
 	// ReasoningOrigin binds private thinking to its source for replay. It is set on ChatDone.
 	ReasoningOrigin string `json:"reasoning_origin,omitempty"`
+	// ReplayReasoning on ChatDone means the responding provider includes
+	// reasoning in subsequent tool requests on this route.
+	ReplayReasoning bool `json:"replay_reasoning,omitempty"`
 
 	// Kind selects the payload. Always set.
 	Kind ChatEventKind `json:"kind"`

@@ -111,10 +111,13 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 					messages:    baseline,
 					toolTokens:  toolTokens,
 				}
-				if replay && res.usage.InputTokens > 0 && res.usage.OutputTokens > 0 {
-					// The entire generated turn is replayed. Count its actual
-					// cost once, then estimate only newly appended tool results.
+				// A fallback can require preservation even when the responding
+				// route omits reasoning. Only count output sent back on that route.
+				if replay && res.replayReasoning && res.usage.InputTokens > 0 && res.usage.OutputTokens > 0 {
 					lastUsage.inputTokens = res.usage.Total()
+					lastUsage.messages++
+				} else if !res.replayReasoning && res.usage.InputTokens > 0 && res.message.Thinking() != "" {
+					lastUsage.inputTokens += a.estimator.Estimate(dropThinking([]agentapi.Message{res.message}))
 					lastUsage.messages++
 				}
 				break

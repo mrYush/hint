@@ -43,8 +43,9 @@ type ChatRequest struct {
 	Temperature *float64 `json:"temperature,omitempty"`
 	// MaxTokens caps the response length. Zero means the provider default.
 	MaxTokens int `json:"max_tokens,omitempty"`
-	// RequireComplete asks the adapter to reject inferred or incomplete
-	// text endings when a reply will replace durable history.
+	// RequireComplete requires a confirmed text ending before replacing
+	// durable history. A confirmed output limit is reported as FinishLength
+	// so the caller can discard the partial text and recover locally.
 	// This is a local validation policy and stays off the provider wire.
 	RequireComplete bool `json:"require_complete,omitempty"`
 }

@@ -60,6 +60,18 @@ func lastAgentEvent(events []agentapi.Event, kind agentapi.EventKind) *agentapi.
 	return nil
 }
 
+func TestCompactRejectsInvalidCheckpoint(t *testing.T) {
+	a := &Agent{limits: Limits{MaxContextTokens: 100, CompactThreshold: 0.8},
+		estimator: thinkingAwareEstimator{big: 1000, small: 10}}
+	history := []agentapi.Message{{Role: agentapi.RoleUser},
+		{Role: agentapi.RoleAssistant, Content: []agentapi.ContentPart{agentapi.Thinking("trace")}}}
+	out := make(chan agentapi.Event, 1)
+	_, err := a.compact(t.Context(), history, compactionBudget{}, out)
+	if agentapi.KindOf(err) != agentapi.ErrContextOverflow || len(out) != 0 {
+		t.Fatalf("invalid checkpoint escaped: err=%v events=%d", err, len(out))
+	}
+}
+
 // TestCompact_ThinkingOnlyShortcut checks that dropping PartThinking alone,
 // without ever calling the Compactor, is enough when the estimator says so
 // — reasoning is optional on this request without tools, and a real

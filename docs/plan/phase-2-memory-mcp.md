@@ -512,8 +512,11 @@ Repeat in a workspace without access to either source and verify that no graph p
 - ✅ Fold repeated lines in older tool results before removing optional thinking and summarizing earlier turns.
   As a last resort, retain the beginning and end of older tool results with a visible omission marker and keep the latest batch intact.
 - ✅ Write the reduced history through the existing session compaction record and restore it on resume.
+  Validate the checkpoint before publication and retain an interrupted reasoning-only turn as empty text when optional reasoning is removed.
   A summary from the OpenAI-compatible adapter requires an explicit text finish, a complete stream and valid frames before it can replace history.
+  Discard an explicitly length-limited summary and try local truncation of older tool output.
 - ✅ Use reported prompt usage, the cost of replayed output and the current tool catalog to trigger proactive reduction at 80% occupancy.
+  Count measured reasoning toward the next tool request only when the responding route replays it, while retaining all billed usage.
   Reserve 4,096 tokens for output or one fifth of a small window, whichever is smaller.
   Apply measured estimation errors only to retained history, excluding the new summary, appended tool batch and catalog.
   Allow one smaller retry after a context refusal before visible output, with no repeat of completed tools.
