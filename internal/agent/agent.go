@@ -172,11 +172,13 @@ func New(p agentapi.ChatProvider, opts ...Option) *Agent {
 		provider:  p,
 		tools:     make(map[string]agentapi.Tool),
 		limits:    DefaultLimits(),
-		compactor: &llmCompactor{provider: p},
 		estimator: charEstimator{},
 	}
 	for _, opt := range opts {
 		opt(a)
+	}
+	if a.compactor == nil {
+		a.compactor = &llmCompactor{agent: a}
 	}
 	return a
 }

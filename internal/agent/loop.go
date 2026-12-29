@@ -70,13 +70,12 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 		snapshot := agentapi.ChatRequest{Messages: messages, Tools: tools}
 		omit := agentapi.OmitsReasoning(a.provider, snapshot)
 		fallback := agentapi.FallbackFor(a.provider, snapshot)
-		destination := *a
-		if fallback.ContextWindow > 0 {
-			destination.limits.MaxContextTokens = fallback.ContextWindow
-		}
+		destination := a.forFallback(fallback)
+		profile := a.provider.Name()
 		active := a
 		if fallback.Resumed {
-			active = &destination
+			profile = fallback.Name
+			active = destination
 		}
 		if active.limits.MaxContextTokens > 0 {
 			visible := messages
@@ -84,6 +83,9 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 				visible = dropThinking(messages)
 			}
 			base := lastUsage
+			if base.profile != "" && base.profile != profile {
+				base = usageBaseline{replayed: base.replayed}
+			}
 			if omit {
 				base.replayed = nil
 			}
@@ -141,6 +143,7 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 			total = total.Add(res.usage)
 			if !res.overflow {
 				lastUsage = usageBaseline{
+					profile:     res.profile,
 					inputTokens: res.usage.InputTokens,
 					replayed:    lastUsage.replayed,
 					messages:    baseline,
@@ -162,7 +165,7 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 				return
 			}
 			if fallback.Name != "" && res.overflowProvider == fallback.Name {
-				active = &destination
+				active = destination
 				omit = fallback.OmitsReasoning
 			}
 			budget := compactionBudget{toolTokens: toolTokens, reactive: true, replay: replay, omitReasoning: omit}
@@ -262,6 +265,7 @@ func samePrefix(a, b []agentapi.Message) bool {
 // catalog cost of the same request. Provider input usage already includes
 // its tools; adding the entire catalog again would count them twice.
 type usageBaseline struct {
+	profile     string
 	inputTokens int64
 	messages    int
 	toolTokens  int64

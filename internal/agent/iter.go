@@ -11,6 +11,7 @@ import (
 // shape the loop needs: the assistant [agentapi.Message] to append, why the
 // stream ended, and this call's [agentapi.Usage].
 type streamResult struct {
+	profile         string
 	message         agentapi.Message
 	finish          agentapi.FinishReason
 	usage           agentapi.Usage
@@ -64,6 +65,7 @@ func (a *Agent) streamOnce(ctx context.Context, req agentapi.ChatRequest, out ch
 			usage = *ev.Usage
 		case agentapi.ChatDone:
 			result := buildStreamResult(text.String(), thinking, calls, usage, ev.FinishReason)
+			result.profile = ev.Provider
 			result.replayReasoning = ev.ReplayReasoning
 			if thinking != nil && ev.ReasoningOrigin != "" {
 				// The router names the selected profile even when the fallback answered.

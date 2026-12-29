@@ -76,6 +76,8 @@ const (
 // does not recognise a Kind must skip the event rather than fail — new kinds
 // are additive.
 type ChatEvent struct {
+	// Provider on ChatDone identifies the responding profile for token accounting.
+	Provider string `json:"provider,omitempty"`
 	// ReasoningOrigin binds private thinking to its source for replay. It is set on ChatDone.
 	ReasoningOrigin string `json:"reasoning_origin,omitempty"`
 	// ReplayReasoning on ChatDone means the responding provider includes

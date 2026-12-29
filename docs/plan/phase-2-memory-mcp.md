@@ -535,8 +535,10 @@ Regression checks for changes to recovery follow the request through three stage
 1. Estimate visible input for the selected route on a fresh turn and after resuming a replay fallback.
    Preserve stored reasoning and check the same routing decision with workspace inference tracking enabled.
    Use the destination profile’s context window on failover and resume, inheriting the selected window if the fallback has none.
+   Check summary requests against both profiles and clip older tool results locally if the summary cannot be routed.
    Check the projected request before dispatch and retry with a reduced history when eligible tool results can be shortened.
 2. Compare measured usage with the projected history before accepting a reduction.
+   Reuse a measured prompt count only on the profile that produced it, including after a fallback tool call.
    An optional trace must never lower a previously measured prompt cost when the provider already excluded it.
    Keep the measured cost of every replayed assistant output from the current turn when reducing earlier tool results or refreshing system instructions.
 3. Exercise both a fitting summary and a verbose summary that exceeds the reserve.

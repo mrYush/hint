@@ -19,7 +19,7 @@ const compactSystemPrompt = "Summarize the conversation so far for a colleague "
 // same [agentapi.ChatProvider] the agent already talks to for a plain-text
 // summary, with no tools offered.
 type llmCompactor struct {
-	provider agentapi.ChatProvider
+	agent *Agent
 }
 
 func (c *llmCompactor) Compact(ctx context.Context, messages []agentapi.Message) (string, error) {
@@ -28,7 +28,14 @@ func (c *llmCompactor) Compact(ctx context.Context, messages []agentapi.Message)
 		Messages:        append([]agentapi.Message{agentapi.SystemMessage(compactSystemPrompt)}, messages...),
 	}
 
-	events, err := c.provider.Stream(ctx, req)
+	a := c.agent
+	input := a.estimator.Estimate(req.Messages)
+	if a.exceedsBudget(input) {
+		return "", contextLimit("summary request exceeds the reserved input limit")
+	}
+	fallback := agentapi.FallbackFor(a.provider, req)
+	req.BlockFallback = fallback.Name != "" && a.forFallback(fallback).exceedsBudget(input)
+	events, err := a.provider.Stream(ctx, req)
 	if err != nil {
 		return "", err
 	}
@@ -54,6 +61,16 @@ func (c *llmCompactor) Compact(ctx context.Context, messages []agentapi.Message)
 		}
 	}
 	return "", agentapi.NewError(agentapi.ErrUnknown, "summary stream ended without a terminal event")
+}
+
+// forFallback uses the destination window when the profile specifies one.
+func (a *Agent) forFallback(route agentapi.FallbackRoute) *Agent {
+	if route.ContextWindow <= 0 {
+		return a
+	}
+	destination := *a
+	destination.limits.MaxContextTokens = route.ContextWindow
+	return &destination
 }
 
 // inputLimit reserves room for a reply independently of the soft trigger.

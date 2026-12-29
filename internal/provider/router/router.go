@@ -258,6 +258,7 @@ func (r *Router) attempt(ctx context.Context, p agentapi.ChatProvider, req agent
 		case agentapi.ChatUsage:
 			usage = &ev
 		case agentapi.ChatDone:
+			ev.Provider = p.Name()
 			if usage != nil {
 				r.deliver(ctx, out, *usage)
 			}

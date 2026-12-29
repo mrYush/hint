@@ -130,7 +130,7 @@ func TestChatEventRoundTrip(t *testing.T) {
 			ID: "call_1", Name: "glob", Arguments: json.RawMessage(`{"pattern":"**/*.go"}`),
 		}},
 		"usage": {Kind: agentapi.ChatUsage, Usage: &usage},
-		"done":  {Kind: agentapi.ChatDone, FinishReason: agentapi.FinishToolCalls, ReasoningOrigin: "source", ReplayReasoning: true},
+		"done":  {Kind: agentapi.ChatDone, FinishReason: agentapi.FinishToolCalls, Provider: "secondary", ReasoningOrigin: "source", ReplayReasoning: true},
 		"error": {Kind: agentapi.ChatError, Err: &agentapi.Error{
 			Kind: agentapi.ErrRateLimited, Message: "slow down", Provider: "api-bar",
 			StatusCode: 429, RetryAfterSeconds: 20,
