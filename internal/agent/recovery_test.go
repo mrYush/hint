@@ -298,3 +298,27 @@ func TestVerboseSummaryLeavesToolResultsAvailableForTruncation(t *testing.T) {
 		})
 	}
 }
+
+func TestCompactionCannotDiscountRetainedReplayOutput(t *testing.T) {
+	for _, input := range []int64{500, 0} {
+		usage := agentapi.Usage{InputTokens: input, OutputTokens: 3300, ReasoningTokens: 3290}
+		p := &fakeProvider{scripts: []script{{events: []agentapi.ChatEvent{
+			{Kind: agentapi.ChatThinkingDelta, Text: strings.Repeat("a~^/", 1250)},
+			toolCallEvent("new", "count", "{}"), {Kind: agentapi.ChatUsage, Usage: &usage},
+			{Kind: agentapi.ChatDone, FinishReason: agentapi.FinishToolCalls, ReplayReasoning: true},
+		}}, {events: []agentapi.ChatEvent{done(agentapi.FinishStop)}}}}
+		l := agent.DefaultLimits()
+		l.MaxContextTokens, l.PreserveToolReasoning = 4000, true
+		calls := 0
+		a := agent.New(p, agent.WithTools(countingTool{&calls}), agent.WithLimits(l))
+		events := collect(t, a.RunTurn(t.Context(), oldResult(strings.Repeat("x", 7000))))
+		failure := lastEvent(events, agentapi.EventError)
+		if len(p.calls) != 1 || calls != 1 || lastEvent(events, agentapi.EventCompaction) != nil || failure == nil || failure.Err.Kind != agentapi.ErrContextOverflow {
+			t.Fatalf("requests=%d tool calls=%d error=%v", len(p.calls), calls, failure)
+		}
+		billed := lastEvent(events, agentapi.EventUsage)
+		if billed == nil || *billed.Usage != usage {
+			t.Fatalf("lost confirmed usage: %v", billed)
+		}
+	}
+}

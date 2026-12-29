@@ -158,6 +158,11 @@ func (r *Router) run(ctx context.Context, req agentapi.ChatRequest, out chan<- a
 		_, _ = fmt.Fprintf(r.noticeWriter(), "hint: provider %q failed (%s), falling back to %q\n",
 			r.primary.Name(), err.Kind, r.fallback.Name())
 	}
+	if req.BlockReplayFallback && !agentapi.OmitsReasoning(r.fallback, req) {
+		err := agentapi.NewError(agentapi.ErrContextOverflow, "fallback reasoning replay exceeds the reserved input limit").WithProvider(r.fallback.Name())
+		r.deliver(ctx, out, agentapi.ChatEvent{Kind: agentapi.ChatError, Err: err})
+		return
+	}
 	if onFallback != nil {
 		onFallback()
 	}

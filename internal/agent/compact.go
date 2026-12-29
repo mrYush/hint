@@ -80,7 +80,7 @@ func contextLimit(reason string) *agentapi.Error {
 }
 
 // compactionBudget describes the request being reduced. Only a proactive
-// pass can use a previous request's measured usage as its baseline.
+// pass uses measured input. Replay also retains measured output on a retry.
 type compactionBudget struct {
 	toolTokens    int64
 	baseline      usageBaseline
@@ -101,14 +101,18 @@ func (b compactionBudget) estimate(e Estimator, messages []agentapi.Message) int
 // summary each have their own estimates and never inherit that correction.
 func (a *Agent) correctedSize(messages []agentapi.Message, budget compactionBudget) func(int64, int64) int64 {
 	base := budget.baseline
-	var measured, extra, appended int64
-	if base.inputTokens > 0 && base.messages > 0 && base.messages <= len(messages) {
+	var measured, extra, appended, replayAdjustment int64
+	if base.messages > 0 && base.messages <= len(messages) {
 		appended = budget.estimate(a.estimator, messages[base.messages:])
 		measured = budget.estimate(a.estimator, messages) - appended
 		extra = max(0, base.inputTokens-base.toolTokens-measured)
+		if base.replayOutput > 0 && budget.replay && !budget.omitReasoning && base.messages < len(messages) {
+			// Replay preserves this assistant verbatim even as earlier tool results shrink.
+			replayAdjustment = base.replayOutput + budget.estimate(a.estimator, messages[base.messages+1:]) - appended
+		}
 	}
 	return func(estimate, summary int64) int64 {
-		total := estimate + budget.toolTokens
+		total := estimate + budget.toolTokens + replayAdjustment
 		if measured == 0 {
 			// With no estimated prefix weight, its measured cost cannot be prorated.
 			return total + extra

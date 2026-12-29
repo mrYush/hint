@@ -23,13 +23,13 @@ func TestOccupancyAccountsForToolCatalog(t *testing.T) {
 		want     int64
 	}{
 		{name: "cold", tools: 30, want: 34},
-		{name: "warm unchanged", baseline: usageBaseline{100, 1, 30}, tools: 30, want: 102},
-		{name: "warm growth", baseline: usageBaseline{100, 1, 30}, tools: 60, want: 132},
-		{name: "warm shrink", baseline: usageBaseline{100, 1, 30}, tools: 10, want: 82},
-		{name: "shrink stays nonnegative", baseline: usageBaseline{10, 1, 50}, tools: 0, want: 0},
-		{name: "missing usage", baseline: usageBaseline{0, 1, 30}, tools: 60, want: 64},
-		{name: "negative baseline", baseline: usageBaseline{100, -1, 30}, tools: 60, want: 64},
-		{name: "shortened history", baseline: usageBaseline{100, 3, 30}, tools: 60, want: 64},
+		{name: "warm unchanged", baseline: usageBaseline{inputTokens: 100, messages: 1, toolTokens: 30}, tools: 30, want: 102},
+		{name: "warm growth", baseline: usageBaseline{inputTokens: 100, messages: 1, toolTokens: 30}, tools: 60, want: 132},
+		{name: "warm shrink", baseline: usageBaseline{inputTokens: 100, messages: 1, toolTokens: 30}, tools: 10, want: 82},
+		{name: "shrink stays nonnegative", baseline: usageBaseline{inputTokens: 10, messages: 1, toolTokens: 50}, tools: 0, want: 0},
+		{name: "missing usage", baseline: usageBaseline{inputTokens: 0, messages: 1, toolTokens: 30}, tools: 60, want: 64},
+		{name: "negative baseline", baseline: usageBaseline{inputTokens: 100, messages: -1, toolTokens: 30}, tools: 60, want: 64},
+		{name: "shortened history", baseline: usageBaseline{inputTokens: 100, messages: 3, toolTokens: 30}, tools: 60, want: 64},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := a.occupancy(messages, tt.tools, tt.baseline); got != tt.want {

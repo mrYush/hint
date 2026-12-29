@@ -18,7 +18,8 @@ type streamResult struct {
 	// overflow is set instead of returning an error: a context-overflow
 	// ChatError is a normal, expected branch of the loop's state machine
 	// (compact and retry), not a failure the caller should report as one.
-	overflow bool
+	overflow         bool
+	overflowProvider string
 }
 
 // streamOnce sends the estimated request snapshot to the provider and
@@ -73,7 +74,7 @@ func (a *Agent) streamOnce(ctx context.Context, req agentapi.ChatRequest, out ch
 		case agentapi.ChatError:
 			// Retrying after visible output would splice two answers together.
 			if agentapi.KindOf(ev.Err) == agentapi.ErrContextOverflow && text.Len() == 0 && (thinking == nil || thinking.Len() == 0) {
-				return streamResult{overflow: true, usage: usage}, nil
+				return streamResult{overflow: true, usage: usage, overflowProvider: ev.Err.Provider}, nil
 			}
 			return streamResult{}, ev.Err
 		}

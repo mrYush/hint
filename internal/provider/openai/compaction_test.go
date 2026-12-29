@@ -293,3 +293,80 @@ func TestResumedToolRouteSizesOptionalReasoning(t *testing.T) {
 		})
 	}
 }
+
+func TestFailoverChecksReplayInputBeforeSending(t *testing.T) {
+	for _, tc := range []struct {
+		name                                                    string
+		traceBytes, oldResultBytes, primaryCalls, fallbackCalls int
+	}{
+		{"protected trace exceeds reserve", 15000, 0, 1, 0},
+		{"fits without compaction", 1000, 0, 1, 1},
+		{"fits after clipping an older result", 8500, 6000, 2, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var primaryCalls, fallbackCalls, checkpoints int32
+			primaryServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				atomic.AddInt32(&primaryCalls, 1)
+				http.Error(w, "model unavailable", http.StatusNotFound)
+			}))
+			defer primaryServer.Close()
+			trace := strings.Repeat("x", tc.traceBytes)
+			fallbackServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				atomic.AddInt32(&fallbackCalls, 1)
+				var req wireRequest
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+					return
+				}
+				if len(req.Messages) < 3 {
+					t.Error("lost message history")
+					return
+				}
+				m := req.Messages[len(req.Messages)-2]
+				if m.ReasoningContent == nil || *m.ReasoningContent != trace {
+					t.Error("fallback lost the protected trace")
+				}
+				if tc.oldResultBytes > 0 && (req.Messages[2].Content == nil || !strings.Contains(*req.Messages[2].Content, "output truncated")) {
+					t.Error("fallback received the original tool output")
+				}
+				fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+			}))
+			defer fallbackServer.Close()
+			profile := testProfile(fallbackServer.URL)
+			profile.Name, profile.DeepSeekReplay = "secondary", true
+			fallback := New(profile)
+			r := router.New(New(testProfile(primaryServer.URL)), router.WithFallback(fallback))
+			history := []agentapi.Message{agentapi.UserMessage("first")}
+			if tc.oldResultBytes > 0 {
+				history = append(history, agentapi.Message{Role: agentapi.RoleAssistant, Content: []agentapi.ContentPart{agentapi.Thinking("")}, ToolCalls: []agentapi.ToolCall{{ID: "old", Name: "probe", Arguments: json.RawMessage("{}")}}},
+					agentapi.TextResult("old", "probe", strings.Repeat("x", tc.oldResultBytes)).Message())
+			}
+			m := agentapi.AssistantMessage("saved")
+			m.ReasoningOrigin = fallback.ReplayOrigin()
+			m.Content = append(m.Content, agentapi.Thinking(trace))
+			history = append(history, m, agentapi.UserMessage("continue"))
+			l := agent.DefaultLimits()
+			l.PreserveToolReasoning, l.MaxContextTokens = true, 4000
+			a := agent.New(r, agent.WithLimits(l), agent.WithTools(probeTool{}))
+			var finish agentapi.FinishReason
+			for ev := range a.RunTurn(t.Context(), history) {
+				switch ev.Kind {
+				case agentapi.EventCompaction:
+					checkpoints++
+				case agentapi.EventError:
+					if tc.fallbackCalls != 0 || ev.Err.Kind != agentapi.ErrContextOverflow {
+						t.Error(ev.Err)
+					}
+				case agentapi.EventTurnEnd:
+					finish = ev.FinishReason
+				}
+			}
+			if int(atomic.LoadInt32(&primaryCalls)) != tc.primaryCalls || int(atomic.LoadInt32(&fallbackCalls)) != tc.fallbackCalls || int(checkpoints) != tc.primaryCalls-1 {
+				t.Fatalf("primary=%d fallback=%d checkpoints=%d", primaryCalls, fallbackCalls, checkpoints)
+			}
+			if (tc.fallbackCalls == 0 && finish != agentapi.FinishError) || (tc.fallbackCalls > 0 && finish != agentapi.FinishStop) {
+				t.Fatalf("finish=%s", finish)
+			}
+		})
+	}
+}

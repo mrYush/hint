@@ -534,8 +534,10 @@ Regression checks for changes to recovery follow the request through three stage
 
 1. Estimate visible input for the selected route on a fresh turn and after resuming a replay fallback.
    Preserve stored reasoning and check the same routing decision with workspace inference tracking enabled.
+   On failover, check the full replay estimate before dispatch and retry with a reduced history when eligible tool results can be shortened.
 2. Compare measured usage with the projected history before accepting a reduction.
    An optional trace must never lower a previously measured prompt cost when the provider already excluded it.
+   Keep the measured cost of the latest replayed assistant output when reducing earlier tool results.
 3. Exercise both a fitting summary and a verbose summary that exceeds the reserve.
    Retain the eligible tool results until the final candidate fits and verify that the single published checkpoint matches the continuation.
 

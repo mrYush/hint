@@ -37,6 +37,9 @@ func OmitsReasoning(p ChatProvider, req ChatRequest) bool {
 
 // ChatRequest is one call to a [ChatProvider].
 type ChatRequest struct {
+	// BlockReplayFallback is a local admission decision for this message snapshot.
+	// A router must check it before switching to a fallback that sends reasoning.
+	BlockReplayFallback bool `json:"-"`
 	// Model is the provider-specific model identifier. Empty means the
 	// profile's configured default.
 	Model string `json:"model,omitempty"`

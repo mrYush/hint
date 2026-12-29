@@ -99,7 +99,13 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 		for attempt := 0; ; attempt++ {
 			baseline := len(messages)
 			var err error
-			res, err = a.streamOnce(ctx, agentapi.ChatRequest{Messages: messages, Tools: tools}, out)
+			req := agentapi.ChatRequest{Messages: messages, Tools: tools}
+			if replay && omit && a.limits.OutputReserveTokens > 0 && a.limits.MaxContextTokens > 0 {
+				// A plain primary can omit traces that its fallback must replay.
+				// Recompute the decision for each reduced retry snapshot.
+				req.BlockReplayFallback = a.exceedsBudget(a.estimator.Estimate(messages) + toolTokens)
+			}
+			res, err = a.streamOnce(ctx, req, out)
 			if err != nil {
 				if agentapi.KindOf(err) == agentapi.ErrCanceled {
 					endTurn(out, total, agentapi.FinishCanceled)
@@ -118,9 +124,8 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 				}
 				// A fallback can require preservation even when the responding
 				// route omits reasoning. Only count output sent back on that route.
-				if replay && res.replayReasoning && res.usage.InputTokens > 0 && res.usage.OutputTokens > 0 {
-					lastUsage.inputTokens = res.usage.Total()
-					lastUsage.messages++
+				if replay && res.replayReasoning && res.usage.OutputTokens > 0 {
+					lastUsage.replayOutput = res.usage.OutputTokens
 				} else if !res.replayReasoning && res.usage.InputTokens > 0 && res.message.Thinking() != "" {
 					lastUsage.inputTokens += a.estimator.Estimate(dropThinking([]agentapi.Message{res.message}))
 					lastUsage.messages++
@@ -132,8 +137,11 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 				endTurn(out, total, agentapi.FinishError)
 				return
 			}
+			// A replay fallback can also refuse a request that passed our local estimate.
+			fallbackRefused := replay && res.overflowProvider != "" && res.overflowProvider != a.provider.Name()
 			compacted, cerr := a.compact(ctx, messages, compactionBudget{
-				toolTokens: toolTokens, reactive: true, replay: replay, omitReasoning: omit,
+				toolTokens: toolTokens, reactive: true, replay: replay, omitReasoning: omit && !fallbackRefused,
+				baseline: usageBaseline{messages: lastUsage.messages, replayOutput: lastUsage.replayOutput},
 			}, out)
 			if cerr != nil {
 				if agentapi.KindOf(cerr) == agentapi.ErrCanceled {
@@ -230,6 +238,8 @@ type usageBaseline struct {
 	inputTokens int64
 	messages    int
 	toolTokens  int64
+	// replayOutput is the measured cost of the assistant immediately after the prefix.
+	replayOutput int64
 }
 
 // occupancy estimates the next request's input cost. Warm requests reuse
@@ -239,8 +249,18 @@ type usageBaseline struct {
 // baseline; absent usage or an invalid offset also requires a cold estimate
 // of all messages and the actual tool catalog.
 func (a *Agent) occupancy(messages []agentapi.Message, toolTokens int64, baseline usageBaseline) int64 {
-	if baseline.inputTokens > 0 && baseline.messages >= 0 && baseline.messages <= len(messages) {
-		return max(0, baseline.inputTokens+a.estimator.Estimate(messages[baseline.messages:])+toolTokens-baseline.toolTokens)
+	if baseline.messages >= 0 && baseline.messages <= len(messages) {
+		tail := messages[baseline.messages:]
+		if baseline.replayOutput > 0 && len(tail) > 0 {
+			prompt := baseline.inputTokens - baseline.toolTokens
+			if baseline.inputTokens <= 0 {
+				prompt = a.estimator.Estimate(messages[:baseline.messages])
+			}
+			return max(0, prompt+toolTokens) + baseline.replayOutput + a.estimator.Estimate(tail[1:])
+		}
+		if baseline.inputTokens > 0 {
+			return max(0, baseline.inputTokens+a.estimator.Estimate(tail)+toolTokens-baseline.toolTokens)
+		}
 	}
 	return max(0, a.estimator.Estimate(messages)+toolTokens)
 }
