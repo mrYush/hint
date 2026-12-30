@@ -1,6 +1,6 @@
 # hint — Development Plan
 
-> Status: living document · Last updated: 2026-12-29
+> Status: living document · Last updated: 2026-12-30
 > Source of truth for the roadmap.
 > Detailed per-phase breakdowns live in [`docs/plan/`](docs/plan/).
 
@@ -62,6 +62,8 @@ Estimates assume one developer part-time; roughly halve them for full-time.
 | 2 | Local delegation: one Hint worker and a two-worker experiment | After v0.5.0 | — | [WP2.15](docs/plan/phase-2-memory-mcp.md#wp215--delegate-independent-checks-to-local-hint-workers) |
 | 2R | Post-v0.4 global review, product research and roadmap reset | Review in progress | Original timebox 2–3 wk | [phase-2r-review.md](docs/plan/phase-2r-review.md) |
 | — | First-attempt full solves scored by an external verifier | v0.5.0 | To estimate | [Release criteria](docs/plan/phase-2r-review.md#release-decisions) |
+| 2R | P1 decision interface and deterministic checks | v0.5.0 | To estimate | [WP2R.7](docs/plan/phase-2r-review.md#wp2r7--evaluate-a-cpu-model-for-stop-or-continue-decisions) · [#157](https://github.com/mrYush/hint/issues/157) |
+| 2R | Local decision model research and training | Parallel research, live comparison by v0.6.0 | To estimate | [WP2R.14](docs/plan/phase-2r-review.md#wp2r14--train-and-evaluate-a-small-local-decision-model) · [#229](https://github.com/mrYush/hint/issues/229) |
 | 2U | TUI UX, trust profiles and internet search | v0.5.0 | To estimate after search and isolation decisions | [Phase 2U](docs/plan/phase-2u-ux-trust-search.md) |
 | 3 | Multimodality, attachments, terminal images and voice | v0.6.0 | Re-estimate with Phase 4 | [Phase 3](docs/plan/phase-3-multimodality.md) |
 | 4 | Desktop GUI, editor and application integrations | v0.6.0 | Joint scope with Phase 3 | [Phase 4](docs/plan/phase-4-desktop-widgets.md) |
@@ -83,6 +85,11 @@ File undo, native shell isolation, sandbox timestamp preservation, `/goon` and t
 **The primary measure for v0.5.0 is the number of tasks fully solved on the first attempt at equal allowances.**
 An independent verifier grades the submitted work.
 The owner also assigned [TUI UX, trust profiles and internet search](docs/plan/phase-2u-ux-trust-search.md) to v0.5.0 on 2026-12-29; these are additional release scope, not a replacement for the existing measurement gates.
+The [archive transfer table](docs/plan/phase-2r-review.md#archive-transfer-order) lists each original PR, release target, owning issue and cleanup criteria.
+Command discovery and input-area warning fixes join v0.5.0 at P1.
+MCP diagnostics and the tested sandbox matrix support this release.
+Manual MCP budgets, the remote-delegation comparison and model and connection selection target v0.6.0.
+Evaluate adaptive budgets and model routing at v0.8.0 alongside the efficiency checks.
 Run optimization alongside product development from v0.5.0 onward.
 Ship measured improvements in any release that preserves verified quality.
 Apply the full efficiency and SDK readiness checks in v0.8.0 before distributing extensions.

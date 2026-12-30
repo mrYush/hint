@@ -13,19 +13,32 @@ The [quality review](review-2026-12-24-quality.md) distinguishes product defects
 ### Archive transfer order
 
 Ten proposals originally targeted the locked archive.
-Close each superseded proposal after verifying its replacement on `develop`.
-For each port, compare the current implementation first, start a fresh branch, link the original issue and PR, then record the new PR and merge SHA or the reason for deferral here.
-Retain only the relevant changes and tests.
-An archived implementation does not count as a completed package on develop.
+[Issue #140](https://github.com/mrYush/hint/issues/140) tracks the transfer plan.
+Keep `develop-bu` locked and use a separate change against the active baseline for each accepted port.
+For transfer triage, review MCP status first, then CTR evidence, then command discovery and the queue, then connection selection and permissions, then budgets and layout, and finally sandbox documentation.
+The first issue in each row owns PR closure and source-branch deletion.
+Record the replacement PR and verified `develop` commit or the evidence for equivalent behavior in that issue.
+Retain a deferred implementation's source branch and review any commits added since the recorded source revision before deletion.
 
-| Order | Original PR and issue | Transfer status and next action |
-|---|---|---|
-| 1 | [#196](https://github.com/mrYush/hint/pull/196) for #192 and [#197](https://github.com/mrYush/hint/pull/197) for #193 | The [#192 port](phase-2-memory-mcp.md#provider-tool-names) merged in [#209](https://github.com/mrYush/hint/pull/209) at `aff14a8` and #196 closed. Evaluate #197 separately. |
-| 2 | [#169](https://github.com/mrYush/hint/pull/169) for #140, #170 and #171 | Reconcile the CTR evidence and efficiency definitions with this plan before scoring. |
-| 3 | [#186](https://github.com/mrYush/hint/pull/186) for #179 and [#187](https://github.com/mrYush/hint/pull/187) for #180 | Review command discovery as backlog; the follow-up queue in #180 now targets [WP2U.5](phase-2u-ux-trust-search.md#wp2u5--queued-messages-and-steering) for v0.5.0, while parallel-session exploration remains backlog. |
-| 4 | [#188](https://github.com/mrYush/hint/pull/188) for #181 and [#189](https://github.com/mrYush/hint/pull/189) for #182 | Keep connection selection in v0.6.0; reconcile permission policy #182 with the new core and [WP2U.1](phase-2u-ux-trust-search.md#wp2u1--permission-profiles-and-selection) for v0.5.0. |
-| 5 | [#190](https://github.com/mrYush/hint/pull/190) for #183 and [#191](https://github.com/mrYush/hint/pull/191) for #184 | Separate tool budgets from TUI warning and layout work. |
-| 6 | [#195](https://github.com/mrYush/hint/pull/195) for #185 | Publish sandbox instructions only after the described behavior is available. |
+| Original PR and source branch | Responsible issue and implementation work | Release target | Close the original PR when | Delete the source branch after closure when |
+|---|---|---|---|---|
+| [PR #186](https://github.com/mrYush/hint/pull/186) · [`docs/command-search-backlog`](https://github.com/mrYush/hint/tree/docs/command-search-backlog) · [`f421a1a`](https://github.com/mrYush/hint/commit/f421a1a30dc390595ef560d1d094a72e5edcbfb8) | [#179](https://github.com/mrYush/hint/issues/179) | v0.5.0 (P1) | The v0.5.0 plan on `develop` covers aliases, typos and explicit selection. | The accepted command-discovery behavior is on `develop` and its cases pass. |
+| [PR #188](https://github.com/mrYush/hint/pull/188) · [`docs/model-connections-backlog`](https://github.com/mrYush/hint/tree/docs/model-connections-backlog) · [`9ec4e5e`](https://github.com/mrYush/hint/commit/9ec4e5e64d247af8218056507bfbf0783d820f03) | [#181](https://github.com/mrYush/hint/issues/181) | v0.6.0 selector, v0.8.0 routing evaluation | The v0.6.0 selector scope and deferred routing proposal are recorded on `develop`. | The selector is integrated and verified, and #181 records the disposition of experimental routing. |
+| [PR #189](https://github.com/mrYush/hint/pull/189) · [`docs/permission-policy-backlog`](https://github.com/mrYush/hint/tree/docs/permission-policy-backlog) · [`252d40f`](https://github.com/mrYush/hint/commit/252d40f1c1bc315b2c7f90f6d73b9ec5a0c48237) | [#182](https://github.com/mrYush/hint/issues/182), [#221](https://github.com/mrYush/hint/issues/221), [#222](https://github.com/mrYush/hint/issues/222), [#223](https://github.com/mrYush/hint/issues/223) | v0.5.0 (P0) | The policy decisions and the scope assigned to #221, #222 and #223 are recorded on `develop`. | All three implementations are verified on `develop`, and #182 accounts for the remaining proposals. |
+| [PR #190](https://github.com/mrYush/hint/pull/190) · [`docs/tool-budget-backlog`](https://github.com/mrYush/hint/tree/docs/tool-budget-backlog) · [`9f779cd`](https://github.com/mrYush/hint/commit/9f779cd064c062d9cbdaa3087921ff2f93226365) | [#183](https://github.com/mrYush/hint/issues/183) | v0.5.0 diagnostics, v0.6.0 manual budgets, v0.8.0 evaluation | The budget requirements, independent initialization failure and UI handoff to #184 are recorded on `develop`. | The accepted budget work is verified on `develop`, and #183 records the decision on adaptive budgets. |
+| [PR #191](https://github.com/mrYush/hint/pull/191) · [`docs/tui-layout-backlog`](https://github.com/mrYush/hint/tree/docs/tui-layout-backlog) · [`5cb3350`](https://github.com/mrYush/hint/commit/5cb33506055245c487a5ead174ee416506222fef) | [#184](https://github.com/mrYush/hint/issues/184), [#225](https://github.com/mrYush/hint/issues/225) | v0.5.0 (P1) | The layout and persistent-warning cases and the division of work with #225 are recorded on `develop`. | The fix is verified on `develop` in #184, and #225 records verification of the overlapping copy behavior. |
+| [PR #195](https://github.com/mrYush/hint/pull/195) · [`docs/sandbox-comparison`](https://github.com/mrYush/hint/tree/docs/sandbox-comparison) · [`4aac99f`](https://github.com/mrYush/hint/commit/4aac99fc71e75c2c2566e2cd31f4f0f770d1371e) | [#185](https://github.com/mrYush/hint/issues/185) | v0.5.0 isolation matrix, v0.6.0 delegation comparison | The reviewed research is on `develop`, and #185 identifies the adopted and deferred proposals. | The published research and links are checked, operator instructions match available behavior, and #185 accounts for the remaining evaluation. |
+| [PR #197](https://github.com/mrYush/hint/pull/197) · [`fix/mcp-status-modern-health`](https://github.com/mrYush/hint/tree/fix/mcp-status-modern-health) · [`f4cf244`](https://github.com/mrYush/hint/commit/f4cf24477668fb6802e703dd2da4a2931faf70d2) | [#193](https://github.com/mrYush/hint/issues/193) | v0.4.4 if reproduced on v0.4.3 | A replacement is verified on `develop`, or #193 shows that current `develop` already passes the modern discovery, legacy ping and failure cases. | The tested `develop` commit and regression results are in #193, and all relevant source changes are accounted for. |
+
+Three original PRs have already closed.
+
+- [PR #196](https://github.com/mrYush/hint/pull/196) for [#192](https://github.com/mrYush/hint/issues/192) was superseded by [#209](https://github.com/mrYush/hint/pull/209), merged into `develop` at `aff14a8`.
+- [PR #169](https://github.com/mrYush/hint/pull/169) supplied the CTR evidence.
+  [#140](https://github.com/mrYush/hint/issues/140) owns the report transfer, relative link and verification on `develop` before deleting [`docs/wp2r-release-evidence`](https://github.com/mrYush/hint/tree/docs/wp2r-release-evidence).
+  [#170](https://github.com/mrYush/hint/issues/170) and [#171](https://github.com/mrYush/hint/issues/171) retain the efficiency work.
+- [PR #187](https://github.com/mrYush/hint/pull/187) supplied the queue proposal.
+  [#180](https://github.com/mrYush/hint/issues/180) owns [WP2U.5](phase-2u-ux-trust-search.md#wp2u5--queued-messages-and-steering) and deletion of [`feature/interactive-request-queue`](https://github.com/mrYush/hint/tree/feature/interactive-request-queue) after queue and steering changes merge into `develop` and pass their acceptance tests.
+  Parallel-session exploration remains backlog.
 
 ### Integration record
 
@@ -85,6 +98,8 @@ Reserve unseen families for release acceptance after freezing defaults.
 
 1. **Finish release triage.**
    Reproduce [#193](https://github.com/mrYush/hint/issues/193) against a controlled modern MCP server and verify legacy ping and discovery failures before porting #197.
+   Target v0.4.4 only if the defect reproduces on the released v0.4.3 build.
+   If v0.4.3 passes these cases, record the evidence in #193 and skip this hotfix.
    This work can proceed independently of Hub diagnostics.
    Recheck the v0.4.3 repo map tests under concurrent load before attributing failures to a port.
    The roadmap check observed intermittent Git ignore-policy errors (exit 128) and directory-stream fixture failures.
@@ -105,7 +120,8 @@ Reserve unseen families for release acceptance after freezing defaults.
    Run the release comparison only after recording the selected configuration.
 
 Automatic indexing remains paused pending Pi 4 and 8k/32k evidence.
-Keep [memory](https://github.com/mrYush/hint/issues/143), [file mind maps](https://github.com/mrYush/hint/issues/158) and automatic preset routing in the backlog.
+Keep [memory](https://github.com/mrYush/hint/issues/143) and [file mind maps](https://github.com/mrYush/hint/issues/158) in the backlog.
+Evaluate automatic preset routing at v0.8.0 after the v0.6.0 manual selector has supplied a baseline.
 For presets, compare user-editable built-ins with manual choice and an optional low-overhead selector.
 Evaluate wrong selections, extra context and verified solves against a fixed preset under equal allowances.
 For the file mind map, test bounded expansion when search stalls, freshness after edits and removal of inaccessible paths.
@@ -129,7 +145,10 @@ These failures motivated [WP2R.4](#wp2r4--independent-verification-of-task-outco
 
 On 2026-12-29 the owner added [Phase 2U](phase-2u-ux-trust-search.md) to v0.5.0: TUI UX, trust profiles and internet search.
 Its P0 and P1 release scope is additional to the quality, measurement and prerequisite gates below.
-Existing model and connection presets remain in the v0.6.0 scope; they are distinct from the v0.5.0 trust profiles.
+The owner added command discovery (#179) and the warning and layout work (#184) to v0.5.0 at P1.
+[Phase 2U acceptance](phase-2u-ux-trust-search.md#additional-v050-acceptance) covers those tasks, their MCP diagnostics and the platform isolation matrix.
+The [WP2R.7 decision interface and deterministic checks](#wp2r7--evaluate-a-cpu-model-for-stop-or-continue-decisions) are also P1 for v0.5.0.
+Model and connection presets target v0.6.0.
 
 - [ ] Complete the Phase 2U release gate, or record the owner's explicit decision for any change of its P1 scope.
 
@@ -160,7 +179,11 @@ Cost, cache usage, model calls and elapsed time are secondary outcomes.
 Deliver images, documents, VLM, terminal rendering, speech input and output in [Phase 3](phase-3-multimodality.md).
 Deliver GUI clients for Linux, macOS and Windows, Zed, VS Code, Cursor and application integration through RPC, ACP and MCP in [Phase 4](phase-4-desktop-widgets.md).
 Include model and connection selection ([#181](https://github.com/mrYush/hint/issues/181)) and user-editable presets.
-Automatic routing remains experimental.
+Use `/model` to select the active model in the TUI and expose the same selection to desktop clients.
+Under [#183](https://github.com/mrYush/hint/issues/183), expose user-configured total and per-server MCP budgets, their effective values and the reason a tool was excluded.
+Under [#185](https://github.com/mrYush/hint/issues/185), compare the same remote-delegation task in Hint and OpenCode and record observed prerequisites or limitations if an integration is unavailable.
+Under [#157](https://github.com/mrYush/hint/issues/157) and [#229](https://github.com/mrYush/hint/issues/229), report a matched comparison of ordinary Hint, rules only, and rules plus the candidate CPU model.
+Use verified solves, premature stops, latency and resource use to decide whether to offer weights.
 Verify that clients share permissions and cancellation behavior and that text-only workflows remain usable without media providers.
 
 #### v0.7.0 release scope
@@ -174,6 +197,9 @@ Start [#170](https://github.com/mrYush/hint/issues/170) with v0.5.0 instrumentat
 These responsibilities supersede the earlier v0.6 scheduling in the archived [PR #169](https://github.com/mrYush/hint/pull/169).
 Keep one change per experiment and allow improvements in any release when the intended metric improves without a lower solve rate or more false success claims.
 Track context compaction, prompt and schema size, cache reuse, repeated tool calls, routing, CPU, peak RAM, disk activity and concurrency.
+For [#183](https://github.com/mrYush/hint/issues/183), compare fixed MCP budgets, on-demand tool disclosure and adaptive budgets on matched tasks.
+For [#181](https://github.com/mrYush/hint/issues/181), compare experimental model routing with explicit user selection.
+Record verified quality, cost and elapsed time and a separate adoption decision for each experiment.
 Record device, workload, cache state and power measurement method when comparing energy per verified result.
 
 - [ ] #170 provides a machine-readable ledger and offline controls for retries, missing receipts, zero solves, concurrency, pricing changes and claims.
@@ -260,6 +286,9 @@ Every finding gets evidence, severity and a disposition; a finding without a tes
   Hint, OpenCode and Hermes each solved one task, and DeepSeek Harness solved two.
   Hint passed 154 of 190 verifier checks and recorded 211.73 million tokens, a lower bound because five of its nine attempts had partial usage records.
   The observed failures informed [WP2R.4 on independent verification](#wp2r4--independent-verification-of-task-outcomes).
+- [ ] Bring the CTR report from PR #169 into `develop` at `docs/benchmarks/terminal-bench-cpu-only-4.0.0/ctr-optimization-hint.md` and link to it from this plan with a relative path.
+  After merge, open the link on `develop`, verify the reported 3.30%, the 2.20% target and the independently measured 1.5351% against the reviewed report, and record the landing commit in #140.
+  Delete the remote branch `docs/wp2r-release-evidence` after that check and after accounting for any commits added since `65593f0`.
 
 Find out what users will want next, how the market is moving and what `hint` should do about it.
 The output is not a market report; it is a scored roadmap and a product definition that the next two releases can execute.
@@ -579,7 +608,19 @@ The first comparison covers a fixed 12-instance subset. The full 500-instance su
 
 **Branch:** `dev/wp2r.7-cpu-completion-check`
 
-- [ ] After v0.5.0, compare a small optional local classifier with deterministic checks under [#157](https://github.com/mrYush/hint/issues/157).
+**Priority:** P1 for architecture and the deterministic path in v0.5.0.
+
+[Issue #157](https://github.com/mrYush/hint/issues/157) owns the runtime contract and the post-release integration decision.
+
+- [ ] Define a versioned decision checkpoint with bounded evidence, remaining budget, separate support and completeness scores, and stop, continue or abstain recommendations.
+- [ ] Implement a deterministic baseline and an optional scorer interface.
+  The core enforces permissions, task scope, cancellation and budgets regardless of the recommendation.
+  Missing or uncertain scores fall back to ordinary behavior.
+- [ ] Specify opt-in, minimized decision records with [#229](https://github.com/mrYush/hint/issues/229).
+  Keep later outcomes separate from decision inputs and exclude credentials, private paths, raw transcripts and hidden reasoning.
+- [ ] Verify replay, known failed checks, abstention, unchanged approvals, cancellation and single final delivery.
+  Disabled mode loads no weights, starts no helper and makes no additional inference requests.
+- [ ] By v0.6.0, compare ordinary Hint, deterministic checks and checks plus a frozen model from WP2R.14 in the live harness.
   Measure premature stops, missed solutions, verified solves, CPU time, memory and portability.
   Keep independent grading separate from the model's advice.
 
@@ -587,7 +628,7 @@ The first comparison covers a fixed 12-instance subset. The full 500-instance su
 
 The [December pilot](review-2026-12-24-quality.md#loop-recovery) recorded eight failures at the turn limit and four delivered reminders.
 The owner brought the early-delivery and repeated-action experiments forward from the broader H3 and H4 backlog in [#156](https://github.com/mrYush/hint/issues/156).
-The remaining WP2R.6 experiments, the CPU study [#157](https://github.com/mrYush/hint/issues/157), independent verification [#155](https://github.com/mrYush/hint/issues/155) and delegation [#154](https://github.com/mrYush/hint/issues/154) follow v0.5.0.
+The remaining WP2R.6 experiments, the live CPU model comparison [#157](https://github.com/mrYush/hint/issues/157), independent verification [#155](https://github.com/mrYush/hint/issues/155) and delegation [#154](https://github.com/mrYush/hint/issues/154) follow v0.5.0.
 
 Freeze the WP2R.12 controls first.
 WP2R.8 and WP2R.9 can proceed independently.
@@ -725,6 +766,63 @@ Test whether the agent can choose the next request settings to recover additiona
 - [ ] Compare adaptive selection with fixed zero and omitted temperature on held-out task families under equal model, budget and deadline conditions.
   Report paired full solves, gains and regressions first, then repetition, tokens, cost and elapsed time.
   Record a decision on shipping the option based on the results.
+
+### WP2R.14 — Train and evaluate a small local decision model
+
+**Branch:** `dev/wp2r.14-decision-model`
+
+[Research epic #229](https://github.com/mrYush/hint/issues/229) can proceed alongside the P1 architecture in [WP2R.7](#wp2r7--evaluate-a-cpu-model-for-stop-or-continue-decisions).
+Training and live integration do not gate v0.5.0.
+Start with deciding whether to submit a candidate answer or spend one more bounded step checking it.
+A scorer advises the core and never authorizes tools or changes a trust profile.
+
+- [ ] **1. Choose benchmarks and freeze the evaluation protocol.**
+  Inventory existing Terminal-Bench and TBLite trajectories and assess SWE-bench Verified plus additional task families for verifiability, coverage, cost and data rights.
+  Reserve fresh task families for final evaluation and exclude Hint release holdouts from training, teacher prompts and tuning.
+  Keep all variants, prefixes and repetitions of a task together.
+  Publish the split policy, scorecard, collection gaps and pilot budget before new runs.
+- [ ] **2. Evaluate existing solutions.**
+  Reproduce the evidence-flip control from [#157](https://github.com/mrYush/hint/issues/157).
+  Compare fixed rules, a Go linear classifier, the TinyBERT relevance baseline and a compact answer-coverage encoder.
+  Record versions, licenses, language coverage, error slices, memory, cold start and warm CPU latency.
+- [ ] **3. Build a versioned decision dataset.**
+  Start with eligible benchmark logs and explicit opt-in traces only.
+  Store the task, visible candidate, bounded evidence available at decision time, remaining budget, action and provenance under pseudonymous IDs.
+  Keep later outcomes and verifier results in a separate label table.
+  Exclude credentials, private paths, hidden reasoning and unrelated content.
+  Review redaction and retention before any external processing.
+  Deduplicate and validate the split manifest.
+  Deliver a data card, schema and replayable exporter.
+- [ ] **4. Label decisions and check teacher quality.**
+  Ask a pinned frontier model to independently score support and completeness, recommend stop, continue or abstain, and cite evidence IDs.
+  Record teacher and prompt versions.
+  Compare judgments with tests, artifact checks and blind human review on a stratified sample.
+  Flag conflicts and unobservable alternatives as uncertain.
+  Never assume a successful run proves each earlier decision was optimal.
+  Where feasible, replay matched stop and continue branches under equal budgets to measure the value of one more step.
+- [ ] **5. Collect targeted additional runs.**
+  Use gaps in the pilot to select new eligible benchmarks, models and seeds.
+  Include premature stops, fully correct short answers, stale artifacts, loops, recoverable failures and correct work spoiled by further changes.
+  Cap cost and runs in advance.
+  Require approval before paid runs or sending private data to a teacher.
+- [ ] **6. Fine-tune and refine the network.**
+  Train a reproducible baseline, then compare separate and shared heads for support and completeness, feature ablations, teacher distillation and INT8 quantization.
+  Pin tokenizer, training code, data versions and seeds.
+  Calibrate thresholds and abstention on validation data only.
+  Report quality and resource trade-offs on amd64 and ARM64, including a physical Pi 4.
+- [ ] **7. Hand off a frozen candidate to [#157](https://github.com/mrYush/hint/issues/157).**
+  Deliver the model card, eligible artifact checksums, license, inference contract, reference fixtures, per-family results and reproducible evaluation instructions.
+  Start in shadow mode with no effect on user sessions.
+  Compare ordinary Hint, rules only, and rules plus the model under matched budgets on unseen families with an independent verifier.
+
+#### Acceptance criteria
+
+- [ ] A clean run reproduces data preparation, splits, baseline comparisons and training from authorized inputs.
+- [ ] The evaluation reports premature finishes, unnecessary continuations, abstention, calibration, paired full solves gained and lost, latency, memory and cost.
+- [ ] Record a ship, revise or stop recommendation against predeclared thresholds.
+  Only recommend optional integration for a net verified gain over both controls within device and premature-stop budgets.
+- [ ] A negative result is documented with the same evidence.
+  The deterministic path remains usable without weights or a helper.
 
 ## Outputs
 
