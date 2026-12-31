@@ -720,7 +720,9 @@ In the TUI, Tab completes prompt commands and asks the server for argument value
 
 MCP servers start on the first turn or an explicit prompt operation, not when hint launches, so a run that never uses MCP starts no process.
 `hint mcp list` shows the configured servers and resource URIs without connecting.
-`hint mcp status` connects, lists tools under the budget, reports configured resource counts without reading their contents, and checks each server with an MCP `ping` (the handshake is the check on servers that removed `ping`).
+`hint mcp status` connects, lists tools under the budget, reports configured resource counts without reading their contents, and displays the negotiated protocol.
+For MCP `2026-07-28` and later, health reads `discovered (not a live check)` after successful discovery and tool listing.
+Older servers receive a time-limited `ping`.
 `hint mcp enable <name>` records the project-server approval.
 
 ### Environment variables

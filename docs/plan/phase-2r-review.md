@@ -100,6 +100,8 @@ Reserve unseen families for release acceptance after freezing defaults.
    Reproduce [#193](https://github.com/mrYush/hint/issues/193) against a controlled modern MCP server and verify legacy ping and discovery failures before porting #197.
    Target v0.4.4 only if the defect reproduces on the released v0.4.3 build.
    If v0.4.3 passes these cases, record the evidence in #193 and skip this hotfix.
+   The unsupported ping reproduced on v0.4.3 and on develop at `c1ff4df`.
+   The port from #197 on `fix/mcp-status-modern-health-develop` covers modern discovery, legacy ping, connection and tool-list failures, and status from cached discovery after disconnect.
    This work can proceed independently of Hub diagnostics.
    Recheck the v0.4.3 repo map tests under concurrent load before attributing failures to a port.
    The roadmap check observed intermittent Git ignore-policy errors (exit 128) and directory-stream fixture failures.
