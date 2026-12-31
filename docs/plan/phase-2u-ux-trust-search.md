@@ -28,7 +28,8 @@ Issue and archive reconciliation happens before implementation, without silently
 
 This develops the permission policy in [#182](https://github.com/mrYush/hint/issues/182); its `docs/permission-policy-backlog` branch belongs to the existing planning issue, not this implementation package.
 Reconcile the archived [#189](https://github.com/mrYush/hint/pull/189) before implementation; do not treat it as merged.
-Trust profiles here are distinct from the user-editable model and connection presets retained in v0.6.0.
+Task autonomy is a separate setting that can be combined with every profile and operates within the effective permissions.
+User-editable model and connection presets target v0.6.0.
 
 - [ ] Define and document profiles: Strict (ask before every tool call), Read, Edit, Develop, Trusted, and the separately specified YOLO variants.
 - [ ] Make profile selection and its effective permissions visible in the TUI and configurable by the user; an agent may select or widen a profile only with the user's authorization.
@@ -168,11 +169,23 @@ The accessible repository plans, their local Git history, and searched project i
 4. Protected local, loopback and private destinations cannot be fetched through search results or redirects under the default policy, and page instructions do not grant permissions or override the user's task.
 5. The selected source, its ownership and data-sharing behavior are documented, and the live smoke test demonstrates an end-to-end search without a separately installed MCP server.
 
+## Additional v0.5.0 acceptance
+
+- [ ] **P1 command discovery** — Under [#179](https://github.com/mrYush/hint/issues/179), suggest slash commands by verified aliases and misspellings, with a description and explicit selection.
+  Check `/sessiong` against `/sessions`, ambiguous matches and a query with no match.
+- [ ] **P1 warnings and layout** — Under [#184](https://github.com/mrYush/hint/issues/184), keep MCP warnings visible outside the input editor across narrow and wide terminals.
+  Exercise [#183](https://github.com/mrYush/hint/issues/183) with separate catalog-limit and initialization-failure fixtures.
+  For each, stream an answer while the user is typing, verify the cause shown, preserve the draft and cursor, and copy a command with its original line breaks under [#225](https://github.com/mrYush/hint/issues/225).
+  Verify that the warning clears on subsequent turns.
+- [ ] Under [#185](https://github.com/mrYush/hint/issues/185), retain the dated sandbox research and publish the platform matrix used to verify protected paths for [#222](https://github.com/mrYush/hint/issues/222).
+  Record which backend enforces each boundary, the test evidence and the actual fallback on unsupported platforms.
+  Publish operator instructions only for behavior verified on `develop`.
+
 ## Release gate and order
 
 1. Select the internet search-source architecture and settle YOLO semantics, platform isolation support and compatibility rules before the respective implementations.
 2. Deliver profile policy, isolation and protected-root enforcement before auto-approving shell commands.
-3. Deliver prompt focus before or alongside message queuing, then copy, history, paste and provider recovery.
+3. Deliver prompt focus before or alongside message queuing, then verify warnings, layout, copying, command discovery, history, paste and provider recovery.
 4. Deliver the internet search scope and run the cross-platform tests and manual TUI checks recorded in the packages.
 5. Release only after P0 passes, every P1 item is delivered or the owner explicitly revises the release scope, and the independent [v0.5.0 quality and measurement gates](phase-2r-review.md#release-decisions) pass.
 
