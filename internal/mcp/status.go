@@ -122,7 +122,7 @@ func (m *Manager) Status(ctx context.Context) ([]ServerStatus, error) {
 		} else {
 			st.State = StateRunning
 		}
-		health, err := srv.ping(ctx)
+		health, err := srv.health(ctx)
 		if err != nil {
 			st.Health = "error: " + err.Error()
 		} else {
@@ -137,22 +137,17 @@ func (m *Manager) Status(ctx context.Context) ([]ServerStatus, error) {
 // must not hold `hint mcp status` indefinitely.
 const pingTimeout = 5 * time.Second
 
-// ping performs the MCP ping health check on a legacy server. The
-// 2026-07-28 revision removed ping; there the successful discovery done
-// by Connect is the health check, and a method-not-found answer falls
-// back to it instead of reporting a healthy server as broken.
-func (s *server) ping(ctx context.Context) (string, error) {
+// health reports the discovery result for modern MCP sessions, whose tool list
+// may be cached. Only legacy sessions support a live ping.
+func (s *server) health(ctx context.Context) (string, error) {
 	s.mu.Lock()
 	sess := s.sess
-	modern := false
-	if sess != nil {
-		if res := sess.InitializeResult(); res != nil && res.ProtocolVersion >= "2026-07-28" {
-			modern = true
-		}
-	}
 	s.mu.Unlock()
 	if sess == nil {
 		return "", errors.New("not connected")
+	}
+	if res := sess.InitializeResult(); res != nil && res.ProtocolVersion >= "2026-07-28" {
+		return "discovered (not a live check)", nil
 	}
 	timeout := s.cfg.Timeout
 	if timeout <= 0 || timeout > pingTimeout {
@@ -161,9 +156,6 @@ func (s *server) ping(ctx context.Context) (string, error) {
 	pingCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if err := sess.Ping(pingCtx, nil); err != nil {
-		if modern && isMethodNotFound(err) {
-			return "discover", nil
-		}
 		return "", err
 	}
 	return "ping", nil

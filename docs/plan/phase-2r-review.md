@@ -20,7 +20,7 @@ An archived implementation does not count as a completed package on develop.
 
 | Order | Original PR and issue | Transfer status and next action |
 |---|---|---|
-| 1 | [#196](https://github.com/mrYush/hint/pull/196) for #192 and [#197](https://github.com/mrYush/hint/pull/197) for #193 | The [#192 port](phase-2-memory-mcp.md#provider-tool-names) merged in [#209](https://github.com/mrYush/hint/pull/209) at `aff14a8` and #196 closed. Evaluate #197 separately. |
+| 1 | [#196](https://github.com/mrYush/hint/pull/196) for #192 and [#197](https://github.com/mrYush/hint/pull/197) for #193 | The [#192 port](phase-2-memory-mcp.md#provider-tool-names) merged in [#209](https://github.com/mrYush/hint/pull/209) at `aff14a8` and #196 closed. The #193 port on `fix/mcp-status-modern-health-develop` adapts #197 after reproducing the unsupported ping on both v0.4.3 and develop. |
 | 2 | [#169](https://github.com/mrYush/hint/pull/169) for #140, #170 and #171 | Reconcile the CTR evidence and efficiency definitions with this plan before scoring. |
 | 3 | [#186](https://github.com/mrYush/hint/pull/186) for #179 and [#187](https://github.com/mrYush/hint/pull/187) for #180 | Review command discovery as backlog; the follow-up queue in #180 now targets [WP2U.5](phase-2u-ux-trust-search.md#wp2u5--queued-messages-and-steering) for v0.5.0, while parallel-session exploration remains backlog. |
 | 4 | [#188](https://github.com/mrYush/hint/pull/188) for #181 and [#189](https://github.com/mrYush/hint/pull/189) for #182 | Keep connection selection in v0.6.0; reconcile permission policy #182 with the new core and [WP2U.1](phase-2u-ux-trust-search.md#wp2u1--permission-profiles-and-selection) for v0.5.0. |
@@ -84,7 +84,7 @@ Reserve unseen families for release acceptance after freezing defaults.
 ### Implementation order for v0.5.0
 
 1. **Finish release triage.**
-   Reproduce [#193](https://github.com/mrYush/hint/issues/193) against a controlled modern MCP server and verify legacy ping and discovery failures before porting #197.
+   The [#193](https://github.com/mrYush/hint/issues/193) regression covers modern discovery, legacy ping, connection and tool-list failures, and status from cached discovery after disconnect.
    This work can proceed independently of Hub diagnostics.
    Recheck the v0.4.3 repo map tests under concurrent load before attributing failures to a port.
    The roadmap check observed intermittent Git ignore-policy errors (exit 128) and directory-stream fixture failures.
