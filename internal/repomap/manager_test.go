@@ -40,6 +40,11 @@ func managerFixtureAt(t *testing.T, runner Extractor, path string) (*Manager, *w
 
 func managerFixtureWithStore(t *testing.T, runner Extractor, path string, store index.Options) (*Manager, *workspace.Session, string) {
 	t.Helper()
+	return managerFixtureConfigured(t, runner, path, store, false)
+}
+
+func managerFixtureConfigured(t *testing.T, runner Extractor, path string, store index.Options, manual bool) (*Manager, *workspace.Session, string) {
+	t.Helper()
 	root, err := tool.NewRoot(path)
 	if err != nil {
 		t.Fatal(err)
@@ -51,6 +56,9 @@ func managerFixtureWithStore(t *testing.T, runner Extractor, path string, store 
 	m, err := New(context.Background(), Options{Path: filepath.Join(t.TempDir(), "index.db"), Runner: runner, Store: store})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if manual {
+		stopManagerTestScheduler(t, m)
 	}
 	space := registry.NewSession()
 	m.Track(space)
@@ -177,7 +185,7 @@ func TestManagerWideDiscoveryPrioritizesFilesAndSkipsSymlinks(t *testing.T) {
 		parsed.Add(1)
 		return extract.Extract(ctx, s, l)
 	}}
-	m, space, path := managerFixture(t, runner)
+	m, space, path := managerFixtureConfigured(t, runner, t.TempDir(), index.Options{}, true)
 	for i := range 100 {
 		managerWrite(t, filepath.Join(path, fmt.Sprintf("f%03d.go", i)), "package p; func Open() {}")
 	}
