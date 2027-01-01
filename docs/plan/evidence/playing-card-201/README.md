@@ -8,8 +8,12 @@ Hint used 101 and 122 distinct request positions with tools enabled, against fiv
 Estimated repeat traffic accounted for about 9% of each Hint bill.
 Four later pairs with streaming and observed replay reproduced the direction of the gap with zero recorded retries.
 
-**Decision.** Test an earlier transition from exploration to a verifiable artifact in the [planned controlled comparison](../../review-2026-12-24-quality.md#isolate-the-verification-instruction) and [#177](https://github.com/mrYush/hint/issues/177).
-Separately, test whether the [default image inspection skill](../../phase-2r-review.md#image-inspection-in-v050) lets the active model answer visual questions with fewer exploratory commands.
+**Decision.** Keep three experiments separate.
+
+- Use the [four-build comparison](../../review-2026-12-24-quality.md#isolate-the-verification-instruction) to isolate the verification instruction from [#166](https://github.com/mrYush/hint/pull/166) across two historical runtimes.
+- Compare early delivery against the baseline in arms B and A of [#177](https://github.com/mrYush/hint/issues/177), with image inspection fixed across arms.
+- Test the [default image inspection skill](../../phase-2r-review.md#image-inspection-in-v050) on one vision-capable route with the verification and early-delivery settings fixed.
+
 The evidence does not justify a blanket tool limit, treating similar Python snippets as identical calls, or attributing the difference to one change in Hint.
 
 ## Verified solves first
@@ -156,6 +160,8 @@ Keep this comparison separate from the early-delivery experiment so either chang
 
 ## Early delivery experiment
 
+Use the [WP2R.12 protocol](../../phase-2r-review.md#wp2r12--compare-early-delivery-and-loop-recovery-before-v050) for the A/B comparison under #177.
+Keep the verification instruction identical in both arms.
 Freeze the build, replay, streaming relay, provider fingerprint, tools and budget across arms.
 Use fresh workspaces on the same image, 2 CPUs, 4,096 MiB, a 3,600-second limit, no container network and the same offline grader.
 Compare the baseline with an instruction to save a candidate once the evidence supports every required field, then check it and continue only on a concrete discrepancy.
@@ -169,6 +175,7 @@ Retain the change only if the planned quality gate passes.
 Run from this directory with Python 3.9 or later.
 
 ```sh
+python3 -B -m unittest test_extract
 python3 -B reproduce.py
 ```
 
@@ -183,5 +190,9 @@ Reasoning counts are part of output and every receipt contributes input plus out
 
 To audit the extraction, run `python3 -B /path/to/extract.py /path/to/.tmp/hub-deepseek` in an empty directory and compare the three CSV files.
 The private inputs are the December 24 diagnostic, the December 27 replay pilot and the December 28 full queue.
-The extractor checks receipts against trial totals, grades against verifier output and card controls against the original image, network settings and replay evidence.
+The extractor checks receipts against trial totals and grades against verifier output.
+For each card attempt it checks the trial and container identities, image, isolation, 2 CPUs, 4,096 MiB, 3,600-second limits, grader archive digest and replay policy.
+The relay digest identifies the buffering build on December 24 and the streaming build on December 27 and 28.
+The December 28 attestation also requires an explicit streaming flag.
+The synthetic tests exercise all three formats and reject altered controls.
 The model was deepseek-v4.1-flash with thinking enabled, a 256,000-token context, temperature omitted and fingerprint `vllm-0.35.0-tp8-9b365e02`.

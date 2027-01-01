@@ -9,6 +9,9 @@ import sys
 
 CARD = "playing-card-recognition"
 IMAGE = "sha256:ac0b473cd95738f518adcf34ca4400e9a794cb96ce5913824b566a681b4a12f0"
+BUFFERED_RELAY = "6228a2da70c39c626806bee557ec8bd17cafbcf7d24a8aa07db8751d7df13ba0"
+STREAMING_RELAY = "7f6465fcc83bfbc81140582a01e6559e7e2ee6e307f6a84a5faa1c4d7c48ade8"
+GRADER = "b9823e275c57c73b3dc07fbf29c3a61d9967be1b71014029c0d4281f5ed65898"
 
 
 def read(path):
@@ -74,6 +77,33 @@ def tools(folder, arm):
     return len(calls), shell, None, checks, writes, len(paths), text_bytes, image_bytes
 
 
+def check_card_controls(day, result, agent, verifier):
+    """Match the agent and grader attestations to the original card protocol."""
+    trial = result["trial"]
+    streaming = day != "24"
+    expected_agent = {
+        "trial": trial, "id": IMAGE, "network": "none", "interfaces": ["lo"],
+        "cpu": 2_000_000_000, "memory": 4096 * 1024 * 1024,
+        "relay": STREAMING_RELAY if streaming else BUFFERED_RELAY,
+    }
+    expected_verifier = {
+        "container": agent["name"], "task": CARD, "image_id": IMAGE,
+        "agent_network": "none", "verifier_network": "none",
+        "test_archive_sha256": GRADER, "timeout_sec": 3600,
+    }
+    for source, record, expected in (("agent", agent, expected_agent),
+                                     ("verifier", verifier, expected_verifier)):
+        for field, value in expected.items():
+            if record.get(field) != value:
+                raise ValueError(f"{trial}: changed {source} {field}")
+    # Only the December 28 launcher recorded the mode separately from the relay digest.
+    if (day == "28" or "streaming" in agent) and agent.get("streaming") is not streaming:
+        raise ValueError(f"{trial}: changed streaming mode")
+    expected_replay = day != "24" or result["variant"] == "E"
+    if result["timeout"] != 3600 or result["replay"] is not expected_replay:
+        raise ValueError(f"{trial}: changed timeout or replay policy")
+
+
 def export(root):
     trials, receipts, activity = [], [], []
     for day, folder, result in selected(root):
@@ -105,9 +135,7 @@ def export(root):
             continue
         agent = read(folder / "attestation.json")
         verifier = read(folder / "verifier-attestation.json")
-        if (agent["id"] != IMAGE or agent["network"] != "none" or verifier["verifier_network"] != "none"
-                or result["timeout"] != 3600 or result["replay"] != (day != "24" or arm == "E")):
-            raise ValueError(f"{key}: changed controls")
+        check_card_controls(day, result, agent, verifier)
         if day != "24" and (result["transport_failures"] or not any(e["linked_replay"] for e in events)
                             or any(e["retry"] or e["compacted"] or e["match"] is not True for e in events)):
             raise ValueError(f"{key}: check replay and transport")
