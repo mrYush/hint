@@ -1,0 +1,17 @@
+Package: hint
+Architecture: arm64
+Version: 0.4.4
+Priority: optional
+Section: utils
+Maintainer: Yurii Simonov <rep.yurii@gmail.com>
+Installed-Size: 35008
+Depends: ripgrep
+Filename: pool/main/hint_0.4.4_linux_arm64.deb
+Size: 11450168
+MD5sum: d216a58cd220455fa809fddb300c1951
+SHA1: 0e95bdc6f43e67ccc71261aa09271ea4df6d30a4
+SHA256: bc5d5e0e2c1495e42ae09125bba16e9d4d05f01cf0dcd44144ffe5bcf4e78f85
+SHA512: fe951265e63e53408b873e2db5981118cba55cfb32e5aac873d190bf3f72069fa2012ab4dbbd4eeff54784e082ec9dddce264064e783af701ec43e327b5f8a60
+Homepage: https://github.com/mrYush/hint
+Description: Context-aware CLI assistant that reads, edits and runs your project
+

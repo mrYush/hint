@@ -1,0 +1,41 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Architectures: amd64 arm64
+Codename: stable
+Components: main
+Date: Fri, 01 Jan 2027 12:45:38 +0000
+Label: hint
+Origin: hint
+Suite: stable
+MD5Sum:
+ 23d4506f0f786bca825a4d896a3dbcae              138 Release
+ 9a1f7fc2813a4302f08394e4d5ebf890              653 main/binary-amd64/Packages
+ 57d228a9066ef8cc491f961c22b7f300              485 main/binary-amd64/Packages.gz
+ f24d576f5ead8312b9cf50bbaf1c1dc8              653 main/binary-arm64/Packages
+ 57c91958747f46d27fcc84c828ab9b41              485 main/binary-arm64/Packages.gz
+SHA1:
+ b190614e3ccbeecc70ff204b3bde027556d7780b              138 Release
+ fa4e52fc3bc3eedcf898225a27bb09291c5c1854              653 main/binary-amd64/Packages
+ 5ce6e2ec5b31165a1a156ec79ee88ecc84d6e528              485 main/binary-amd64/Packages.gz
+ fb5f9cca090a14d894356605011d62446b563346              653 main/binary-arm64/Packages
+ 64f1d27b05166a0fbd2a62ac1b344ab33978bfba              485 main/binary-arm64/Packages.gz
+SHA256:
+ 70e817f1cb4398ae75e74de0c7779af0c48c39f5a38cefa962ef6a80e26c88d7              138 Release
+ b1bad207395b94921b97b1740c073d0d046773bb5720b38822e7baaa39c5b68b              653 main/binary-amd64/Packages
+ 3911735603f9d43439b995812cd7d51ca9588f090500b99d19605fc11ceee92f              485 main/binary-amd64/Packages.gz
+ faf9aa544ce6c733597105d570c3715adbf25caec4178a688a665467f8059b61              653 main/binary-arm64/Packages
+ f4c9fe872af0a6e906d52ab217c83429dec6a603c6b8e4180d6eb09d1f77eb2c              485 main/binary-arm64/Packages.gz
+SHA512:
+ 556b83bb21644feacb6a51e41738cdb47bd8cc2ffb8619457c73efd4e7718be27e34809dfdb4ff7c4902228aafa4e9aed67a99c9de2f06fb4c16243c062a3d57              138 Release
+ 14c47f48343cea9a7e6fcd6d5b9fb63241a8129d6141e16d58db5f9b4117a53c82da201655a6c613761707c19cdcb60a47237f82008c89c3551c3f4b5db97612              653 main/binary-amd64/Packages
+ 884011ae51fcb2df718da6d572f7100ffc7fd02a21864be758b8a92ccc5b7d073bbc698fdcffd81d8c1bfe70f06bc3b9e4fafe05c8285b4e4b7714005f565271              485 main/binary-amd64/Packages.gz
+ 53f7ba9ad4d5221741bae6657e573de4ad6fd973f68e12cf1503c72b8af58a114fd623ea8a8572f161afdc025b9f5cf27982db86dbf5afe1da6239bbfadbd8af              653 main/binary-arm64/Packages
+ 1eb9399265ff6cdd4e6182095bcbc215738173e8e3f0f47b90448f11e1ec23b9a6fbb85e5bce22489e1c73e203d1e0b7c094a5110144a4888d0adeedd4e8c43b              485 main/binary-arm64/Packages.gz
+-----BEGIN PGP SIGNATURE-----
+
+iHUEARYKAB0WIQRQwJ07sU8XerC3/YGs805StsIF3QUCazef8gAKCRCs805StsIF
+3VGkAP0UZrplhoo91V0TdvSSRjxGW1JCm8CA7OeYnvTyMavv9gD/VQxgEFKHZw6z
+RYHRX5wEiewQOtj4cAu6bhPKAp3ptAQ=
+=NrUT
+-----END PGP SIGNATURE-----
