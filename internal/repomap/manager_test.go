@@ -185,7 +185,23 @@ func TestManagerWideDiscoveryPrioritizesFilesAndSkipsSymlinks(t *testing.T) {
 		parsed.Add(1)
 		return extract.Extract(ctx, s, l)
 	}}
-	m, space, path := managerFixtureConfigured(t, runner, t.TempDir(), index.Options{}, true)
+	parent := t.TempDir()
+	// An unrelated invalid Git marker must not control this fixture's policy.
+	if err := os.Mkdir(filepath.Join(parent, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(parent, "workspace")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git unavailable")
+	}
+	if output, err := exec.Command(git, "-C", path, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, output)
+	}
+	m, space, path := managerFixtureConfigured(t, runner, path, index.Options{}, true)
 	for i := range 100 {
 		managerWrite(t, filepath.Join(path, fmt.Sprintf("f%03d.go", i)), "package p; func Open() {}")
 	}
