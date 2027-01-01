@@ -24,6 +24,10 @@ It takes the user-facing shape of the terminal-image work in Hermes Agent v0.23,
 
 **Branch:** `dev/wp3.1-vision`
 
+Build on the [v0.5.0 image inspection plan](phase-2r-review.md#image-inspection-in-v050) for local PNG and JPEG files.
+Reuse its image parts, capability checks and inline encoding for attachments and additional vision routes.
+Evaluate cropping, resizing, color analysis and quality controls separately from the original-file path.
+
 - [ ] `VisionProvider` via the same openai-compatible chat (image content parts): the array-of-parts form with `{"type":"image_url","image_url":{"url":...}}` for an inline data URL or a remote URL, `detail` passed through where the dialect accepts it, and the plain-string form kept for a message with no media.
 - [ ] A profile says whether it takes native image parts; a text-only profile routes the image through `VisionProvider` and sends its description, or refuses the attachment with a clear error.
   A model name is not treated as a capability declaration.
