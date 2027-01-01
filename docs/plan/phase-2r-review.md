@@ -112,7 +112,8 @@ Reserve unseen families for release acceptance after freezing defaults.
    Follow the [benchmark restart checklist](#benchmark-restart-checklist) separately from the MCP port.
 3. **Isolate changes.**
    Run the [four-build comparison](review-2026-12-24-quality.md#isolate-the-verification-instruction) before deciding whether to restore [#166](https://github.com/mrYush/hint/pull/166).
-   Investigate #201 separately.
+   The [#201 card-task analysis](evidence/playing-card-201/README.md) found long exploration before the observed write, including in runs with working replay and no recorded retries.
+   Measure first passing artifacts independently of final grades when evaluating early delivery.
    Evaluate [undo](phase-2-memory-mcp.md#wp213--undo-file-edits), [sandboxing](phase-2-memory-mcp.md#wp214--shell-sandbox), [mtime](https://github.com/mrYush/hint/pull/161) and [continuation](https://github.com/mrYush/hint/pull/165) one at a time.
    For continuation, test a stopped session, renewed iteration limits, cancellation and reset after an ordinary turn.
    Record dependencies, paired evidence for behavior changes and a retain, revise, defer or drop decision for each.
@@ -152,6 +153,7 @@ The owner added command discovery (#179) and the warning and layout work (#184) 
 The [WP2R.7 decision interface and deterministic checks](#wp2r7--evaluate-a-cpu-model-for-stop-or-continue-decisions) are also P1 for v0.5.0.
 Model and connection presets target v0.6.0.
 
+- [ ] Plan and evaluate the [default image inspection skill](#image-inspection-in-v050) from [#201](https://github.com/mrYush/hint/issues/201) independently of the early-delivery prompt.
 - [ ] Complete the Phase 2U release gate, or record the owner's explicit decision for any change of its P1 scope.
 - [ ] Deliver the WP2R.7 decision checkpoint, deterministic checks and optional scorer interface with the v0.5.0 acceptance evidence in [#157](https://github.com/mrYush/hint/issues/157), or record the owner's explicit decision to defer that P1 scope in the issue.
   The live comparison with the trained model targets v0.6.0.
@@ -178,9 +180,34 @@ Claim an advantage over all three harnesses only if the lower bounds for all thr
 Report inconclusive comparisons explicitly.
 Cost, cache usage, model calls and elapsed time are secondary outcomes.
 
+#### Image inspection in v0.5.0
+
+The [#201 investigation](evidence/playing-card-201/README.md#image-inspection-experiment-for-v050) proposes a built-in skill enabled by default for local images.
+Implement the skill as a short instruction carried by the `inspect_image` tool description so the agent can use it without installing a procedure file or invoking a slash command.
+The implementation and its paired evaluation are follow-up work to the investigation.
+
+- [ ] Expose `inspect_image(path)` when the active route declares native image support.
+  Follow the [standalone module controls](architecture.md#planned-controls-for-standalone-modules), including configuration, agent and conversational overrides.
+  A disabled skill or a text-only or unknown route adds no schema, instructions or calls.
+  Check again at execution and return an actionable tool error if the route has changed.
+- [ ] Read one local PNG or JPEG only on invocation through the existing workspace and `read` permission checks.
+  Validate the file type and enforce bounded file, pixel and encoded request sizes before sending.
+  Reject invalid or oversized inputs with a clear error and preserve the original bytes for accepted files.
+- [ ] Return an `agentapi.ImagePart` in the tool result and pass it to the active model in the next normal request.
+  For OpenAI-compatible chat, encode the bytes once as `data:<mime>;base64,<payload>` in an `image_url` content part.
+  Keep Base64 out of text prompts, tool summaries and logs.
+  Where the tool role only carries text, preserve all tool call IDs and results in order, then attach the labelled image in a follow-up user message after the complete tool group.
+  Preserve reasoning replay and the plain-string form of text-only messages.
+- [ ] Exercise the full tool loop with a mock provider and compare the decoded bytes with the original file.
+  Test multiple parallel results, denial, invalid input, limits, disabled and unsupported routes, retries and session replay without duplicate attachments.
+  Run the [paired experiment](evidence/playing-card-201/README.md#image-inspection-experiment-for-v050) on a route with verified visual input.
+
+Defer cropping, resizing, color analysis, recompression and quality controls.
+The skill uses the active model directly and requires no separate vision service or image-processing runtime.
+
 #### v0.6.0 release scope
 
-Deliver images, documents, VLM, terminal rendering, speech input and output in [Phase 3](phase-3-multimodality.md).
+Extend local image inspection with attachments, documents, vision routing, terminal rendering, speech input and output in [Phase 3](phase-3-multimodality.md).
 Deliver GUI clients for Linux, macOS and Windows, Zed, VS Code, Cursor and application integration through RPC, ACP and MCP in [Phase 4](phase-4-desktop-widgets.md).
 Include model and connection selection ([#181](https://github.com/mrYush/hint/issues/181)) and user-editable presets.
 Use `/model` to select the active model in the TUI and expose the same selection to desktop clients.

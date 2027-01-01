@@ -86,6 +86,7 @@ File undo, native shell isolation, sandbox timestamp preservation, `/goon` and t
 An independent verifier grades the submitted work.
 The owner also assigned [TUI UX, trust profiles and internet search](docs/plan/phase-2u-ux-trust-search.md) to v0.5.0 on 2026-12-29; these are additional release scope, not a replacement for the existing measurement gates.
 The [archive transfer table](docs/plan/phase-2r-review.md#archive-transfer-order) lists each original PR, release target, owning issue and cleanup criteria.
+The [#201 image inspection plan](docs/plan/phase-2r-review.md#image-inspection-in-v050) targets v0.5.0 with a built-in skill enabled by default on vision-capable routes.
 Command discovery and input-area warning fixes join v0.5.0 at P1.
 MCP diagnostics and the tested sandbox matrix support this release.
 Manual MCP budgets, the remote-delegation comparison and model and connection selection target v0.6.0.
