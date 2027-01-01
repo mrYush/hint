@@ -223,13 +223,13 @@ func TestPrintMCPStatus(t *testing.T) {
 	t.Parallel()
 	var out bytes.Buffer
 	err := printMCPStatus(&out, []mcp.ServerStatus{
-		{Name: "files", Transport: mcp.TransportStdio, Permission: agentapi.ClassRead, State: mcp.StateRunning, Protocol: "2026-07-28", ServerName: "fs", Tools: 14, Bytes: 8647, Health: "ping"},
+		{Name: "files", Transport: mcp.TransportStdio, Permission: agentapi.ClassRead, State: mcp.StateRunning, Protocol: "2026-07-28", ServerName: "fs", Tools: 14, Bytes: 8647, Health: "discovered (not a live check)"},
 		{Name: "big", Transport: mcp.TransportHTTP, Permission: agentapi.ClassExecute, State: mcp.StateHidden, Tools: 2, Bytes: 30000, Reason: "over the 20 KiB budget"},
 	})
 	if err != nil {
 		t.Fatalf("printMCPStatus: %v", err)
 	}
-	for _, want := range []string{"files", "running", "2026-07-28", "ping", "big", "hidden", "over the 20 KiB budget"} {
+	for _, want := range []string{"files", "running", "2026-07-28", "discovered (not a live check)", "big", "hidden", "over the 20 KiB budget"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output:\\n%s\\nmissing %q", out.String(), want)
 		}

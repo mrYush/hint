@@ -51,7 +51,7 @@ func (s *Store) Pin(ctx context.Context, rootID string, ttl time.Duration) (snap
 	if _, err = tx.ExecContext(ctx, "INSERT INTO pins(id,root,generation,expires) VALUES (?,?,?,?)", snapshot.ID, rootID, snapshot.Generation, snapshot.ExpiresAt.UnixNano()); err != nil {
 		return Snapshot{}, storeError("reserve generation", err)
 	}
-	return snapshot, commitTransaction(tx)
+	return snapshot, commitTransaction(ctx, tx)
 }
 
 // Release idempotently drops one retention reservation.
@@ -124,7 +124,7 @@ func (s *Store) LookupKey(ctx context.Context, snapshot Snapshot, symbolID strin
 		return Key{}, storeError("lookup ordering key", err)
 	}
 	key.Name = string(name)
-	return key, commitTransaction(tx)
+	return key, commitTransaction(ctx, tx)
 }
 
 func prefixEnd(prefix []byte) []byte {
@@ -289,7 +289,7 @@ func (s *Store) Scan(ctx context.Context, snapshot Snapshot, query Query, after 
 		page.Records = append(page.Records, Record{File: source.File, Symbol: source.Symbol, Key: key, ValidFrom: header.version, ValidUntil: header.until})
 		page.Next = &key
 	}
-	return page, commitTransaction(tx)
+	return page, commitTransaction(ctx, tx)
 }
 
 // GC deletes at most limit obsolete declarations and limit obsolete sources.
@@ -333,5 +333,5 @@ func (s *Store) GC(ctx context.Context, rootID string, limit int) (deleted int64
 		}
 		deleted += count
 	}
-	return deleted, commitTransaction(tx)
+	return deleted, commitTransaction(ctx, tx)
 }

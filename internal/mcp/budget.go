@@ -4,14 +4,15 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/mrYush/hint/internal/toolname"
 	"github.com/mrYush/hint/pkg/agentapi"
 )
 
 // Budget bounds the MCP tool descriptions that travel to the provider.
 // The numbers are bytes of the compact {name, description, input_schema}
-// JSON, the same shape [agentapi.ToolSchema] sends, not bytes of the full
-// MCP descriptor: the adapter has already dropped title, outputSchema and
-// annotations by the time a schema is counted.
+// JSON shape [agentapi.ToolSchema] sends, with room for provider aliases.
+// The adapter has already dropped title, outputSchema and annotations
+// by the time a schema is counted.
 type Budget struct {
 	// Total is the whole MCP share of the prompt. Zero selects the
 	// default.
@@ -47,15 +48,17 @@ func (b Budget) normalize() Budget {
 	return b
 }
 
-// schemaSize is the byte cost of one tool in the provider request.
+// schemaSize bounds the byte cost of one tool in the provider request.
 func schemaSize(t agentapi.Tool) int {
-	b, err := json.Marshal(agentapi.SchemaOf(t))
+	schema := agentapi.SchemaOf(t)
+	b, err := json.Marshal(schema)
 	if err != nil {
 		// The registry validates the schema before it is sent; a tool
 		// that cannot marshal here has no place in the request.
 		return 0
 	}
-	return len(b)
+	// Reserve the larger name for routes with or without provider aliases.
+	return len(b) + toolname.EstimatedBytes(schema.Name) - len(schema.Name)
 }
 
 func hideReasonServer(name string, size, cap int) string {

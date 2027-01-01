@@ -73,6 +73,11 @@ func (r *Recorder) Append(m agentapi.Message) error {
 	return nil
 }
 
+// ClearReplayProfile resets automatic fallback routing in the live history.
+func (r *Recorder) ClearReplayProfile() {
+	clearReplayProfile(r.messages)
+}
+
 // Observe follows ev when it is a message or a compaction and ignores
 // every other kind.
 func (r *Recorder) Observe(ev agentapi.Event) {

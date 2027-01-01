@@ -12,6 +12,7 @@ package openai
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -86,6 +87,11 @@ func New(profile config.Profile, opts ...Option) *Client {
 	return c
 }
 
+// reasoningOrigin keeps endpoint credentials out of journal metadata.
+func reasoningOrigin(p config.Profile) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(p.Name+"\x00"+completionsURL(p.BaseURL))))
+}
+
 // completionsURL joins the base URL with the completions path, tolerating a
 // base that already names it (gateways and copy-pasted configs).
 func completionsURL(base string) string {
@@ -112,6 +118,22 @@ func defaultHTTPClient(headerTimeout time.Duration) *http.Client {
 // Name implements agentapi.ChatProvider.
 func (c *Client) Name() string { return c.profile.Name }
 
+// ContextWindow returns this profile's configured token window.
+func (c *Client) ContextWindow() int { return c.profile.ContextWindow }
+
+// OmitsReasoning reports whether this request excludes reasoning from the wire.
+func (c *Client) OmitsReasoning(req agentapi.ChatRequest) bool {
+	return !replaysToolReasoning(c.profile.DeepSeekThinking(), req)
+}
+
+// ReplayOrigin identifies the history this profile can continue with tools.
+func (c *Client) ReplayOrigin() string {
+	if c.profile.DeepSeekThinking() != config.ThinkingEnabled {
+		return ""
+	}
+	return reasoningOrigin(c.profile)
+}
+
 // Stream implements agentapi.ChatProvider. It validates and sends the
 // request; a non-nil error means the stream never started (bad request,
 // transport failure, HTTP error status). Once a channel is returned, all
@@ -124,9 +146,13 @@ func (c *Client) Stream(ctx context.Context, req agentapi.ChatRequest) (<-chan a
 	if model == "" {
 		model = c.profile.Model
 	}
-	wire, err := convertRequest(model, c.profile.DeepSeekThinking(), req)
+	wire, err := convertRequest(model, c.profile, req)
 	if err != nil {
 		return nil, c.attributed(err)
+	}
+	names, err := wire.mapToolNames()
+	if err != nil {
+		return nil, c.attributed(agentapi.WrapError(agentapi.ErrInvalidRequest, err, "map tool names"))
 	}
 	if c.profile.MaxTokensField == config.FieldMaxCompletionTokens {
 		wire.MaxCompletionTokens, wire.MaxTokens = wire.MaxTokens, 0
@@ -147,22 +173,52 @@ func (c *Client) Stream(ctx context.Context, req agentapi.ChatRequest) (<-chan a
 		// Bearer header — some servers reject it.
 		httpReq.Header.Set("Authorization", "Bearer "+c.profile.APIKey)
 	}
-	c.debugf("POST %s model=%s key=%s body=%s", c.url, model, config.Mask(c.profile.APIKey), body)
+	// Gateways can echo even fragments of a rejected request. Classify their
+	// errors as usual, then suppress untrusted detail before logging or RPC.
+	privateReplay := false
+	for _, m := range wire.Messages {
+		if m.ReasoningContent != nil && *m.ReasoningContent != "" {
+			privateReplay = true
+			break
+		}
+	}
+	if c.log.Enabled(ctx, slog.LevelDebug) {
+		// The HTTP body is already encoded. Omit private traces from the log
+		// without changing the request or the caller's replay history.
+		for i := range wire.Messages {
+			wire.Messages[i].ReasoningContent = nil
+		}
+		if safe, err := json.Marshal(wire); err != nil {
+			c.debugf("cannot encode debug request: %v", err)
+		} else {
+			c.debugf("POST %s model=%s key=%s body=%s", c.url, model, config.Mask(c.profile.APIKey), safe)
+		}
+	}
 
-	resp, err := c.http.Do(httpReq)
+	client := c.http
+	if wire.Thinking != nil && wire.Thinking.Type == config.ThinkingEnabled && len(req.Tools) > 0 {
+		// A 307 or 308 could forward the entire replay body to another endpoint.
+		local := *client
+		local.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &local
+	}
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, c.attributed(transportError(err))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		defer func() { _ = resp.Body.Close() }()
 		e := c.attributed(statusError(resp))
+		if privateReplay {
+			e.Message = fmt.Sprintf("HTTP %d: provider error details withheld during reasoning replay", e.StatusCode)
+		}
 		c.debugf("response %d from %s: %s", resp.StatusCode, c.profile.Name, e.Message)
 		return nil, e
 	}
-	c.debugf("response %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	c.debugf("response %d", resp.StatusCode)
 
 	events := make(chan agentapi.ChatEvent)
-	go c.readStream(ctx, resp, events)
+	go c.readStream(ctx, resp, events, names, privateReplay, req.RequireComplete)
 	return events, nil
 }
 

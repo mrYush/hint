@@ -202,6 +202,9 @@ func (d *Document) Set(path, value string) error {
 		if parent, err = d.profile(profile, true); err != nil {
 			return err
 		}
+		if field == "base_url" {
+			resetReplayOnURLChange(parent, v)
+		}
 		key = field
 	} else if section, leaf, nested := strings.Cut(k.Path, "."); nested {
 		parent, key = d.section(section), leaf
@@ -235,8 +238,26 @@ func (d *Document) Unset(path string) error {
 		}
 		key = leaf
 	}
+	if key == "base_url" {
+		resetReplayOnURLChange(parent, "")
+	}
 	deleteKey(parent, key)
 	return nil
+}
+
+// resetReplayOnURLChange keeps a saved opt-in local to its endpoint.
+// WriteProfile applies an explicit replay choice after the URL in schema order.
+func resetReplayOnURLChange(profile *yaml.Node, next string) {
+	if mapValue(profile, "deepseek_replay") == nil {
+		return
+	}
+	var current string
+	if old := mapValue(profile, "base_url"); old != nil {
+		current = old.Value
+	}
+	if current != next {
+		setKey(profile, "deepseek_replay", scalar("false"))
+	}
 }
 
 // profile returns the mapping of the named profile, creating it (kind

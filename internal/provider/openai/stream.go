@@ -39,11 +39,11 @@ const (
 // The wire protocol itself lives in decoder, which is deliberately sans-IO
 // (fed line by line, no HTTP anywhere), so the dialect quirks are testable
 // from string literals.
-func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<- agentapi.ChatEvent) {
+func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<- agentapi.ChatEvent, names map[string]string, privateReplay, requireComplete bool) {
 	defer close(out)
 	defer func() { _ = resp.Body.Close() }()
 
-	dec := &decoder{log: c.debugf, keepEmptyReasoning: c.profile.DeepSeekThinking() == config.ThinkingEnabled}
+	dec := &decoder{log: c.debugf, requireComplete: requireComplete, preserveReasoning: c.profile.DeepSeekThinking() == config.ThinkingEnabled}
 	delivered := false
 
 	// emit forwards one event unless the consumer cancelled. The contract
@@ -111,6 +111,9 @@ func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<-
 			}
 		}
 		if dec.failure != nil {
+			if privateReplay {
+				dec.failure.Message = "provider stream error details withheld during reasoning replay"
+			}
 			terminal(agentapi.ChatEvent{Kind: agentapi.ChatError, Err: dec.failure.WithProvider(c.profile.Name)})
 			return
 		}
@@ -148,7 +151,17 @@ func (c *Client) readStream(ctx context.Context, resp *http.Response, out chan<-
 		return
 	}
 	for _, ev := range tail {
+		// Names may arrive in fragments. Resolve only fully assembled calls.
+		if ev.Kind == agentapi.ChatToolCall {
+			if name, ok := names[ev.Call.Name]; ok {
+				ev.Call.Name = name
+			}
+		}
 		if ev.Terminal() {
+			if ev.Kind == agentapi.ChatDone && (dec.emittedReasoning || dec.preserveReasoning) {
+				ev.ReasoningOrigin = reasoningOrigin(c.profile)
+				ev.ReplayReasoning = dec.preserveReasoning
+			}
 			terminal(ev)
 			return
 		}
@@ -202,17 +215,20 @@ type wireUsage struct {
 		CachedTokens int64 `json:"cached_tokens"`
 	} `json:"prompt_tokens_details"`
 	CompletionTokensDetails struct {
-		ReasoningTokens int64 `json:"reasoning_tokens"`
+		ReasoningTokens *int64 `json:"reasoning_tokens"`
 	} `json:"completion_tokens_details"`
 }
 
 func (u *wireUsage) toUsage() *agentapi.Usage {
-	return &agentapi.Usage{
+	usage := &agentapi.Usage{
 		InputTokens:       u.PromptTokens,
 		OutputTokens:      u.CompletionTokens,
 		CachedInputTokens: u.PromptTokensDetails.CachedTokens,
-		ReasoningTokens:   u.CompletionTokensDetails.ReasoningTokens,
 	}
+	if tokens := u.CompletionTokensDetails.ReasoningTokens; tokens != nil {
+		usage.ReasoningTokens = *tokens
+	}
+	return usage
 }
 
 // decoder turns SSE lines into ChatEvents. It is sans-IO: feedLine consumes
@@ -225,14 +241,23 @@ type decoder struct {
 	// grammar joins them with newlines at the blank-line record boundary.
 	data []string
 
-	// Defer an explicitly empty trace until successful completion so it does
-	// not count as delivered output when a provider disconnects.
-	keepEmptyReasoning bool
-	sawReasoningField  bool
-	emittedReasoning   bool
-	calls              callAccumulator
-	usage              *agentapi.Usage
-	finish             agentapi.FinishReason
+	// A checkpoint must never rely on a finish inferred from EOF.
+	requireComplete bool
+
+	// Direct DeepSeek history must be safe to replay on a later tool turn.
+	// Empty traces are deferred until the response is complete.
+	preserveReasoning bool
+	sawReasoningField bool
+	emittedReasoning  bool
+	// Missing usage also decodes to zero in agentapi.Usage. Only an explicit
+	// count can confirm that a provider omitted an empty trace.
+	confirmedZero    bool
+	textStop         bool
+	nonzeroReasoning bool
+	malformed        bool
+	calls            callAccumulator
+	usage            *agentapi.Usage
+	finish           agentapi.FinishReason
 	// done is set by the [DONE] sentinel.
 	done bool
 	// failure is a provider-reported in-stream error; it terminates the
@@ -282,8 +307,9 @@ func (d *decoder) flushRecord() []agentapi.ChatEvent {
 
 	var chunk wireChunk
 	if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
-		// A single malformed frame from a flaky gateway must not kill the
-		// turn; log and keep reading.
+		// Continue for tolerant gateways, but remember possible data loss
+		// when a tool turn requires full replay.
+		d.malformed = true
 		d.logf("skipping unparseable stream chunk: %v", err)
 		return nil
 	}
@@ -292,8 +318,21 @@ func (d *decoder) flushRecord() []agentapi.ChatEvent {
 			"provider reported: %s", chunk.Error.describe())
 		return nil
 	}
+	// Only a count at or after the explicit finish can establish zero.
+	if len(chunk.Choices) > 0 && chunk.Choices[0].FinishReason != "" {
+		raw := chunk.Choices[0].FinishReason
+		d.finish = mapFinishReason(raw)
+		// Unknown finish reasons also map to FinishStop but cannot prove completion.
+		d.textStop = raw == "stop" || raw == "end_turn"
+		d.confirmedZero = false
+	}
 	if chunk.Usage != nil {
 		d.usage = chunk.Usage.toUsage()
+		tokens := chunk.Usage.CompletionTokensDetails.ReasoningTokens
+		d.confirmedZero = d.finish != "" && tokens != nil && *tokens == 0
+		if tokens != nil && *tokens != 0 {
+			d.nonzeroReasoning = true
+		}
 	}
 	// A chunk may carry no choices at all: the usage-only final chunk, or
 	// Azure's prompt-filter annotations. Indexing blindly would panic.
@@ -320,11 +359,6 @@ func (d *decoder) flushRecord() []agentapi.ChatEvent {
 	for _, frag := range choice.Delta.ToolCalls {
 		d.calls.add(frag)
 	}
-	if choice.FinishReason != "" {
-		d.finish = mapFinishReason(choice.FinishReason)
-		// Keep reading: the usage chunk arrives after finish_reason and
-		// before [DONE].
-	}
 	return events
 }
 
@@ -350,6 +384,12 @@ func (d *decoder) finalizeAfter(delivered bool) ([]agentapi.ChatEvent, *agentapi
 		return nil, agentapi.WrapError(agentapi.ErrUnknown, err, "malformed tool call in stream")
 	}
 
+	// An explicit output limit lets the compactor discard the partial
+	// summary and try local truncation. All framing checks still apply.
+	if d.requireComplete && (!d.done || (!d.textStop && d.finish != agentapi.FinishLength) || d.malformed || d.failure != nil || len(calls) != 0) {
+		return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "incomplete text stream, cannot confirm a complete response")
+	}
+
 	finish := d.finish
 	if finish == "" {
 		switch {
@@ -373,8 +413,27 @@ func (d *decoder) finalizeAfter(delivered bool) ([]agentapi.ChatEvent, *agentapi
 	}
 
 	var events []agentapi.ChatEvent
-	if d.keepEmptyReasoning && d.sawReasoningField && !d.emittedReasoning {
-		events = append(events, agentapi.ChatEvent{Kind: agentapi.ChatThinkingDelta})
+	if d.preserveReasoning {
+		// A terminal error keeps the agent from committing streamed fragments
+		// to history or executing a tool whose result cannot be replayed.
+		hasCalls := len(calls) > 0
+		// An explicit limit or filter ends a well-formed text stream. Forward
+		// the provider's reason and usage without inferring an empty trace.
+		validFinish := d.textStop || d.finish == agentapi.FinishLength || d.finish == agentapi.FinishContentFilter
+		if hasCalls {
+			validFinish = d.finish == agentapi.FinishToolCalls
+		}
+		complete := d.done && !d.malformed && validFinish
+		if !complete && (hasCalls || d.emittedReasoning) {
+			return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "incomplete DeepSeek stream for reasoning replay")
+		}
+		if !d.emittedReasoning {
+			if complete && (d.textStop || hasCalls) && !d.nonzeroReasoning && (d.sawReasoningField || d.confirmedZero) {
+				events = append(events, agentapi.ChatEvent{Kind: agentapi.ChatThinkingDelta})
+			} else if hasCalls {
+				return nil, agentapi.NewError(agentapi.ErrInvalidRequest, "missing reasoning_content for DeepSeek tool call without confirmed zero reasoning usage")
+			}
+		}
 	}
 	for i := range calls {
 		events = append(events, agentapi.ChatEvent{Kind: agentapi.ChatToolCall, Call: &calls[i]})

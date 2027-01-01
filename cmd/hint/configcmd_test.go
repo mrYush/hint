@@ -110,6 +110,7 @@ func TestConfigCLIDisplaysUnreadyConfiguration(t *testing.T) {
 		name, yaml, want, warning string
 	}{
 		{"empty", "", "default_provider = (unset)", ""},
+		{"gateway override", "providers: [{name: ds, deepseek_replay: false}]\n", "providers.ds.deepseek_replay = false", ""},
 		{"DeepSeek default", "providers: [{name: ds, kind: openai, base_url: 'https://api.deepseek.com', model: m}]\n", "providers.ds.thinking = enabled (default)", ""},
 		{"DeepSeek explicit", "providers: [{name: ds, kind: openai, base_url: 'https://api.deepseek.com', model: m, thinking: disabled}]\n", "providers.ds.thinking = disabled", ""},
 		{"invalid profile", "providers: [{name: hub, kind: bogus}]\ndefault_provider: nope\n", "providers.hub.kind = bogus", ""},
@@ -117,6 +118,11 @@ func TestConfigCLIDisplaysUnreadyConfiguration(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			home := t.TempDir()
+			if tt.name == "gateway override" {
+				if err := config.WriteProfile(filepath.Join(home, ".config", "hint", "config.yaml"), "ds", map[string]string{"deepseek_replay": "true", "model": "m"}); err != nil {
+					t.Fatal(err)
+				}
+			}
 			cmd := cliProcess(t, []string{"HOME=" + home, "USERPROFILE=" + home}, "config")
 			// Keep coverage-runtime diagnostics out of the CLI's stderr.
 			cmd.Env = append(cmd.Env, "GOCOVERDIR="+t.TempDir())

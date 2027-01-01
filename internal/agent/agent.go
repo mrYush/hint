@@ -13,7 +13,7 @@ import (
 
 // Limits configure the resource bounds and compaction policy for [Agent.RunTurn].
 type Limits struct {
-	// PreserveToolReasoning protects the entire history from compaction on
+	// PreserveToolReasoning protects all assistant turns and reasoning on
 	// requests with tools, including reasoning from completed turns.
 	// Direct DeepSeek in thinking mode requires reasoning replay. Enable
 	// this policy when either the primary or fallback route requires it.
@@ -29,6 +29,9 @@ type Limits struct {
 	// proactive compaction; reactive compaction on
 	// [agentapi.ErrContextOverflow] still applies regardless.
 	MaxContextTokens int
+	// OutputReserveTokens sets a minimum completion allowance in addition
+	// to the soft threshold. Small windows reserve at most one fifth.
+	OutputReserveTokens int
 	// CompactThreshold is the occupancy fraction of MaxContextTokens that
 	// triggers proactive compaction, e.g. 0.8 for "at 80% of the window".
 	CompactThreshold float64
@@ -45,7 +48,7 @@ type Limits struct {
 // smallest target (a Raspberry Pi) while making the tool_start/tool_end
 // interleaving harder to follow.
 func DefaultLimits() Limits {
-	return Limits{MaxIterations: 25, MaxContextTokens: 128_000, CompactThreshold: 0.8, MaxParallelTools: 8}
+	return Limits{MaxIterations: 25, MaxContextTokens: 128_000, OutputReserveTokens: 4096, CompactThreshold: 0.8, MaxParallelTools: 8}
 }
 
 // Compactor summarizes older turns into a single system message when the
@@ -169,11 +172,13 @@ func New(p agentapi.ChatProvider, opts ...Option) *Agent {
 		provider:  p,
 		tools:     make(map[string]agentapi.Tool),
 		limits:    DefaultLimits(),
-		compactor: &llmCompactor{provider: p},
 		estimator: charEstimator{},
 	}
 	for _, opt := range opts {
 		opt(a)
+	}
+	if a.compactor == nil {
+		a.compactor = &llmCompactor{agent: a}
 	}
 	return a
 }

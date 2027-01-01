@@ -204,6 +204,7 @@ func (s *rpcSession) SetProfile(_ context.Context, ref rpc.ProfileRef) (rpc.Prof
 	if err := s.switchTo(ref, true); err != nil {
 		return rpc.ProfileRef{}, err
 	}
+	s.rec.ClearReplayProfile()
 	if s.file != nil {
 		// What was asked is recorded, not what it resolved to: a model
 		// left to the profile follows the profile when its config changes.

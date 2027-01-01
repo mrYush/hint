@@ -16,8 +16,8 @@ import (
 
 func TestDeepSeekResumedRequests(t *testing.T) {
 	for _, tc := range []struct {
-		name, host, mode, wantMode                   string
-		tools, stripped, summarized, replay, invalid bool
+		name, host, mode, wantMode                          string
+		tools, stripped, summarized, replay, invalid, optIn bool
 	}{
 		{name: "default", host: "API.DeepSeek.com:443", tools: true, wantMode: "enabled", replay: true},
 		{name: "explicit", host: "deepseek.com", mode: "enabled", tools: true, wantMode: "enabled", replay: true},
@@ -27,6 +27,10 @@ func TestDeepSeekResumedRequests(t *testing.T) {
 		{name: "summary without tools", host: "api.deepseek.com", summarized: true, wantMode: "enabled"},
 		{name: "missing trace", host: "api.deepseek.com", tools: true, stripped: true, invalid: true},
 		{name: "gateway", host: "deepseek.com.example.org", mode: "enabled", tools: true},
+		{name: "gateway opted in", host: "gateway.example", tools: true, optIn: true, wantMode: "enabled", replay: true},
+		{name: "gateway disabled", host: "gateway.example", mode: "disabled", tools: true, optIn: true, wantMode: "disabled"},
+		{name: "gateway missing history", host: "gateway.example", tools: true, stripped: true, optIn: true, invalid: true},
+		{name: "gateway summary", host: "gateway.example", tools: true, summarized: true, optIn: true, invalid: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := session.NewStore(t.TempDir())
@@ -34,12 +38,16 @@ func TestDeepSeekResumedRequests(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			profile := testProfile("https://" + tc.host + "/v1")
+			profile.Thinking = tc.mode
+			profile.DeepSeekReplay = tc.optIn
 			history := []agentapi.Message{
 				agentapi.UserMessage("read"),
 				{Role: agentapi.RoleAssistant, Content: []agentapi.ContentPart{agentapi.Thinking("проверка\n<file>\t\x01")}, ToolCalls: []agentapi.ToolCall{{ID: "call", Name: "read", Arguments: json.RawMessage(`{}`)}}},
 				agentapi.TextResult("call", "read", "result").Message(),
 				{Role: agentapi.RoleAssistant, Content: []agentapi.ContentPart{agentapi.Thinking(""), agentapi.Text("answer")}},
 			}
+			history[1].ReasoningOrigin = reasoningOrigin(profile)
 			for _, m := range history {
 				if err := journal.AppendMessage(m); err != nil {
 					t.Fatal(err)
@@ -74,8 +82,6 @@ func TestDeepSeekResumedRequests(t *testing.T) {
 				req.Tools = []agentapi.ToolSchema{{Name: "read", InputSchema: json.RawMessage(`{"type":"object"}`)}}
 			}
 			srv, capture := serveFixture(t, "text.sse")
-			profile := testProfile("https://" + tc.host + "/v1")
-			profile.Thinking = tc.mode
 			c := New(profile, WithHTTPClient(srv.Client()))
 			c.url = srv.URL
 			events, err := c.Stream(t.Context(), req)

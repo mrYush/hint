@@ -639,17 +639,40 @@ such profiles.
 `max_tokens_field: max_completion_tokens` is for OpenAI's reasoning models (o-series, gpt-5), which refuse `max_tokens`; the default `max_tokens` is what local servers understand.
 
 For a direct DeepSeek profile (`deepseek.com` or a subdomain), `thinking: enabled` is the default.
+For an OpenAI-compatible gateway that supports the DeepSeek thinking and replay protocol, explicitly opt in per profile with `deepseek_replay: true`.
+The opt-in enables the same default and sends the `thinking` switch and `reasoning_content` history to that gateway; set `thinking: disabled` to disable replay.
+Only enable it for a gateway whose protocol you have verified.
+Changing or removing a saved `base_url` through Hint resets the gateway opt-in.
+To enable replay at the new URL, enter `true` in the setup form or set `deepseek_replay` again after saving the URL.
+Changing the configured URL through a project override clears inherited replay unless that project also opts in.
+Changing it with `HINT_API_URL` or `--api-url` clears the gateway opt-in for that run.
+Hint binds nonempty reasoning to the profile name and endpoint that produced it.
+If failover or session restoration would send it elsewhere, or an older journal lacks this information, start a new session or set `thinking: disabled`.
+After automatic failover, Hint sends tool results and subsequent questions to the same replay-enabled fallback while the selected profile and fallback still match the saved conversation.
+Selecting a profile explicitly with `/profile` or starting a new session resets this routing choice without granting access to another provider's reasoning.
+For requests carrying private reasoning, Hint withholds provider error details because gateways may echo the request.
+Use the final endpoint URL because replay requests with tools do not follow redirects.
 When tools are available, Hint sends the reasoning from earlier assistant messages along with their answers, which consumes context and can increase input cost.
-Hint sends the full conversation, including completed turns, even when its estimated size crosses the compaction threshold.
-If the provider rejects that history for context overflow, the turn ends without a summary or retry.
-Hint also preserves the full conversation when a direct DeepSeek profile with thinking enabled is configured only as the fallback.
-This applies before failover, so a long tool exchange can exhaust the context window even while a local primary is answering.
+When a completed tool call or text response omits reasoning, Hint replays an empty string only if the provider reports zero reasoning tokens alongside or after the finish reason.
+An explicit empty `reasoning_content` on a complete response remains valid unless the provider reports nonzero reasoning usage.
+If the stream breaks or contains a malformed frame after reasoning starts, Hint reports an error and leaves the partial assistant message out of history.
+If reasoning is missing and cannot be verified, Hint keeps the visible answer but blocks the next request that requires full replay.
+With reasoning replay enabled on the primary or fallback, Hint keeps every assistant turn, reasoning trace and tool call.
+At 80% of the configured window, Hint first folds repeated lines in older tool results.
+Replay rules prevent summarizing those turns, so if more space is needed Hint can shorten older results to their beginning and end with an explicit omission marker.
+The latest tool batch stays intact.
+A session checkpoint preserves the reduced conversation on resume.
+Hint reserves up to 4,096 tokens for a reply, capped at one fifth of the window.
+The provider still controls the actual reply length.
+If the provider reports context overflow before any visible output, Hint can retry once with a smaller request without repeating completed tools.
+If the protected history cannot fit or the retry fails, start a new session or use a larger context window.
 Set `thinking: disabled` to turn off reasoning and replay.
 If a resumed journal contains a compaction summary or answers recorded without reasoning, use `disabled` for that profile or start a new session with thinking enabled.
 
 ### MCP servers
 
-`mcp_servers:` in the global config connects hint to servers that speak the [Model Context Protocol](https://modelcontextprotocol.io); their tools are offered to the model as `<server>.<tool>` next to the built-ins, under the permission class the entry declares (`execute` by default):
+`mcp_servers:` in the global config connects hint to servers that speak the [Model Context Protocol](https://modelcontextprotocol.io).
+Hint registers their tools alongside built-ins under the permission class the entry declares (`execute` by default).
 
 ```yaml
 mcp_servers:
@@ -670,9 +693,17 @@ mcp_servers:
     permission: execute
 ```
 
+Hint displays and records MCP tools as `<server>.<tool>`, and `tools.allow` and `tools.deny` match the remote tool name.
+On OpenAI-compatible routes, Hint sends stable aliases for names that fall outside `^[A-Za-z0-9_-]{1,64}$`.
+The same aliases apply to tool definitions and past calls when resuming a session or switching to a fallback provider.
+Hint restores the original names before checking permissions and calling the server.
+If two names would produce the same alias, the request fails with an explicit error.
+
 A stdio server runs with the variables its entry declares plus a base stripped of hint's API keys; a project-added server gets only a minimal base (`PATH`, `HOME`, the locale).
 HTTP headers support `${VAR}`, are sent only to the configured origin, and a redirect to another host is refused before a credential can follow it.
-The MCP schema budget is 48 KiB with a 20 KiB per-server cap; a server that does not fit is hidden as a whole and a warning names it, and `tools.allow` or `tools.deny` narrows a large server.
+The MCP schema budget is 48 KiB with a 20 KiB per-server cap and reserves space for provider aliases.
+Hint hides a server that exceeds the budget and names it in a warning.
+Use `tools.allow` or `tools.deny` to narrow a large server.
 A project `.hint/config.yaml` may add a server but may not set `env` or `headers`; it stays disabled until `hint mcp enable <name>` is run in that repository, and any change to `command`, `args`, `url`, `permission` or `resources` resets that approval.
 Resources named by `resources` load like instruction files, sharing their budget, outline and `instructions` tool.
 Global resource URIs expand `${VAR}` and redact the referenced values; project resource URIs stay literal.
@@ -689,7 +720,9 @@ In the TUI, Tab completes prompt commands and asks the server for argument value
 
 MCP servers start on the first turn or an explicit prompt operation, not when hint launches, so a run that never uses MCP starts no process.
 `hint mcp list` shows the configured servers and resource URIs without connecting.
-`hint mcp status` connects, lists tools under the budget, reports configured resource counts without reading their contents, and checks each server with an MCP `ping` (the handshake is the check on servers that removed `ping`).
+`hint mcp status` connects, lists tools under the budget, reports configured resource counts without reading their contents, and displays the negotiated protocol.
+For MCP `2026-07-28` and later, health reads `discovered (not a live check)` after successful discovery and tool listing.
+Older servers receive a time-limited `ping`.
 `hint mcp enable <name>` records the project-server approval.
 
 ### Environment variables
@@ -847,7 +880,8 @@ sent, the responses, the tools called — to a file under
 run; the path is printed at the start.
 When a new trace opens, timestamped Hint logs older than seven days are removed if they have also gone seven days without modification.
 Cleanup failures are recorded in the new trace and do not prevent logging.
-API keys are masked, but traces contain full prompts, responses, tool calls, and project-file content.
+Hint masks API keys and omits reasoning fields from logged requests and messages.
+Traces still contain prompts, visible responses, tool calls, and project-file content.
 Review the file for sensitive content before attaching it to a problem report.
 
 ```bash

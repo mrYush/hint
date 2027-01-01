@@ -11,13 +11,16 @@ import (
 // shape the loop needs: the assistant [agentapi.Message] to append, why the
 // stream ended, and this call's [agentapi.Usage].
 type streamResult struct {
-	message agentapi.Message
-	finish  agentapi.FinishReason
-	usage   agentapi.Usage
+	profile         string
+	message         agentapi.Message
+	finish          agentapi.FinishReason
+	usage           agentapi.Usage
+	replayReasoning bool
 	// overflow is set instead of returning an error: a context-overflow
 	// ChatError is a normal, expected branch of the loop's state machine
 	// (compact and retry), not a failure the caller should report as one.
-	overflow bool
+	overflow         bool
+	overflowProvider string
 }
 
 // streamOnce sends the estimated request snapshot to the provider and
@@ -31,6 +34,9 @@ type streamResult struct {
 // (compact, then retry the same request) is not a failure path.
 func (a *Agent) streamOnce(ctx context.Context, req agentapi.ChatRequest, out chan<- agentapi.Event) (streamResult, error) {
 	events, err := a.provider.Stream(ctx, req)
+	if agentapi.KindOf(err) == agentapi.ErrContextOverflow {
+		return streamResult{overflow: true}, nil
+	}
 	if err != nil {
 		return streamResult{}, err
 	}
@@ -58,11 +64,22 @@ func (a *Agent) streamOnce(ctx context.Context, req agentapi.ChatRequest, out ch
 		case agentapi.ChatUsage:
 			usage = *ev.Usage
 		case agentapi.ChatDone:
-			return buildStreamResult(text.String(), thinking, calls, usage, ev.FinishReason), nil
+			result := buildStreamResult(text.String(), thinking, calls, usage, ev.FinishReason)
+			result.profile = ev.Provider
+			if result.profile == "" {
+				result.profile = a.provider.Name()
+			}
+			result.replayReasoning = ev.ReplayReasoning
+			if thinking != nil && ev.ReasoningOrigin != "" {
+				// The router names the selected profile even when the fallback answered.
+				result.message.ReplayProfile = a.provider.Name()
+				result.message.ReasoningOrigin = ev.ReasoningOrigin
+			}
+			return result, nil
 		case agentapi.ChatError:
 			// Retrying after visible output would splice two answers together.
 			if agentapi.KindOf(ev.Err) == agentapi.ErrContextOverflow && text.Len() == 0 && (thinking == nil || thinking.Len() == 0) {
-				return streamResult{overflow: true, usage: usage}, nil
+				return streamResult{overflow: true, usage: usage, overflowProvider: ev.Err.Provider}, nil
 			}
 			return streamResult{}, ev.Err
 		}

@@ -17,6 +17,17 @@ The core talks to:
 - MCP servers (third-party tools)
 - Sensors/camera/microphone (captured by the client, streamed to the core)
 
+### Planned controls for standalone modules
+
+Every standalone module can be enabled or disabled independently through configuration, by the agent on its own initiative, or at the user's request in ordinary conversation.
+Configuration sets the default, and the shared core lets the agent change the active state during a task even when the module's own tools are unloaded.
+For example, the agent can enable the file mind map when a search stalls and disable it after locating the relevant files.
+If the user asks to keep the map off for the rest of the conversation, that instruction takes precedence over automatic changes for that conversation.
+Using an enabled module follows the ordinary permission checks for its actions. [File mind map example](https://github.com/mrYush/hint/issues/158)
+
+A locked policy, permission denial or frozen experiment setting overrides automatic activation.
+Test the disabled path for extra model calls, schema bytes, prompt tokens and background work.
+
 ## Target package layout
 
 ```

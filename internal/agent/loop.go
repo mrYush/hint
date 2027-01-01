@@ -52,43 +52,72 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 			return
 		}
 
-		if changed := a.refreshPrefix(ctx, &messages, out); changed {
-			// The prefix the last usage figure was measured with is gone:
-			// estimate the whole request afresh rather than trust it.
-			lastUsage = usageBaseline{}
+		previousLength := len(messages)
+		if a.refreshPrefix(ctx, &messages, out) {
+			// Only the leading system messages changed. Retained assistant
+			// outputs still have measured costs at their new positions.
+			for i := range lastUsage.replayed {
+				lastUsage.replayed[i].index += len(messages) - previousLength
+			}
+			lastUsage = usageBaseline{replayed: lastUsage.replayed}
 		}
 
 		// Estimate and send one catalog snapshot, including on reactive
 		// retries. A subsequent logical round can refresh a changed schema.
 		tools := a.schemas()
 		toolTokens := a.estimateTools(tools)
-		// Full replay cannot be compacted. The provider decides whether it fits.
-		canCompact := len(tools) == 0 || !a.limits.PreserveToolReasoning
-		if canCompact && a.limits.MaxContextTokens > 0 && a.overflowing(a.occupancy(messages, toolTokens, lastUsage)) {
-			compacted, err := a.compact(ctx, messages, toolTokens, len(tools) > 0, out)
-			if err != nil {
-				// Proactive compaction is a courtesy, not a requirement: if
-				// it fails, report it and try the request as-is — the
-				// provider's own ErrContextOverflow, handled below, is the
-				// fallback that actually protects the turn.
-				out <- agentapi.Event{Kind: agentapi.EventError, Err: agentapi.WrapError(
-					agentapi.ErrUnknown, err, "proactive compaction")}
-			} else {
-				messages = compacted
-				lastUsage = usageBaseline{}
+		replay := len(tools) > 0 && a.limits.PreserveToolReasoning
+		snapshot := agentapi.ChatRequest{Messages: messages, Tools: tools}
+		omit := agentapi.OmitsReasoning(a.provider, snapshot)
+		fallback := agentapi.FallbackFor(a.provider, snapshot)
+		destination := a.forFallback(fallback)
+		profile := a.provider.Name()
+		active := a
+		if fallback.Resumed {
+			profile = fallback.Name
+			active = destination
+		}
+		if active.limits.MaxContextTokens > 0 {
+			visible, base := lastUsage.forRequest(messages, profile, omit)
+			input := active.occupancy(visible, toolTokens, base)
+			if active.overflowing(input) {
+				compacted, err := active.compact(ctx, messages, compactionBudget{
+					toolTokens: toolTokens, baseline: base, replay: replay, omitReasoning: omit,
+				}, out)
+				switch {
+				case err == nil:
+					messages = compacted
+					lastUsage = usageBaseline{replayed: lastUsage.replayed}
+				case ctx.Err() != nil || agentapi.KindOf(err) == agentapi.ErrCanceled:
+					endTurn(out, total, agentapi.FinishCanceled)
+					return
+				case active.exceedsBudget(input):
+					out <- agentapi.Event{Kind: agentapi.EventError, Err: toError(err)}
+					endTurn(out, total, agentapi.FinishError)
+					return
+				case !replay:
+					// Below the reserved limit a failed proactive summary
+					// is advisory. Replay can simply have no eligible output.
+					out <- agentapi.Event{Kind: agentapi.EventError, Err: agentapi.WrapError(
+						agentapi.ErrUnknown, err, "proactive compaction")}
+				}
 			}
 		}
 
-		// One outer iteration is one logical round. A retry after
-		// ErrContextOverflow re-sends the same request against the
-		// compacted history; it is not a new round, so it does not spend
-		// the MaxIterations budget — but it is bounded by compaction
-		// itself, which refuses once nothing but summaries is left.
+		// One logical round allows one smaller retry before any visible
+		// output. Only a successful round can reach runTools below.
 		var res streamResult
-		for {
+		for attempt := 0; ; attempt++ {
 			baseline := len(messages)
 			var err error
-			res, err = a.streamOnce(ctx, agentapi.ChatRequest{Messages: messages, Tools: tools}, out)
+			req := agentapi.ChatRequest{Messages: messages, Tools: tools}
+			var fallbackUsage usageBaseline
+			if fallback.Name != "" && !fallback.Resumed {
+				visible, base := lastUsage.forRequest(messages, fallback.Name, fallback.OmitsReasoning)
+				fallbackUsage = base
+				req.BlockFallback = destination.exceedsBudget(destination.occupancy(visible, toolTokens, base))
+			}
+			res, err = a.streamOnce(ctx, req, out)
 			if err != nil {
 				if agentapi.KindOf(err) == agentapi.ErrCanceled {
 					endTurn(out, total, agentapi.FinishCanceled)
@@ -98,26 +127,55 @@ func (a *Agent) runTurn(ctx context.Context, history []agentapi.Message, out cha
 				out <- agentapi.Event{Kind: agentapi.EventTurnEnd, FinishReason: agentapi.FinishError}
 				return
 			}
+			total = total.Add(res.usage)
 			if !res.overflow {
-				total = total.Add(res.usage)
 				lastUsage = usageBaseline{
+					profile:     res.profile,
 					inputTokens: res.usage.InputTokens,
+					replayed:    lastUsage.replayed,
 					messages:    baseline,
 					toolTokens:  toolTokens,
 				}
+				// A fallback can require preservation even when the responding
+				// route omits reasoning. Only count output sent back on that route.
+				if replay && res.replayReasoning && res.usage.OutputTokens > 0 {
+					lastUsage.replayed = append(lastUsage.replayed, replayCharge{index: baseline, tokens: res.usage.OutputTokens})
+				} else if !res.replayReasoning && res.usage.InputTokens > 0 && res.message.Thinking() != "" {
+					lastUsage.inputTokens += a.estimator.Estimate(dropThinking([]agentapi.Message{res.message}))
+					lastUsage.messages++
+				}
 				break
 			}
-			compacted, cerr := a.compact(ctx, messages, toolTokens, len(tools) > 0, out)
+			if attempt > 0 {
+				out <- agentapi.Event{Kind: agentapi.EventError, Err: contextLimit("the provider rejected the reduced request")}
+				endTurn(out, total, agentapi.FinishError)
+				return
+			}
+			if fallback.Name != "" && res.overflowProvider == fallback.Name {
+				active = destination
+				omit = fallback.OmitsReasoning
+			}
+			budget := compactionBudget{toolTokens: toolTokens, reactive: true, replay: replay, omitReasoning: omit}
+			if !omit {
+				budget.baseline.replayed = lastUsage.replayed
+			}
+			if req.BlockFallback && res.overflowProvider == fallback.Name {
+				// The router refused dispatch locally. Its measured prefix is
+				// still valid when projecting the savings from compaction.
+				budget.baseline = fallbackUsage
+			}
+			compacted, cerr := active.compact(ctx, messages, budget, out)
 			if cerr != nil {
+				if agentapi.KindOf(cerr) == agentapi.ErrCanceled {
+					endTurn(out, total, agentapi.FinishCanceled)
+					return
+				}
 				out <- agentapi.Event{Kind: agentapi.EventError, Err: toError(cerr)}
-				out <- agentapi.Event{Kind: agentapi.EventTurnEnd, FinishReason: agentapi.FinishError}
+				endTurn(out, total, agentapi.FinishError)
 				return
 			}
 			messages = compacted
-			// The history the last usage figure was measured with is gone:
-			// the next attempt must estimate from scratch, and a stale
-			// baseline would index past the shorter history.
-			lastUsage = usageBaseline{}
+			lastUsage = usageBaseline{replayed: lastUsage.replayed}
 		}
 
 		assistant := res.message
@@ -200,22 +258,62 @@ func samePrefix(a, b []agentapi.Message) bool {
 // catalog cost of the same request. Provider input usage already includes
 // its tools; adding the entire catalog again would count them twice.
 type usageBaseline struct {
+	profile     string
 	inputTokens int64
 	messages    int
 	toolTokens  int64
+	replayed    []replayCharge
 }
 
-// occupancy estimates the next request's input cost. Warm requests reuse
-// reported usage plus estimates for appended messages and the catalog's
-// cost change. That correction is approximate even when the provider's
-// baseline was measured. Prefix replacement and compaction invalidate the
-// baseline; absent usage or an invalid offset also requires a cold estimate
-// of all messages and the actual tool catalog.
-func (a *Agent) occupancy(messages []agentapi.Message, toolTokens int64, baseline usageBaseline) int64 {
-	if baseline.inputTokens > 0 && baseline.messages >= 0 && baseline.messages <= len(messages) {
-		return max(0, baseline.inputTokens+a.estimator.Estimate(messages[baseline.messages:])+toolTokens-baseline.toolTokens)
+// forRequest selects the visible history and measurements for one destination.
+func (b usageBaseline) forRequest(messages []agentapi.Message, profile string, omitReasoning bool) ([]agentapi.Message, usageBaseline) {
+	if b.profile != profile {
+		b = usageBaseline{replayed: b.replayed}
 	}
-	return max(0, a.estimator.Estimate(messages)+toolTokens)
+	if omitReasoning {
+		b.replayed = nil
+		messages = dropThinking(messages)
+	}
+	return messages, b
+}
+
+// A replayCharge belongs to one assistant message in the current RunTurn.
+// Replay compaction only edits tool output and preserves message positions.
+type replayCharge struct {
+	index  int
+	tokens int64
+}
+
+// split separates measured assistant messages from the history that still
+// needs an estimate. Prior charges are included in the last input receipt.
+func (b usageBaseline) split(history []agentapi.Message) (variable []agentapi.Message, prefix int, prior, total int64) {
+	prefix = b.messages
+	if len(b.replayed) == 0 {
+		return history, prefix, 0, 0
+	}
+	variable = make([]agentapi.Message, 0, len(history))
+	start := 0
+	for _, charge := range b.replayed {
+		variable = append(variable, history[start:charge.index]...)
+		start = charge.index + 1
+		total += charge.tokens
+		if charge.index < b.messages {
+			prior += charge.tokens
+			prefix--
+		}
+	}
+	return append(variable, history[start:]...), prefix, prior, total
+}
+
+// occupancy uses the last prompt receipt once and adds the new assistant
+// output and tool results. Cold estimates retain every measured replay charge.
+func (a *Agent) occupancy(messages []agentapi.Message, toolTokens int64, baseline usageBaseline) int64 {
+	variable, prefix, prior, fixed := baseline.split(messages)
+	if baseline.inputTokens > 0 && prefix >= 0 && prefix <= len(variable) {
+		prompt := baseline.inputTokens - prior - baseline.toolTokens
+		return fixed + max(0, prompt+a.estimator.Estimate(variable[prefix:])+toolTokens)
+	}
+	return fixed + max(0, a.estimator.Estimate(variable)+toolTokens)
 }
 
 // endTurn emits the turn's final accumulated usage followed by its

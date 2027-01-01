@@ -1,0 +1,260 @@
+--- a/.tmp/hub-deepseek/diagnostic/dispatch.py
++++ b/.tmp/hub-deepseek/diagnostic/dispatch.py
+@@ -4,5 +4,6 @@
+ from common import *
+ import usage as u
+-import fcntl, io, concurrent.futures as cf, uuid, tempfile, time, collections
++import fcntl, io, tempfile
++import common, dispatch_queue
+
+ E=BASE/'evidence'
+@@ -31,45 +32,4 @@
+         os.replace(t.name,SHARED)
+
+-def attempt(row,slot):
+-    trial=row['trial']
+-    folder=E/trial
+-    folder.mkdir()
+-    c='hint-arm-trio-'+trial+'-'+uuid.uuid4().hex[:8]
+-    started_at=R.now()
+-    R.write(folder/'start.json',dict(at=started_at,row=row,container=c,slot=slot))
+-    info={}
+-    grade={}
+-    err=''
+-    phase='setup'
+-    try:
+-        setup(row,c,folder,slot,streaming=True)
+-        phase='client'
+-        try:
+-            info=R.agent(row,slot,c,folder,invoke=u.session(row,folder))
+-        except Exception as exc:
+-            err=type(exc).__name__
+-        if u.summary(trial)['requests']:
+-            phase='verifier'
+-            grade=verify_offline.verify(c,row['task'],folder)
+-            R.write(folder/'grade.json',grade)
+-        else:err=err or 'NoRequest'
+-    except Exception as exc:
+-        err=phase+'_'+type(exc).__name__
+-    finally:
+-        try:
+-            R.cleanup(slot,c)
+-            R.write(folder/'cleanup.json',dict(at=R.now(),removed=True))
+-        except Exception:
+-            u.stop.set()
+-            err='CleanupFailure'
+-    stats=u.summary(trial)
+-    reason=info.get('reason',err)
+-    stderr=folder/'client.err'
+-    if stderr.exists() and b'missing reasoning_content' in stderr.read_bytes():reason='missing_reasoning'
+-    result=dict(row,**stats,**u.hub.outcome(info,grade,stats,reason,err),
+-        agent_seconds=info.get('agent_s'),verifier_seconds=grade.get('seconds'),started_at=started_at,finished_at=R.now())
+-    R.write(folder/'result.json',result)
+-    return result
+-
+ def main():
+     with (BASE.parent/'queue.lock').open('a') as lock:
+@@ -81,45 +41,5 @@
+         assert len(read(BASE/'ml-controls.json'))==3
+         rows=rows[:48]+replacements()+rows[48:]
+-        done={}
+-        for row in rows:
+-            folder=E/row['trial']
+-            if folder.exists():
+-                result=read(folder/'result.json')
+-                assert read(folder/'cleanup.json')['removed']
+-                publish(result)
+-                done[row['trial']]=result
+-        pending=[r for r in rows if r['trial'] not in done]
+-        active={}
+-        free=set(range(31,39))
+-        failures=0
+-        drain=False
+-        with cf.ThreadPoolExecutor(8) as pool:
+-            while True:
+-                if (BASE/'pause').exists():u.stop.set()
+-                if pending and free and not drain and not u.stop.is_set():
+-                    count=len(R.call(29,'docker','ps','--filter','name=hint-','-q').splitlines())
+-                    for _ in range(min(len(free),max(0,8-count),len(pending))):
+-                        r=pending.pop(0)
+-                        slot=free.pop()
+-                        active[pool.submit(attempt,r,slot)]=(r,slot)
+-                state='running' if active else 'paused' if u.stop.is_set() else 'finished' if not pending else 'waiting'
+-                R.write(BASE/'status.json',dict(at=R.now(),state=state,done=len(done),queued=len(pending),
+-                    counts=collections.Counter(r['status'] for r in done.values()),budget=u.balance(),
+-                    active={r['trial']:r['task'] for r,s in active.values()}))
+-                if not active:
+-                    if state!='waiting':break
+-                    time.sleep(10)
+-                    continue
+-                ready,_=cf.wait(active,timeout=6,return_when=cf.FIRST_COMPLETED)
+-                for f in ready:
+-                    r,slot=active.pop(f)
+-                    free.add(slot)
+-                    res=f.result()
+-                    publish(res)
+-                    done[r['trial']]=res
+-                    print(r['trial'],r['task'],res['status'],res['reason'],res['exception'],res['mismatches'],flush=True)
+-                    failures=failures+1 if res['status']=='technical' else 0
+-                    if failures>=3:drain=True
+-                if drain and not active:u.stop.set()
++        dispatch_queue.run(common, u, rows, publish, threshold=3)
+
+ if __name__=='__main__':main()
+--- a/.tmp/hub-deepseek/replay10-f415adb/dispatch.py
++++ b/.tmp/hub-deepseek/replay10-f415adb/dispatch.py
+@@ -4,5 +4,6 @@
+ from common import *
+ import usage as u
+-import fcntl, io, concurrent.futures as cf, uuid, tempfile, time, collections
++import fcntl, io, tempfile
++import common, dispatch_queue
+
+ E=BASE/'evidence'
+@@ -31,45 +32,4 @@
+         os.replace(t.name,SHARED)
+
+-def attempt(row,slot):
+-    trial=row['trial']
+-    folder=E/trial
+-    folder.mkdir()
+-    c='hint-arm-trio-'+trial+'-'+uuid.uuid4().hex[:8]
+-    started_at=R.now()
+-    R.write(folder/'start.json',dict(at=started_at,row=row,container=c,slot=slot))
+-    info={}
+-    grade={}
+-    err=''
+-    phase='setup'
+-    try:
+-        setup(row,c,folder,slot,streaming=True)
+-        phase='client'
+-        try:
+-            info=R.agent(row,slot,c,folder,invoke=u.session(row,folder))
+-        except Exception as exc:
+-            err=type(exc).__name__
+-        if u.summary(trial)['requests']:
+-            phase='verifier'
+-            grade=verify_offline.verify(c,row['task'],folder)
+-            R.write(folder/'grade.json',grade)
+-        else:err=err or 'NoRequest'
+-    except Exception as exc:
+-        err=phase+'_'+type(exc).__name__
+-    finally:
+-        try:
+-            R.cleanup(slot,c)
+-            R.write(folder/'cleanup.json',dict(at=R.now(),removed=True))
+-        except Exception:
+-            u.stop.set()
+-            err='CleanupFailure'
+-    stats=u.summary(trial)
+-    reason=info.get('reason',err)
+-    stderr=folder/'client.err'
+-    if stderr.exists() and b'missing reasoning_content' in stderr.read_bytes():reason='missing_reasoning'
+-    result=dict(row,**stats,**u.hub.outcome(info,grade,stats,reason,err),
+-        agent_seconds=info.get('agent_s'),verifier_seconds=grade.get('seconds'),started_at=started_at,finished_at=R.now())
+-    R.write(folder/'result.json',result)
+-    return result
+-
+ def main():
+     if not __debug__ or os.environ.get('HINT_PAID_SERIES')!=SERIES:
+@@ -89,45 +49,5 @@
+         assert protocol['fingerprint_required']==FP and protocol['model']==R.MODEL
+         if u.balance()['held']: raise SystemExit("Review outstanding reservations first")
+-        done={}
+-        for row in rows:
+-            folder=E/row['trial']
+-            if folder.exists():
+-                result=read(folder/'result.json')
+-                assert read(folder/'cleanup.json')['removed']
+-                publish(result)
+-                done[row['trial']]=result
+-        pending=[r for r in rows[:limit] if r['trial'] not in done]
+-        active={}
+-        free=set(range(31,39))
+-        failures=0
+-        drain=False
+-        with cf.ThreadPoolExecutor(8) as pool:
+-            while True:
+-                if (BASE/'pause').exists():u.stop.set()
+-                if pending and free and not drain and not u.stop.is_set():
+-                    count=len(R.call(29,'docker','ps','--filter','name=hint-','-q').splitlines())
+-                    for _ in range(min(len(free),max(0,8-count),len(pending))):
+-                        r=pending.pop(0)
+-                        slot=free.pop()
+-                        active[pool.submit(attempt,r,slot)]=(r,slot)
+-                state='running' if active else 'paused' if u.stop.is_set() else ('finished' if len(done)==len(rows) else 'supervised_stop') if not pending else 'waiting'
+-                R.write(BASE/'status.json',dict(at=R.now(),state=state,done=len(done),queued=len(rows)-len(done)-len(active),
+-                    counts=collections.Counter(r['status'] for r in done.values()),budget=u.balance(),
+-                    active={r['trial']:r['task'] for r,s in active.values()}))
+-                if not active:
+-                    if state!='waiting':break
+-                    time.sleep(10)
+-                    continue
+-                ready,_=cf.wait(active,timeout=6,return_when=cf.FIRST_COMPLETED)
+-                for f in ready:
+-                    r,slot=active.pop(f)
+-                    free.add(slot)
+-                    res=f.result()
+-                    publish(res)
+-                    done[r['trial']]=res
+-                    print(r['trial'],r['task'],res['status'],res['reason'],res['exception'],res['mismatches'],flush=True)
+-                    failures=failures+1 if res['status']=='technical' else 0
+-                    if failures or res['mismatches'] or res['unknown_traces'] or res['requests']!=res['receipts']:drain=True
+-                if drain and not active:u.stop.set()
++        dispatch_queue.run(common, u, rows, publish, threshold=1, limit=limit)
+
+ if __name__=='__main__':main()
+--- a/.tmp/tblite-arm-trio-20261221/remote.py
++++ b/.tmp/tblite-arm-trio-20261221/remote.py
+@@ -54,12 +54,7 @@
+  cid,i=launch(cfg,docker,options)
+ except RuntimeMismatch as error:
+- print(json.dumps(dict(runtime_mismatch=str(error))))
++ print(json.dumps(dict(runtime_mismatch=str(error),unsafe=isinstance(error,UnsafeIsolation))))
+  sys.exit(0)
+ h=i['HostConfig']
+-net=i['NetworkSettings']['Networks']
+-assert i['Image']==image and h['NetworkMode']=='none' and list(net)==['none'] and not h['Privileged'] and not h['CapAdd'] and not h['PidMode']
+-assert h['NanoCpus']==2000000000 and h['Memory']==4294967296 and h['PidsLimit']==384 and {'NET_RAW','NET_ADMIN'} <= {x.removeprefix('CAP_') for x in h['CapDrop']}, (h['NanoCpus'],h['Memory'],h['PidsLimit'],h['CapDrop'])
+-assert all(m['Type']=='volume' or (m['Type']=='bind' and not m['RW']) for m in i['Mounts'])
+-assert docker('exec',cid,'sh','-ec','test ! -e /var/run/docker.sock; test ! -e /run/containerd/containerd.sock; ls /sys/class/net')=='lo'
+ if cfg['arm'] is None:
+  print(json.dumps(dict(container=cid)))
+--- a/.tmp/hub-deepseek/diagnostic/usage.py
++++ b/.tmp/hub-deepseek/diagnostic/usage.py
+@@ -12,13 +12,9 @@
+         return dict(prior=PRIOR,used=used,held=held,reserved=held*CONTEXT,remaining=CAP-PRIOR-used-held*CONTEXT)
+
+-def reserve(trial):
+-    with lock,db:
+-        if stop.is_set() or balance()['remaining']<CONTEXT:
+-            stop.set()
+-            raise StopIteration('paused')
+-        return db.execute("insert into usage(trial,at,status) values(?,?,'reserved')",(trial,R.now())).lastrowid
+-
+ sys.path.insert(0,str(BASE.parents[2]/'scripts'/'benchmark-relay'))
+ import hub
++
++def reserve(trial):
++    return hub.reserve(sys.modules[__name__],trial)
+
+ def session(row,folder):
+--- a/.tmp/hub-deepseek/replay10-f415adb/usage.py
++++ b/.tmp/hub-deepseek/replay10-f415adb/usage.py
+@@ -12,13 +12,9 @@
+         return dict(prior=PRIOR,used=used,held=held,reserved=held*CONTEXT,remaining=CAP-PRIOR-used-held*CONTEXT)
+
+-def reserve(trial):
+-    with lock,db:
+-        if stop.is_set() or balance()['remaining']<CONTEXT:
+-            stop.set()
+-            raise StopIteration('paused')
+-        return db.execute("insert into usage(trial,at,status) values(?,?,'reserved')",(trial,R.now())).lastrowid
+-
+ sys.path.insert(0,str(BASE.parents[2]/'scripts'/'benchmark-relay'))
+ import hub
++
++def reserve(trial):
++    return hub.reserve(sys.modules[__name__],trial)
+
+ def session(row,folder):

@@ -37,6 +37,7 @@ providers:
     context_window: 32768 # tokens; sizes the compaction. Default: unknown, a built-in window
     header_timeout: 60s # how long to wait for response headers, a Go duration with units.
     #                     Default 60s; raise it for a local server on a small board
+    deepseek_replay: false # opt in only for a verified DeepSeek-compatible gateway
     max_tokens_field: max_tokens # the request field for a reply's token limit:
     #                              max_tokens (the default) | max_completion_tokens,
     #                              which OpenAI's reasoning models (o-series, gpt-5) require
@@ -55,6 +56,9 @@ providers:
   #   api_key: ${DEEPSEEK_API_KEY}
   #   model: deepseek-flash
   #   thinking: enabled # enabled (default) or disabled
+
+  # For a gateway verified to support the DeepSeek protocol, opt in with:
+  #   deepseek_replay: true
 
   # An aggregator is one more openai profile; uncomment and pick one:
   # - name: cloud
@@ -109,8 +113,10 @@ secrets:
   #             one way to see a stored key again
 
 # MCP servers (Phase 2): external tools spoken to over the Model Context
-# Protocol. Their tools are offered to the model as `<server>.<tool>`, under
+# Protocol. Their tools are displayed as `<server>.<tool>`, under
 # the `permission` class (read, write or execute; execute is the default).
+# OpenAI-compatible providers receive stable aliases for dotted names.
+# Use the original remote tool names in filters.
 # Credentials belong in this global file. A project .hint/config.yaml may add
 # a server, but never env or headers, and the project's server does not start
 # until `hint mcp enable <name>` records the user's approval outside the repository.

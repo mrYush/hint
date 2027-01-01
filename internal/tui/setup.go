@@ -73,8 +73,13 @@ func newSetupForm(s *Setup, width int) *setupForm {
 		in := textinput.New()
 		in.SetValue(s.Values[field])
 		in.Placeholder = placeholder(k)
+		// A prefilled true would silently opt a replacement endpoint into replay.
+		if field == "deepseek_replay" && s.Values[field] == "true" {
+			in.SetValue("")
+			in.Placeholder = "enabled for current URL; enter true for a new URL"
+		}
 		if field == "thinking" {
-			in.Placeholder = "direct DeepSeek only: enabled | disabled"
+			in.Placeholder = "DeepSeek or opted-in gateway: enabled | disabled"
 		}
 		if k.Type == config.TypeSecret {
 			in.EchoMode = textinput.EchoPassword

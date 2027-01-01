@@ -158,7 +158,7 @@ func (s *Store) Rotate(ctx context.Context, item QueueItem) (err error) {
 	if _, err = tx.ExecContext(ctx, "INSERT INTO frontier(root,path,revision,not_before) VALUES (?,?,?,?)", item.RootID, path, item.Revision, notBefore); err != nil {
 		return storeError("append rotating task", err)
 	}
-	return commitTransaction(tx)
+	return commitTransaction(ctx, tx)
 }
 
 // EntryPage is a bounded listing of current direct children, independent of
@@ -244,5 +244,5 @@ func (s *Store) listEntries(ctx context.Context, rootID string, parent, after []
 		page.Files = append(page.Files, file)
 		page.Next = file.Path
 	}
-	return page, commitTransaction(tx)
+	return page, commitTransaction(ctx, tx)
 }

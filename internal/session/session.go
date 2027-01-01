@@ -146,6 +146,14 @@ func (s *Session) AppendCompaction(c agentapi.Compaction) error {
 	return nil
 }
 
+// clearReplayProfile removes routing hints when a user explicitly selects a
+// profile. Keep the trace origin so a different endpoint cannot replay it.
+func clearReplayProfile(messages []agentapi.Message) {
+	for i := range messages {
+		messages[i].ReplayProfile = ""
+	}
+}
+
 // AppendProfile records that ref answers from here on.
 func (s *Session) AppendProfile(ref ProfileRef) error {
 	if ref.Name == "" {
@@ -154,6 +162,7 @@ func (s *Session) AppendProfile(ref ProfileRef) error {
 	if err := s.write(Record{Kind: KindProfile, At: s.now().UTC(), Profile: &ref}); err != nil {
 		return err
 	}
+	clearReplayProfile(s.messages)
 	s.profile = ref
 	return nil
 }
@@ -294,6 +303,7 @@ func (s *Session) apply(rec Record) {
 		s.workspace = *rec.Workspace
 		s.workspaceHistory = append(s.workspaceHistory, *rec.Workspace)
 	case KindProfile:
+		clearReplayProfile(s.messages)
 		s.profile = *rec.Profile
 	case KindSession:
 		// A second header is a file that was concatenated by hand; the

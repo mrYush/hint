@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -757,7 +758,7 @@ func (s *rpcSession) tracef(format string, args ...any) {
 	}
 }
 
-// traceEvent writes an event to the debug log: the complete messages (the
+// traceEvent writes an event to the debug log: messages without reasoning (the
 // responses, in the sense the requirement means — the request bodies are
 // logged by the provider client), the tool calls with their arguments,
 // and everything that went wrong.
@@ -767,7 +768,11 @@ func (s *rpcSession) traceEvent(ev agentapi.Event) {
 	}
 	switch ev.Kind {
 	case agentapi.EventMessage:
-		body, err := json.Marshal(ev.Message)
+		msg := *ev.Message
+		msg.Content = slices.DeleteFunc(slices.Clone(msg.Content), func(part agentapi.ContentPart) bool {
+			return part.Kind == agentapi.PartThinking
+		})
+		body, err := json.Marshal(msg)
 		if err != nil {
 			s.trace.Printf("message %s: (unmarshalable: %v)", ev.Message.Role, err)
 			return

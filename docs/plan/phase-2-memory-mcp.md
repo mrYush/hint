@@ -1,8 +1,7 @@
 # Phase 2 — Memory, MCP, A2A, open integration surfaces, code maturity
 
-> Status: In progress · Target release: **v0.4** · Estimate: re-estimation required after workspace/index decomposition; the previous 8–10 weeks excluded that scope
-> Depends on: Phase 1
-> Exit bar: core parity with a mature coding agent, workspace navigation and incremental indexing, plus `hint` reachable by and able to reach other agents.
+> Status: In progress · Partial scope released in v0.4.0, with patches through v0.4.3.
+> See the [Phase 2R release decisions](phase-2r-review.md#phase-2-and-2r-decisions) for remaining work.
 
 ## Goal
 
@@ -60,6 +59,14 @@ SDK — [modelcontextprotocol/go-sdk](https://github.com/modelcontextprotocol/go
 - ✅ `hint mcp enable <name>` records project-server consent
 - ✅ Security tests: project-server consent resets on config change, cross-origin redirects and a direct off-origin request do not receive credentials, and a bare `${VAR}` token is redacted
 - ✅ Integration test with a reference MCP server for tools, resources and prompts: moved to WP2.9
+
+<a id="provider-tool-names"></a>
+
+The provider naming fix for [#192](https://github.com/mrYush/hint/issues/192) adapts [PR #196](https://github.com/mrYush/hint/pull/196) on `fix/mcp-tool-aliases`.
+
+- ✅ Preserve `<server>.<tool>` for registration, permissions, display and session records while OpenAI-compatible requests use deterministic provider-safe aliases.
+- ✅ Translate historical assistant calls and streamed calls at the provider boundary, reject alias collisions, and reserve alias space in the MCP schema budget and default context estimate.
+- ✅ Verify strict-provider calls, resumed history, fallback, remote-name filtering and permissions with an in-memory MCP server.
 
 Decisions (2026-11-03, Q6):
 
@@ -452,9 +459,15 @@ Enabling `auto` requires completed model and Pi resource measurements, review of
 Document full-text search, PDF/DOCX/OCR adapters, durable agent notes, semantic retrieval and reference ranking remain outside #93 as already specified above.
 Their later implementation does not replace any remediation item in this branch.
 
-### WP2.3 — Vector memory
+### WP2.3 — Cross-session memory
 
-WP2.3 owns embedding-backed storage and semantic retrieval for document chunks, notes and history.
+**Branch:** `dev/wp2.3-vector-memory`
+
+Implementation issue: [#143](https://github.com/mrYush/hint/issues/143).
+
+A user who starts a fresh session in the same authorized workspace can recall a fact saved in an earlier session.
+
+WP2.3 covers vector search over document chunks, notes and history, and a local graph database for relationships between remembered entities and facts.
 It consumes authorized source identities, locators, extractor versions and invalidation from the lexical foundation; WP2.7 only exposes/configures that capability through integration adapters.
 The dependency order for document search is the lexical foundation, then WP2.3 semantic indexing/retrieval, then WP2.7 integration; lexical search and code maps do not wait for embeddings.
 
@@ -465,7 +478,26 @@ The dependency order for document search is the lexical foundation, then WP2.3 s
 - [ ] Keep semantic retrieval for documents, notes and history separate from WP2.2 code maps and the proposed shared lexical index; reuse source identities and freshness rules instead of duplicating the file catalog or durable navigation notes.
 - [ ] Privacy: memory store is per-user, local, excluded from logs
 
+Acceptance: with capture enabled, save a project fact in session A, start a fresh session B and retrieve the fact with its source through `memory_search`.
+Repeat after disabling capture, revoking source access and deleting the fact to verify that capture stops and inaccessible or deleted evidence stays out of subsequent results.
+Use an existing session file as a compatibility fixture.
+
+#### Graph database for cross-session memory
+
+- [ ] Store entities and typed relationships locally, with workspace scope and source evidence for each relationship.
+- [ ] Select a graph storage backend that works with the CGO-free core and supports bounded traversal, deletion and recovery after restart.
+- [ ] Extend `memory_search` to follow relationships across saved facts, limit traversal depth and result count, and return supporting sources for each step.
+- [ ] Apply the same capture, access and deletion rules as vector memory to every node, relationship and supporting source used in an answer.
+
+Acceptance: in session A, save “checkout uses the payments service” and “the billing team maintains the payments service” with distinct sources.
+Restart Hint, open session B in the same workspace and ask which team maintains the service used by checkout.
+The answer must identify the billing team and show both sources.
+Delete one fact or revoke access to its only source and repeat the query: the unsupported relationship must disappear while independently supported facts remain available.
+Repeat in a workspace without access to either source and verify that no graph path is disclosed.
+
 ### WP2.4 — Git integration
+
+**Branch:** `dev/wp2.4-git-integration`
 
 - [ ] `git` tool (status/diff/log/commit under the permission system)
 - [ ] Optional auto-commit of agent edits (config flag, off by default)
@@ -473,11 +505,50 @@ The dependency order for document search is the lexical foundation, then WP2.3 s
 
 ### WP2.5 — Compaction v2
 
-- [ ] Layered: microcompact tool outputs → summarize turns → hard truncation
-- [ ] Compaction records preserved in the session file (already a record kind)
-- [ ] Regression tests: long multi-tool sessions stay under the window with no loss of task-critical facts (golden scenarios)
+**Branch:** `dev/wp2.5-compaction-v2`
+
+[Issue #218](https://github.com/mrYush/hint/issues/218) tracks the compaction and context-recovery work.
+
+- ✅ Fold repeated lines in older tool results before removing optional thinking and summarizing earlier turns.
+  As a last resort, retain the beginning and end of older tool results with a visible omission marker and keep the latest batch intact.
+- ✅ Write the reduced history through the existing session compaction record and restore it on resume.
+  Validate the checkpoint before publication and retain an interrupted reasoning-only turn as empty text when optional reasoning is removed.
+  A summary from the OpenAI-compatible adapter requires an explicit text finish, a complete stream and valid frames before it can replace history.
+  Discard an explicitly length-limited summary and try local truncation of older tool output.
+- ✅ Use reported prompt usage, the cost of replayed output and the current tool catalog to trigger proactive reduction at 80% occupancy.
+  Count measured reasoning toward the next tool request only when the responding route replays it, while retaining all billed usage.
+  Reserve 4,096 tokens for output or one fifth of a small window, whichever is smaller.
+  Apply measured estimation errors only to retained history, excluding the new summary, appended tool batch and catalog.
+  Allow one smaller retry after a context refusal before visible output, with no repeat of completed tools.
+  Exclude optional reasoning from the rejected request estimate and target a 20% reduction in visible history, prioritizing larger savings while preserving tool order.
+  Stop with an actionable error when safe reduction is exhausted.
+- ✅ Keep every assistant turn, reasoning origin, trace and tool pairing on primary and fallback routes that require [DeepSeek reasoning replay](https://api-docs.deepseek.com/guides/thinking_mode).
+  The offline gateway test checks both proactive reduction and HTTP overflow with 12 two-tool rounds, verifies task facts and reopens the checkpoint for another replay.
+  Agent tests cover measured usage, underestimated costs, failed summaries, unsafe reductions and retry exhaustion.
+- ✅ Investigate the 2026-12-28 `cad-model` attempt and reproduce the relay stop with a synthetic usage receipt.
+  The [accounting review](../../scripts/benchmark-relay/README.md#context-reservation-control) separates the confirmed overrun from the unknown original token breakdown.
+  The Hub catalog advertises 262,144 tokens and omits a separate output cap.
+  A live rerun would be needed to measure the effect on this task, since the original receipt lacks component counts.
+
+Regression checks for changes to recovery follow the request through three stages.
+
+1. Estimate visible input for the selected route on a fresh turn and after resuming a replay fallback.
+   Preserve stored reasoning and check the same routing decision with workspace inference tracking enabled.
+   Use the destination profile’s context window on failover and resume, inheriting the selected window if the fallback has none.
+   Check summary requests against both profiles and clip older tool results locally if the summary cannot be routed.
+   Check the projected request before dispatch and retry with a reduced history when eligible tool results can be shortened.
+2. Compare measured usage with the projected history before accepting a reduction.
+   Reuse a measured prompt count only on the profile that produced it, including after a fallback tool call.
+   On consecutive failovers, check the unchanged prefix against the latest receipt from that fallback and add the new tool round.
+   After compaction, estimate the rewritten history before dispatching a retry.
+   An optional trace must never lower a previously measured prompt cost when the provider already excluded it.
+   Keep the measured cost of every replayed assistant output from the current turn when reducing earlier tool results or refreshing system instructions.
+3. Exercise both a fitting summary and a verbose summary that exceeds the reserve.
+   Retain the eligible tool results until the final candidate fits and verify that the single published checkpoint matches the continuation.
 
 ### WP2.6 — A2A: `hint` among other agents
+
+**Branch:** `dev/wp2.6-a2a`
 
 Protocol — [A2A](https://a2a-protocol.org) (Agent2Agent, a Linux Foundation project): JSON-RPC over HTTP, an Agent Card for discovery, tasks with a lifecycle and streamed updates.
 Which side goes first and which Go implementation to build on is open question Q10 in [PLAN.md](../../PLAN.md#open-questions); the spike settles it before any code.
@@ -506,6 +577,8 @@ Decisions (2026-11-01):
 
 ### WP2.7 — Open integration surfaces beyond MCP and A2A
 
+**Branch:** `dev/wp2.7-integration-adapters`
+
 The ways an operator connects tools, instructions and knowledge without writing Go.
 Each is a small adapter onto what the core already has (the tool registry, the instruction files, the permission gate); none adds a second model loop.
 
@@ -526,6 +599,8 @@ Each is a small adapter onto what the core already has (the tool registry, the i
 Decisions to make when the work starts, recorded here: the config shape shared by all surfaces (a common `name`, `permission_class`, `budget` block), and whether a surface declared in a project file may add credentials (it may not; the global file holds them, the project file names the `${VAR}`).
 
 ### WP2.8 — Lazy MCP tool disclosure
+
+**Branch:** `dev/wp2.8-mcp-tool-disclosure`
 
 WP2.1 hides whole servers when the 48 KiB schema budget is exceeded.
 This package lets the model discover and load a hidden tool on demand instead of choosing a static subset at startup.
@@ -590,6 +665,69 @@ Decisions (2026-11-04):
   WP1.5 put `/profile` in the REPL for the same reason: `--plain` is the same session, only a different client.
 - **Fork stays `f`.**
   `/new` does not take an id or a turn, and the session list does not grow a "new" row.
+
+### WP2.13 — Undo file edits
+
+**Branch:** `dev/wp2.13-file-undo`
+
+- [ ] Reassess [#141](https://github.com/mrYush/hint/issues/141) against the release before porting [PR #149](https://github.com/mrYush/hint/pull/149).
+- [ ] Verify atomic edits, checkpoint recovery after resume, manual edit preservation and unchanged ordinary writes.
+
+### WP2.14 — Shell sandbox
+
+**Branch:** `dev/wp2.14-native-sandbox`
+
+[Phase 2U](phase-2u-ux-trust-search.md#wp2u2--recursive-read-grants-and-protected-data) targets enforceable subprocess boundaries for v0.5.0 and consumes this package rather than introducing a second sandbox.
+Unsupported platforms must follow its documented fail-closed or explicit-approval behavior.
+
+- [ ] Reassess [PR #151](https://github.com/mrYush/hint/pull/151) before relying on native isolation.
+  The v0.4.3 shell runs on the host.
+- [ ] Test filesystem and network boundaries, permission denial, descendant cleanup and unsupported backends under [#152](https://github.com/mrYush/hint/issues/152) and [#153](https://github.com/mrYush/hint/issues/153).
+- [ ] Validate timestamp preservation in [#160](https://github.com/mrYush/hint/issues/160) only after the corresponding synchronization code exists.
+
+### WP2.15 — Delegate independent checks to local Hint workers
+
+**Branch:** `dev/wp2.15-local-delegation`
+
+Schedule the one-worker implementation and the two-worker experiment after v0.5.0 ships ([#154](https://github.com/mrYush/hint/issues/154)).
+The parent coordinates each run and owns the final submission, starting with a single child and using the same runner for the two-child experiment.
+The first use case is an independent check of a disputed assumption.
+The parent gives the child the original requirement and relevant public observations in a fresh context.
+The child proposes a small input, predicts the result and identifies the basis for its prediction.
+The parent tests the prediction and decides whether to repair the final deliverable.
+
+- [ ] **S0.** Run a pinned `hint -p "$task" --output json` in a disposable worktree with a scripted provider and record the result contract, malformed output, timeout and confined model access.
+- [ ] **S1.** Expose opt-in delegation in the shared core as an execute action, starting with one child at depth one.
+  Assign a run ID, a scoped workspace and a share of the parent's remaining deadline and iterations.
+  Follow the [standalone module controls](architecture.md#planned-controls-for-standalone-modules) for configuration, agent activation and user requests in conversation.
+- [ ] Enforce the parent's permission ceiling through the [shell sandbox](#wp214--shell-sandbox), isolate writable worktrees, filter the child environment and keep host grants and parent credentials private.
+  Relay permission requests or deny them, and terminate descendants on timeout or parent cancellation.
+- [ ] Give each child a private snapshot of the authorized task inputs as they exist at dispatch, including uncommitted edits, new files and deletions.
+  Record the input versions and compute any child patch against that snapshot.
+  Exercise a parent that edits a tracked file, creates a new file and deletes an obsolete input before dispatch, then changes the tracked file again while the child runs.
+  Verify that the child reads both dispatch-time versions, observes the deletion, and that applying its proposal preserves the later edit or reports a conflict.
+- [ ] Return a bounded summary, evidence or proposed patch, changed paths, reported usage and a trace reference.
+  Review and apply proposed changes through the normal edit path, preserve intervening user edits and clean up once the result is accepted or discarded.
+- [ ] Exercise two children on disjoint subtasks through the same runner, each with its own run and isolated output under one shared budget.
+  Test reversed completion order, cancelling one sibling while the other continues, cancelling both from the parent and reviewing conflicting proposals.
+- [ ] Use a scripted provider through a normal Hint entry point to verify both a successful repair and a correct-artifact control.
+  Verify that a denied launch creates no process and that disabling delegation adds no child processes or model calls.
+  With capacity set to one, exercise deadline expiry, parent cancellation and malformed child output separately.
+  Record the timeout, cancellation or failure on the run, discard any partial proposal, and verify that the process tree has exited before releasing the slot.
+  After each case, start a new eligible task through the same scheduler and require it to finish in the released slot.
+- [ ] Before running any condition, freeze the held-out tasks and families, the number of paired repetitions per task, the model and images, the shared total allowances, and the scoring rules.
+  Run each task repeatedly under four conditions: ordinary continuation, a short verify-and-repair instruction without delegation, one child, and two children.
+  Use an independent evaluator to score the parent's submitted artifact on every attempt.
+  For each worker count, report fully solved tasks gained and lost separately against each of the two zero-worker controls.
+  To measure the second worker's contribution, pair the two-child and one-child runs by task and repetition under the same total budget.
+  Report how often only the two-child run fully solves the task and how often only the one-child run does, alongside the difference in solve rate (two minus one).
+  Report a 95% interval for each paired difference in solve rate by resampling task families together with all their tasks, repetitions and conditions.
+  Set the minimum number of independent task families before the experiment and report an inconclusive comparison if that minimum is missed or the interval includes zero.
+  Report elapsed time and combined parent and child usage as secondary measures, marking incomplete usage records.
+
+Acceptance requires a working opt-in runner and a recorded comparison.
+The measured quality outcome informs any later decision on broader or automatic delegation.
+The [Q11 design](delegation.md#slices) records the subsequent A2A and external adapter proposals.
 
 ## Workspace/index integration gates for v0.4
 

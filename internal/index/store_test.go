@@ -3,6 +3,7 @@ package index
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -676,5 +678,62 @@ func TestFrontierRotationRetainsWorkAndNewInvalidations(t *testing.T) {
 	items, err = reopened.Take(t.Context(), "r_test", 2)
 	if err != nil || len(items) != 2 || items[0].Revision != stale.Revision+1 || string(items[0].Path) != "file.go" {
 		t.Fatalf("stale rotation lost or moved a newer invalidation: %+v, %v", items, err)
+	}
+}
+
+func TestCommitTransactionAfterAutomaticRollback(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want error
+	}{
+		{"cancellation", context.Canceled},
+		{"deadline", context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, _ := openTestStore(t, Options{})
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				tx, err := s.db.BeginTx(ctx, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				const insert = "INSERT INTO roots(root) VALUES ('rollback_test')"
+				if _, err := tx.ExecContext(ctx, insert); err != nil {
+					t.Fatal(err)
+				}
+				if errors.Is(tc.want, context.Canceled) {
+					cancel()
+				} else {
+					time.Sleep(time.Second)
+				}
+				// Let database/sql finish the automatic rollback before Commit.
+				synctest.Wait()
+				err = commitTransaction(ctx, tx)
+				if !errors.Is(err, sql.ErrTxDone) || !errors.Is(err, tc.want) {
+					t.Errorf("commit after %s = %v, want ErrTxDone and %v", tc.name, err, tc.want)
+				}
+				var cleanupErr error
+				rollbackTransaction(tx, &cleanupErr)
+				if cleanupErr != nil {
+					t.Fatal(cleanupErr)
+				}
+				// The failed write must be gone and the single connection available
+				// for a new transaction on the same key.
+				retry, err := s.db.BeginTx(t.Context(), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := retry.ExecContext(t.Context(), insert); err != nil {
+					t.Fatal(err)
+				}
+				if err := commitTransaction(t.Context(), retry); err != nil {
+					t.Fatal(err)
+				}
+				if err := commitTransaction(t.Context(), retry); !errors.Is(err, sql.ErrTxDone) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("double commit with live context: %v", err)
+				}
+			})
+		})
 	}
 }
