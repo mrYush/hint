@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mrYush/hint/internal/index"
+	"github.com/mrYush/hint/internal/project"
 	"github.com/mrYush/hint/internal/repomap/extract"
 	"github.com/mrYush/hint/internal/tool"
 	"github.com/mrYush/hint/internal/workspace"
@@ -40,6 +41,11 @@ func managerFixtureAt(t *testing.T, runner Extractor, path string) (*Manager, *w
 
 func managerFixtureWithStore(t *testing.T, runner Extractor, path string, store index.Options) (*Manager, *workspace.Session, string) {
 	t.Helper()
+	return managerFixtureConfigured(t, runner, path, store, false)
+}
+
+func managerFixtureConfigured(t *testing.T, runner Extractor, path string, store index.Options, manual bool) (*Manager, *workspace.Session, string) {
+	t.Helper()
 	root, err := tool.NewRoot(path)
 	if err != nil {
 		t.Fatal(err)
@@ -51,6 +57,9 @@ func managerFixtureWithStore(t *testing.T, runner Extractor, path string, store 
 	m, err := New(context.Background(), Options{Path: filepath.Join(t.TempDir(), "index.db"), Runner: runner, Store: store})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if manual {
+		stopManagerTestScheduler(t, m)
 	}
 	space := registry.NewSession()
 	m.Track(space)
@@ -177,16 +186,83 @@ func TestManagerWideDiscoveryPrioritizesFilesAndSkipsSymlinks(t *testing.T) {
 		parsed.Add(1)
 		return extract.Extract(ctx, s, l)
 	}}
-	m, space, path := managerFixture(t, runner)
+	parent := t.TempDir()
+	// An unrelated invalid Git marker must not control this fixture's policy.
+	if err := os.Mkdir(filepath.Join(parent, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(parent, "workspace")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git unavailable")
+	}
+	if output, err := exec.Command(git, "-C", path, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, output)
+	}
+	m, space, path := managerFixtureConfigured(t, runner, path, index.Options{}, true)
+	roots, _ := space.Snapshot()
+	assertWideDiscovery(t, m, roots[0].ID, path, &parsed)
+}
+
+func TestManagerWideDiscoveryWithoutGit(t *testing.T) {
+	t.Parallel()
+	var parsed atomic.Int32
+	runner := &managerTestExtractor{run: func(ctx context.Context, s extract.Source, l extract.Limits) (extract.Result, error) {
+		parsed.Add(1)
+		return extract.Extract(ctx, s, l)
+	}}
+	parent := t.TempDir()
+	if err := os.Mkdir(filepath.Join(parent, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(parent, "workspace")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	m, space, _ := managerFixtureConfigured(t, runner, t.TempDir(), index.Options{}, true)
+	m.git = ""
+	// An attached ordinary root does not inherit the parent's Git policy.
+	root, err := space.AttachLocal(path, "no-git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if root.Primary {
+		t.Fatal("attached root unexpectedly marked primary")
+	}
+	m.Track(space)
+	assertWideDiscovery(t, m, root.ID, path, &parsed)
+}
+
+func TestManagerWideDiscoveryPrimaryWithoutGit(t *testing.T) {
+	t.Parallel()
+	path := t.TempDir()
+	if _, ok := project.FindGitRoot(path); ok {
+		t.Skip("temporary directory has an enclosing Git marker")
+	}
+	var parsed atomic.Int32
+	runner := &managerTestExtractor{run: func(ctx context.Context, s extract.Source, l extract.Limits) (extract.Result, error) {
+		parsed.Add(1)
+		return extract.Extract(ctx, s, l)
+	}}
+	m, space, path := managerFixtureConfigured(t, runner, path, index.Options{}, true)
+	m.git = ""
+	roots, _ := space.Snapshot()
+	assertWideDiscovery(t, m, roots[0].ID, path, &parsed)
+}
+
+func assertWideDiscovery(t *testing.T, m *Manager, rootID, path string, parsed *atomic.Int32) {
+	t.Helper()
 	for i := range 100 {
 		managerWrite(t, filepath.Join(path, fmt.Sprintf("f%03d.go", i)), "package p; func Open() {}")
 	}
 	if err := os.Symlink(path, filepath.Join(path, "cycle")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	roots, _ := space.Snapshot()
 	m.mu.Lock()
-	work := *m.roots[roots[0].ID]
+	work := *m.roots[rootID]
 	m.mu.Unlock()
 	if err := m.acquire(context.Background()); err != nil {
 		t.Fatal(err)
@@ -212,7 +288,7 @@ func TestManagerWideDiscoveryPrioritizesFilesAndSkipsSymlinks(t *testing.T) {
 	if parsed.Load() != 100 {
 		t.Fatalf("parsed %d files", parsed.Load())
 	}
-	if _, err := m.store.EntryLookup(context.Background(), roots[0].ID, index.EntryID(roots[0].ID, "cycle")); !errors.Is(err, index.ErrNotFound) {
+	if _, err := m.store.EntryLookup(context.Background(), rootID, index.EntryID(rootID, "cycle")); !errors.Is(err, index.ErrNotFound) {
 		t.Fatalf("directory symlink traversed: %v", err)
 	}
 }
