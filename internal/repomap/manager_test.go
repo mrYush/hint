@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mrYush/hint/internal/index"
+	"github.com/mrYush/hint/internal/project"
 	"github.com/mrYush/hint/internal/repomap/extract"
 	"github.com/mrYush/hint/internal/tool"
 	"github.com/mrYush/hint/internal/workspace"
@@ -202,15 +203,66 @@ func TestManagerWideDiscoveryPrioritizesFilesAndSkipsSymlinks(t *testing.T) {
 		t.Fatalf("git init: %v: %s", err, output)
 	}
 	m, space, path := managerFixtureConfigured(t, runner, path, index.Options{}, true)
+	roots, _ := space.Snapshot()
+	assertWideDiscovery(t, m, roots[0].ID, path, &parsed)
+}
+
+func TestManagerWideDiscoveryWithoutGit(t *testing.T) {
+	t.Parallel()
+	var parsed atomic.Int32
+	runner := &managerTestExtractor{run: func(ctx context.Context, s extract.Source, l extract.Limits) (extract.Result, error) {
+		parsed.Add(1)
+		return extract.Extract(ctx, s, l)
+	}}
+	parent := t.TempDir()
+	if err := os.Mkdir(filepath.Join(parent, ".git"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(parent, "workspace")
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	m, space, _ := managerFixtureConfigured(t, runner, t.TempDir(), index.Options{}, true)
+	m.git = ""
+	// An attached ordinary root does not inherit the parent's Git policy.
+	root, err := space.AttachLocal(path, "no-git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if root.Primary {
+		t.Fatal("attached root unexpectedly marked primary")
+	}
+	m.Track(space)
+	assertWideDiscovery(t, m, root.ID, path, &parsed)
+}
+
+func TestManagerWideDiscoveryPrimaryWithoutGit(t *testing.T) {
+	t.Parallel()
+	path := t.TempDir()
+	if _, ok := project.FindGitRoot(path); ok {
+		t.Skip("temporary directory has an enclosing Git marker")
+	}
+	var parsed atomic.Int32
+	runner := &managerTestExtractor{run: func(ctx context.Context, s extract.Source, l extract.Limits) (extract.Result, error) {
+		parsed.Add(1)
+		return extract.Extract(ctx, s, l)
+	}}
+	m, space, path := managerFixtureConfigured(t, runner, path, index.Options{}, true)
+	m.git = ""
+	roots, _ := space.Snapshot()
+	assertWideDiscovery(t, m, roots[0].ID, path, &parsed)
+}
+
+func assertWideDiscovery(t *testing.T, m *Manager, rootID, path string, parsed *atomic.Int32) {
+	t.Helper()
 	for i := range 100 {
 		managerWrite(t, filepath.Join(path, fmt.Sprintf("f%03d.go", i)), "package p; func Open() {}")
 	}
 	if err := os.Symlink(path, filepath.Join(path, "cycle")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	roots, _ := space.Snapshot()
 	m.mu.Lock()
-	work := *m.roots[roots[0].ID]
+	work := *m.roots[rootID]
 	m.mu.Unlock()
 	if err := m.acquire(context.Background()); err != nil {
 		t.Fatal(err)
@@ -236,7 +288,7 @@ func TestManagerWideDiscoveryPrioritizesFilesAndSkipsSymlinks(t *testing.T) {
 	if parsed.Load() != 100 {
 		t.Fatalf("parsed %d files", parsed.Load())
 	}
-	if _, err := m.store.EntryLookup(context.Background(), roots[0].ID, index.EntryID(roots[0].ID, "cycle")); !errors.Is(err, index.ErrNotFound) {
+	if _, err := m.store.EntryLookup(context.Background(), rootID, index.EntryID(rootID, "cycle")); !errors.Is(err, index.ErrNotFound) {
 		t.Fatalf("directory symlink traversed: %v", err)
 	}
 }
